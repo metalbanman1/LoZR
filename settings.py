@@ -101,13 +101,14 @@ class Settings:
             Setting('seed', 'Main', '<', 'Seed', placeholder='Leave empty for random seed', default="",
                 description="""For multiple people to generate the same randomization result, enter the generated seed number here.
 Note, not all strings are valid seeds."""),
-            Setting('logic', 'Main', 'L', 'Logic', options=[('casual', 'c', 'Casual'), ('', '', 'Normal'), ('hard', 'h', 'Hard'), ('glitched', 'g', 'Glitched'), ('hell', 'H', 'Hell')], default='',
+            Setting('logic', 'Main', 'L', 'Logic', options=[('casual', 'c', 'Casual'), ('', '', 'Normal'), ('hard', 'h', 'Hard'), ('glitched', 'g', 'Glitched'), ('hell', 'H', 'Hell'), ('nologic', 'n', 'No logic')], default='',
                 description="""Affects where items are allowed to be placed.
 [Casual] Same as normal, except that a few more complex options are removed, like removing bushes with powder and killing enemies with powder or bombs.
 [Normal] playable without using any tricks or glitches. Requires nothing to be done outside of normal item usage.
 [Hard] More advanced techniques may be required, but glitches are not. Examples include tricky jumps, killing enemies with only pots and skipping keys with smart routing.
 [Glitched] Advanced glitches and techniques may be required, but extremely difficult or tedious tricks are not required. Examples include Bomb Triggers, Super Jumps and Jesus Jumps.
-[Hell] Obscure and hard techniques may be required. Examples include featherless jumping with Pegasus Boots and/or Hookshot, sequential pit buffers and unclipped superjumps. Things in here can be extremely hard to do or very time consuming. Only insane people go for this."""),
+[Hell] Obscure and hard techniques may be required. Examples include featherless jumping with Pegasus Boots and/or Hookshot, sequential pit buffers and unclipped superjumps. Things in here can be extremely hard to do or very time consuming. Only insane people go for this.
+[No logic] Items can be anywhere. The seed may not be beatable."""),
             Setting('forwardfactor', 'Main', 'F', 'Forward Factor', default=0.0,
                 description="Forward item weight adjustment factor, lower values generate more rear heavy seeds while higher values generate front heavy seeds. Default is 0.5."),
             Setting('accessibility', 'Main', 'A', 'Accessibility', options=[('all', 'a', '100% Locations'), ('goal', 'g', 'Beatable')], default='all',
@@ -307,6 +308,12 @@ Turns all the phone booths into extra shops, and lowers the prices, and allows b
 [Mixed] Each shop item has a 25% chance to be an important item; the others can be anything.
 [Important] Shops are guaranteed to have important items.
                 '''),
+            Setting('shopprices', 'Special', ';', 'Shop prices', options=[('', '', 'Vanilla'), ('cheap', 'c', 'Cheap'), ('mid', 'm', 'Mid'), ('expensive', 'e', 'Expensive'), ('random', 'r', 'Random')], default='',
+                description='''Randomize the shop prices of key items.
+[Cheap] 10-100 rupees.
+[Mid] 100-300 rupees.
+[Expensive] 300-999 rupees.
+[Random] 0-999 rupees.'''),
             Setting('superweapons', 'Special', 'q', 'Super weapons', options=[('', '', 'Off'), ('on', '1', 'On'), ('choose', '2', 'Choose')], default='',
                 description='''All items become more powerful, faster, and stronger.
 [Choose] Pick which items get the upgrade.'''),
@@ -470,6 +477,7 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
             dis("owlstatues", "both", "overworld", "No dungeons does not work with owl statues in dungeons")
         if self.overworld not in {"normal", "nodungeons"}:
             req("shopsanity", "", "Shopsanity is only allowed in normal overworlds")
+            req("shopprices", "", "Shop prices only work in normal overworlds")
         if self.overworld == "alttp":
             req("tradequest", True, "ALttP overworld requires trade items")
         if self.overworld == "random":

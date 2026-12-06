@@ -7,6 +7,7 @@ import worldSetup
 class World:
     def __init__(self, options, world_setup, r):
         self.entrances = {}
+        self._shop_prices = getattr(world_setup, "shop_prices", None)  # shop prices setting (patches/shop.py)
         # Lost Woods hint (patches.lostwoods): ('book'|'owl'|'sign', owl text id) or None
         lostwoods_hint = world_setup.lostwoods_hint if options.lostwoods else None
         lostwoods_hint_needed = lostwoods_hint is not None and lostwoods_hint[0] in ('book', 'owl')
@@ -51,7 +52,12 @@ class World:
         self._addEntrance("start_house", mabe_village, start_house, None)
 
         shop = Location("Shop")
-        if options.shopsanity == '':
+        if self._shop_prices:
+            # Shop prices setting: without shopsanity the 2nd item only shows once the 1st is bought
+            price1, price2 = self._shop_prices[0x2A1]
+            Location().add(ShopItem(0, price=price1)).connect(shop, FOUND("RUPEES", price1 + 50))
+            Location().add(ShopItem(1, price=price2)).connect(shop, FOUND("RUPEES", price2 + 50 + (price1 if options.shopsanity == '' else 0)))
+        elif options.shopsanity == '':
             Location().add(ShopItem(0)).connect(shop, FOUND("RUPEES", 250))
             Location().add(ShopItem(1)).connect(shop, FOUND("RUPEES", 1000+250))
         else:
@@ -755,6 +761,11 @@ class World:
         if options.shopsanity == '':
             return None
         shop = Location(f"Shop_{room:03X}")
+        if self._shop_prices:
+            price1, price2 = self._shop_prices[room]
+            Location().add(ShopItem(0, room=room, price=price1)).connect(shop, FOUND("RUPEES", price1 + 50))
+            Location().add(ShopItem(1, room=room, price=price2)).connect(shop, FOUND("RUPEES", price2 + 50))
+            return shop
         Location().add(ShopItem(0, room=room)).connect(shop, FOUND("RUPEES", 100 + 100 * index))
         Location().add(ShopItem(1, room=room)).connect(shop, FOUND("RUPEES", 150 + 100 * index))
         return shop

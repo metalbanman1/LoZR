@@ -6,6 +6,7 @@ import patches.witch
 import patches.lostwoods
 import patches.enemizer
 import patches.eggpath
+import patches.shop
 from settings import Settings
 import worldSetup
 
@@ -59,6 +60,7 @@ class SpoilerLog:
         self.lostWoods = patches.lostwoods.spoilerLines(rom)
         self.enemySwaps = patches.enemizer.spoilerLines(rom)
         self.eggPath = patches.eggpath.spoilerLines(rom)
+        self.shopPrices = patches.shop.spoilerLines(rom, self.settings.shopsanity != '')
 
     def _loadItems(self, settings, rom):
         remainingItems = set(self.logic.iteminfo_list)
@@ -140,6 +142,7 @@ class SpoilerLog:
             "lostWoods": self.lostWoods,
             "enemySwaps": self.enemySwaps,
             "eggPath": self.eggPath,
+            "shopPrices": self.shopPrices,
             "seed": self.seed
         }, indent="  ")
 
@@ -161,11 +164,15 @@ class SpoilerLog:
             lines += self.lostWoods
             lines += self.enemySwaps
             lines += self.eggPath
+            lines += self.shopPrices
             lines += [str(x) for x in sorted(self.accessibleItems, key=lambda x: (x.sphere if x.sphere is not None else sys.maxsize, x.area, x.locationName))]
 
         if self.inaccessibleItems:
-            lines.append("Logic failure! Cannot access all locations.")
-            lines.append("Failed to find:")
+            if self.settings.logic == 'nologic':
+                lines.append("No logic: these locations may not be reachable:")
+            else:
+                lines.append("Logic failure! Cannot access all locations.")
+                lines.append("Failed to find:")
             lines += [str(x) for x in sorted(self.inaccessibleItems, key=lambda x: (x.sphere if x.sphere is not None else sys.maxsize, x.area, x.locationName))]
         else:
             lines.append("Success!  All locations can be accessed.")
