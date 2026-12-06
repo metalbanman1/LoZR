@@ -285,6 +285,9 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         re.entities.append((1, 6, 0x80))
         re.objects.append(roomEditor.Object(1, 6, 0xA6))
         re.store(rom)
+    if settings.shopsanity != '' or logic.world_setup.shop_prices:
+        # After the other shop patches: the shopsanity messages read the prices from here too
+        patches.shop.setShopPrices(rom, logic.world_setup.shop_prices or {})
 
     if settings.hpmode == 'inverted':
         patches.health.setStartHealth(rom, 9)

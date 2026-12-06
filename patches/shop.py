@@ -244,3 +244,88 @@ loop:
         
         jr   loop
     """), fill_nop=True)
+
+# Shop prices setting: the two key items of each shop get their own price, fixed per seed.
+SHOP_ROOMS = [0x2A1, 0x2CB, 0x29B, 0x2B4, 0x29C, 0x29D, 0x2CC, 0x2E3, 0x299]  # the town shop, then the shopsanity shops
+PRICE_RANGES = {"cheap": (10, 100), "mid": (100, 300), "expensive": (300, 999), "random": (0, 999)}
+PRICE_MARKER = b"SHOPPRICES"
+
+
+def pickPrices(rnd, mode):
+    low, high = PRICE_RANGES[mode]
+    return {room: [rnd.randint(low, high), rnd.randint(low, high)] for room in SHOP_ROOMS}
+
+
+def _bcd(value):
+    return [value // 100, ((value // 10) % 10) << 4 | (value % 10)]
+
+
+def _priceTable(rom):
+    start = bytes(rom.banks[0x3E]).find(PRICE_MARKER)
+    return None if start < 0 else start + len(PRICE_MARKER)
+
+
+def setShopPrices(rom, prices):
+    """Per room prices for the two key items of the shops (patches/bank3e.asm/shopprices.asm). Run after the other
+    shop patches: it copies the shop's own prices and price tiles for the other items."""
+    table = _priceTable(rom)
+    assert table is not None, "bank $3E has no shop price table"
+    data = []
+    for room, (price1, price2) in sorted(prices.items()):
+        data += [room & 0xFF] + _bcd(price1) + [price1 >> 8, price1 & 0xFF] + _bcd(price2) + [price2 >> 8, price2 & 0xFF]
+    assert len(data) <= 9 * 9
+    rom.banks[0x3E][table:table + 9 * 9 + 1] = bytes(data + [0] * (9 * 9 + 1 - len(data)))
+    rom.banks[0x3E][table + 82:table + 82 + 37] = rom.banks[0x04][0x37D3:0x37D3 + 37]  # VanillaShopPrices
+    rom.banks[0x3E][table + 119:table + 119 + 66] = rom.banks[0x04][0x3732:0x3732 + 66]  # ShopDrawTable
+
+    # Draw an item with its price under it (func_004_798B: a = item, de = draw command buffer)
+    rom.patch(0x04, 0x398B, 0x39AB, ASM("""
+        ldh  [$FFD7], a
+        ld   a, e
+        ldh  [$FFD8], a
+        ld   a, d
+        ldh  [$FFD9], a
+        ld   a, $1C ; ShopDrawItem
+        rst  8
+        ret
+    """), fill_nop=True)
+    # Enough rupees? (e = item; the price as BCD in de)
+    rom.patch(0x04, 0x3A0C, 0x3A18, ASM("""
+        ld   a, e
+        ldh  [$FFD7], a
+        ld   a, $1A ; ShopPriceBCD
+        rst  8
+    """), fill_nop=True)
+    # Pay (a = item)
+    rom.patch(0x04, 0x3A35, 0x3A51, ASM("""
+        ldh  [$FFD7], a
+        ld   a, $1B ; ShopPriceSubtract
+        rst  8
+    """), fill_nop=True)
+
+
+def readPrices(rom):
+    table = _priceTable(rom)
+    if table is None or rom.banks[0x04][0x398B] != 0xE0:  # the shop prices patch writes "ldh [$FFD7], a" there
+        return None
+    prices = {}
+    data = rom.banks[0x3E]
+    for n in range(9):
+        entry = data[table + n * 9:table + n * 9 + 9]
+        if entry[0] == 0:
+            break
+        prices[0x200 | entry[0]] = [entry[3] << 8 | entry[4], entry[7] << 8 | entry[8]]
+    return prices or None
+
+
+SHOP_NAMES = {0x2A1: "Town Tool Shop", 0x2CB: "Mabe phone shop", 0x29B: "Swamp phone shop", 0x2B4: "Prairie left phone shop",
+              0x29C: "Prairie right phone shop", 0x29D: "Prairie low phone shop", 0x2CC: "Castle phone shop",
+              0x2E3: "Animal Village phone shop", 0x299: "D8 phone shop"}
+
+
+def spoilerLines(rom, shopsanity):
+    prices = readPrices(rom)
+    if not prices:
+        return []
+    rooms = SHOP_ROOMS if shopsanity else SHOP_ROOMS[:1]
+    return ["Shop prices: %s: %d, %d" % (SHOP_NAMES[room], *prices[room]) for room in rooms if room in prices]

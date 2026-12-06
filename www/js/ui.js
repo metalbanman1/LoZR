@@ -106,7 +106,7 @@ function parseSpoilers(content)
             add(i.area || "Other", i.locationName, i.itemName, i.sphere);
         });
         Object.keys(json.entrances || {}).forEach(function (k) { other.push(k + ": " + json.entrances[k]); });
-        ["lostWoods", "enemySwaps", "eggPath"].forEach(function (k) {
+        ["lostWoods", "enemySwaps", "eggPath", "shopPrices"].forEach(function (k) {
             (json[k] || []).forEach(function (line) { other.push(typeof line === "string" ? line : JSON.stringify(line)); });
         });
     } else {

@@ -59,7 +59,9 @@ class Randomizer:
                 if type(ii).__name__ == "ShopItem" and ii.forced_item is None and self.rnd.random() < 0.25:
                     ii.OPTIONS = ii.IMPORTANT_OPTIONS
 
-        if settings.forwardfactor > 0.0 or settings.overworld in {'dungeonchain'}:
+        if settings.logic == 'nologic':
+            item_placer = NoLogicItemPlacer(self.__logic, settings.dungeon_keys, settings.nightmare_keys, settings.dungeon_beaks, settings.dungeon_maps, settings.owlstatues, settings.accessibility, settings.shopsanity)
+        elif settings.forwardfactor > 0.0 or settings.overworld in {'dungeonchain'}:
             item_placer = ForwardItemPlacer(self.__logic, settings.forwardfactor, settings.accessibility)
         else:
             item_placer = RandomItemPlacer(self.__logic, settings.dungeon_keys, settings.nightmare_keys, settings.dungeon_beaks, settings.dungeon_maps, settings.owlstatues, settings.accessibility, settings.shopsanity)
@@ -347,6 +349,13 @@ class RandomItemPlacer(ItemPlacer):
                     print("Not all locations are accessible anymore with the full item pool")
                 return False
         return True
+
+
+class NoLogicItemPlacer(RandomItemPlacer):
+    """No logic: items go anywhere they are allowed (dungeon keys in their dungeon, shop items in shops...), without
+    checking that they can be reached. The seed may not be beatable."""
+    def logicStillValid(self, verbose: bool = False) -> bool:
+        return self.canStillPlaceItemPool()
 
 
 class ForwardItemPlacer(ItemPlacer):

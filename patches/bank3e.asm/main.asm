@@ -30,6 +30,9 @@ MainJumpTable:
         dw   GiveItemForRoom                      ; 17
         dw   ItemMessageDungeonItem               ; 18
         dw   CycleTunic                           ; 19 (patches/tunicswap.py)
+        dw   ShopPriceBCD                         ; 1A (patches/shop.py setShopPrices)
+        dw   ShopPriceSubtract                    ; 1B
+        dw   ShopDrawItem                         ; 1C
 
 CycleTunic:
         ; Next tunic you have: green -> red -> blue -> green (like the phone, patches/phone.py)
@@ -203,3 +206,4 @@ WriteToVRAM:
 #INCLUDE "owl.asm"
 #INCLUDE "evilshop.asm"
 #INCLUDE "nightmareminiboss.asm"
+#INCLUDE "shopprices.asm"
