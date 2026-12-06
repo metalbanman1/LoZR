@@ -15,7 +15,7 @@ var options =
   "category": "Main",
   "short_key": "L",
   "label": "Logic",
-  "description": "Affects where items are allowed to be placed.\n[Casual] Same as normal, except that a few more complex options are removed, like removing bushes with powder and killing enemies with powder or bombs.\n[Normal] playable without using any tricks or glitches. Requires nothing to be done outside of normal item usage.\n[Hard] More advanced techniques may be required, but glitches are not. Examples include tricky jumps, killing enemies with only pots and skipping keys with smart routing.\n[Glitched] Advanced glitches and techniques may be required, but extremely difficult or tedious tricks are not required. Examples include Bomb Triggers, Super Jumps and Jesus Jumps.\n[Hell] Obscure and hard techniques may be required. Examples include featherless jumping with Pegasus Boots and/or Hookshot, sequential pit buffers and unclipped superjumps. Things in here can be extremely hard to do or very time consuming. Only insane people go for this.",
+  "description": "Affects where items are allowed to be placed.\n[Casual] Same as normal, except that a few more complex options are removed, like removing bushes with powder and killing enemies with powder or bombs.\n[Normal] playable without using any tricks or glitches. Requires nothing to be done outside of normal item usage.\n[Hard] More advanced techniques may be required, but glitches are not. Examples include tricky jumps, killing enemies with only pots and skipping keys with smart routing.\n[Glitched] Advanced glitches and techniques may be required, but extremely difficult or tedious tricks are not required. Examples include Bomb Triggers, Super Jumps and Jesus Jumps.\n[Hell] Obscure and hard techniques may be required. Examples include featherless jumping with Pegasus Boots and/or Hookshot, sequential pit buffers and unclipped superjumps. Things in here can be extremely hard to do or very time consuming. Only insane people go for this.\n[No logic] Items can be anywhere. The seed may not be beatable.",
   "aesthetic": false,
   "default": "",
   "options": [
@@ -43,6 +43,11 @@ var options =
     "key": "hell",
     "short": "H",
     "label": "Hell"
+   },
+   {
+    "key": "nologic",
+    "short": "n",
+    "label": "No logic"
    }
   ]
  },
@@ -1322,6 +1327,42 @@ var options =
     "key": "important",
     "short": "i",
     "label": "Important"
+   }
+  ]
+ },
+ {
+  "key": "shopprices",
+  "category": "Special",
+  "short_key": ";",
+  "label": "Shop prices",
+  "description": "Randomize the shop prices of key items.\n[Cheap] 10-100 rupees.\n[Mid] 100-300 rupees.\n[Expensive] 300-999 rupees.\n[Random] 0-999 rupees.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Vanilla"
+   },
+   {
+    "key": "cheap",
+    "short": "c",
+    "label": "Cheap"
+   },
+   {
+    "key": "mid",
+    "short": "m",
+    "label": "Mid"
+   },
+   {
+    "key": "expensive",
+    "short": "e",
+    "label": "Expensive"
+   },
+   {
+    "key": "random",
+    "short": "r",
+    "label": "Random"
    }
   ]
  },
