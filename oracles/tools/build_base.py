@@ -4,13 +4,14 @@
 Development tool, run where the original ROMs are (they never go into the repository):
   1. both games are built from lozr-oracles-disasm (branch lozr; WLA-DX 9.11) and merged into one 8 MB ROM;
   2. a patch is made from each pair of ROMs given, joined Ages first: oracles/data/base-us.bps from the US ROMs,
-     oracles/data/base-eu.bps from the European ones. The symbol files of both games go next to them.
+     oracles/data/base-eu.bps from the European ones. symbols.json (where the randomizer's data is) goes next to them.
 
   python3 oracles/tools/build_base.py --disasm ../lozr-oracles-disasm --wla ../wla-dx/binaries \\
       --us-ages "Oracle of Ages (USA).gbc" --us-seasons "Oracle of Seasons (USA).gbc" \\
       --eu-ages "Oracle of Ages (Europe).gbc" --eu-seasons "Oracle of Seasons (Europe).gbc"
 """
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -20,6 +21,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ORACLES_DIR = os.path.dirname(HERE)
 sys.path.insert(0, os.path.dirname(ORACLES_DIR))
 from oracles import bps, rom  # noqa: E402
+
+
+# Labels the randomizer needs, saved in oracles/data/symbols.json as {game: {label: [bank, address]}}
+SYMBOLS = ["chestDataGroupTable", "treasureObjectData"]
+
+
+def readSymbols(path):
+    symbols = {}
+    for line in open(path, encoding="utf-8"):
+        parts = line.split(";")[0].split()
+        if len(parts) == 2 and ":" in parts[0]:
+            bank, addr = parts[0].split(":")
+            symbols[parts[1]] = [int(bank, 16), int(addr, 16)]
+    return symbols
 
 
 def run(cmd, cwd, env=None):
@@ -63,7 +78,7 @@ def main():
     for region in ("us", "eu"):
         parser.add_argument("--%s-ages" % region, help="Oracle of Ages ROM (%s)" % region.upper())
         parser.add_argument("--%s-seasons" % region, help="Oracle of Seasons ROM (%s)" % region.upper())
-    parser.add_argument("--out", default=rom.DATA_DIR, help="where the patches and the symbols go")
+    parser.add_argument("--out", default=rom.DATA_DIR, help="where the patches and symbols.json go")
     parser.add_argument("--rom", help="also keep the built ROM here (for testing; never commit it)")
     args = parser.parse_args()
     disasm = os.path.abspath(args.disasm)
@@ -81,8 +96,12 @@ def main():
         assert bps.apply(ages + seasons, patch) == combined
         open(os.path.join(args.out, "base-%s.bps" % region), "wb").write(patch)
         print("base-%s.bps: %d bytes" % (region, len(patch)))
+    exported = {}
     for game in ("ages", "seasons"):
-        shutil.copy(os.path.join(disasm, game + ".sym"), os.path.join(args.out, game + ".sym"))
+        symbols = readSymbols(os.path.join(disasm, game + ".sym"))
+        exported[game] = {label: symbols[label] for label in SYMBOLS}
+    with open(os.path.join(args.out, "symbols.json"), "w") as f:
+        json.dump(exported, f, indent=1)
     if args.rom:
         shutil.copy(os.path.join(disasm, "combined.gbc"), args.rom)
 

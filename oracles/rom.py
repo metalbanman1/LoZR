@@ -67,17 +67,18 @@ def baseRom(rom1, rom2, patches=None):
         raise RomError("Making the base game failed: %s" % e)
 
 
-def readSymbols(game):
-    """{label: (bank, address)} from the build's symbol file (oracles/data/<game>.sym)."""
-    symbols = {}
-    with open(os.path.join(DATA_DIR, game + ".sym"), encoding="utf-8") as f:
-        for line in f:
-            line = line.split(";")[0].strip()
-            if not line or line.startswith("["):
-                continue
-            parts = line.split()
-            if len(parts) != 2 or ":" not in parts[0]:
-                continue
-            bank, addr = parts[0].split(":")
-            symbols[parts[1]] = (int(bank, 16), int(addr, 16))
-    return symbols
+def symbols():
+    """{game: {label: (bank, address)}} for the base game (oracles/data/symbols.json, from the build)."""
+    import json
+    with open(os.path.join(DATA_DIR, "symbols.json")) as f:
+        return {game: {label: tuple(v) for label, v in labels.items()} for game, labels in json.load(f).items()}
+
+
+GAME_BANK_OFFSET = {"ages": 0, "seasons": 0x100}  # the combined ROM: Ages in the 1st 4 MB, Seasons in the 2nd
+
+
+def romOffset(game, bank, address):
+    """Where a game's bank:address is in the combined ROM."""
+    if bank == 0:
+        return address
+    return (GAME_BANK_OFFSET[game] + bank) * 0x4000 + (address - 0x4000)
