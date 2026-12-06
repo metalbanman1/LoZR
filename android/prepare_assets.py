@@ -38,7 +38,7 @@ MINICSS_VERSION = "3.0.1"
 MINICSS_CDN_URL = f"https://cdnjs.cloudflare.com/ajax/libs/mini.css/{MINICSS_VERSION}/mini-default.min.css"
 
 # Paths of the repository that are not part of the randomizer itself.
-TAR_EXCLUDE_DIRS = {".git", ".github", "android", "docs", "www", "emulator-core", "__pycache__", ".idea", ".vscode"}
+TAR_EXCLUDE_DIRS = {".git", ".github", "android", "desktop", "oracles", "docs", "www", "emulator-core", "__pycache__", ".idea", ".vscode"}
 TAR_EXCLUDE_EXT = {".pyc", ".pyo", ".gbc", ".gb"}
 
 

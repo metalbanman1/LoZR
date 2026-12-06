@@ -142,3 +142,5 @@ cython_debug/
 .vscode
 LADXR_*.txt
 LADXR_*.json
+# desktop/lozr.py builds the page here
+desktop/web/

@@ -2,7 +2,20 @@
 // Injected into every page of the Android build by prepare_assets.py.
 // WebView cannot handle <a download> links, so hand downloads to the native app instead.
 (function () {
-    if (!window.LADXRAndroid) return;
+    if (!window.LADXRAndroid) {
+        // In a browser (desktop/lozr.py): keep the settings (the page's #...) in the browser's storage instead.
+        if (!/(^|\/)(index\.html)?$/.test(location.pathname) || !window.localStorage) return;
+        try {
+            if (!location.hash || location.hash === "#") {
+                var stored = localStorage.getItem("lozrSettings");
+                if (stored) history.replaceState(null, "", "#" + stored);
+            }
+        } catch (e) {}
+        window.addEventListener("hashchange", function () {
+            try { localStorage.setItem("lozrSettings", decodeURI(location.hash.replace(/^#/, ""))); } catch (e) {}
+        });
+        return;
+    }
 
     // Settings: the page keeps them in the address (#...), which is lost when the app closes.
     // Save them in the app on every change and restore them on start (main page only).
