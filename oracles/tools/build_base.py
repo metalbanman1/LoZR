@@ -24,7 +24,7 @@ from oracles import bps, rom  # noqa: E402
 
 
 # Labels the randomizer needs, saved in oracles/data/symbols.json as {game: {label: [bank, address]}}
-SYMBOLS = ["chestDataGroupTable", "treasureObjectData"]
+SYMBOLS = ["chestDataGroupTable", "treasureObjectData", "lozrScriptSlots"]
 
 
 def readSymbols(path):
