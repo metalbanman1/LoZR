@@ -1,14 +1,16 @@
 """The Oracles randomizer (work in progress).
 
-Step 1: the chests. Within each game the items of the chests are shuffled, without logic yet. Dungeon items (small
-keys, boss keys, maps, compasses) stay where they are: a small key counts for the dungeon it is picked up in.
+Now: the chests. In each game the items of the chests are placed again with the logic (oracles/logic.py,
+oracles/fill.py), so the game can always be finished. Dungeon items stay in their dungeon. Every other item slot
+keeps its original item for now, and items stay in their own game.
 """
 import random
 
 from . import chests as oracles_chests
+from . import fill as oracles_fill
+from . import slots as oracles_slots
 
-TREASURE_SMALL_KEY, TREASURE_BOSS_KEY, TREASURE_COMPASS, TREASURE_MAP = 0x30, 0x31, 0x32, 0x33
-DUNGEON_ITEMS = {TREASURE_SMALL_KEY, TREASURE_BOSS_KEY, TREASURE_COMPASS, TREASURE_MAP}
+MAX_TRIES = 100
 
 
 def chestChecks(all_chests):
@@ -23,23 +25,53 @@ def chestChecks(all_chests):
     return checks
 
 
-def shuffleChests(data, rnd, symbols=None):
-    """Shuffles the chest items of each game in data (a bytearray of the base ROM). Returns {chest: (treasure, subid)}."""
+def chestSlots(game, checks, slots):
+    """{slot name: chest} for the chests of a game that are item slots of the logic (matched by room; when a room
+    has more than one slot, by the item: the slot's original item must be the chest's)."""
+    by_room = {}
+    for name, info in slots.items():
+        if "room" in info:
+            by_room.setdefault(info["room"], []).append(name)
+    result = {}
+    for chest in checks:
+        if chest.game != game or chest.roomId not in by_room:
+            continue
+        names = [n for n in by_room[chest.roomId] if n not in result]
+        if len(names) > 1:
+            # the slot whose original item is this chest's: rupees by amount, other items by being in a chest
+            names = [n for n in names if slots[n]["treasure"].startswith("rupees") == (chest.treasure == 0x28)] or names
+        result[names[0]] = chest
+    return result
+
+
+def placeChests(data, game, rnd, symbols=None):
+    """Places the chest items of one game with the logic. Returns {slot name: item name}."""
+    slots = oracles_slots.loadSlots(game)
     checks = chestChecks(oracles_chests.readChests(data, symbols))
-    placed = {}
-    for game in oracles_chests.GAMES:
-        movable = [c for c in checks if c.game == game and c.treasure not in DUNGEON_ITEMS]
-        items = [c.contents for c in movable]
-        rnd.shuffle(items)
-        for chest, (treasure, subid) in zip(movable, items):
-            oracles_chests.setContents(data, chest, treasure, subid)
-            placed[chest] = (treasure, subid)
+    chest_of = chestSlots(game, checks, slots)
+    # The bytes of each item, as they were in its original chest
+    item_bytes = {slots[name]["treasure"]: chest.contents for name, chest in chest_of.items()}
+    fixed = {name: info["treasure"] for name, info in slots.items() if name not in chest_of and not info.get("dummy")}
+    open_slots = sorted(chest_of)
+    items = [slots[name]["treasure"] for name in open_slots]
+    for attempt in range(MAX_TRIES):
+        try:
+            placed = oracles_fill.fill(game, rnd, fixed, open_slots, items)
+            break
+        except oracles_fill.FillError:
+            continue
+    else:
+        raise oracles_fill.FillError("could not place the %s chests" % game)
+    for name, item in placed.items():
+        oracles_chests.setContents(data, chest_of[name], *item_bytes[item])
     return placed
 
 
 def generate(base, seed, symbols=None):
-    """A randomized ROM from the base game."""
+    """A randomized ROM from the base game. Returns (rom, {game: {slot: item}})."""
     rnd = random.Random(seed)
     data = bytearray(base)
-    placed = shuffleChests(data, rnd, symbols)
-    return bytes(data), placed
+    spoiler = {}
+    for game in oracles_chests.GAMES:
+        spoiler[game] = placeChests(data, game, rnd, symbols)
+    return bytes(data), spoiler
