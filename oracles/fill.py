@@ -30,11 +30,11 @@ class FillError(Exception):
     pass
 
 
-def fill(game, rnd, fixed, open_slots, items, *, graph=None):
+def fill(game, rnd, fixed, open_slots, items, *, graph=None, nologic=False, hard=False):
     """fixed: {slot: item} that stay as they are; open_slots: slot names to fill; items: item names to place
     (one per open slot). Returns {slot: item} for the open slots. Raises FillError when it gets stuck."""
     assert len(open_slots) == len(items)
-    g = graph or oracles_logic.worldGraph(game)
+    g = graph or oracles_logic.worldGraph(game, hard=hard)
     for slot, item in fixed.items():
         g.attach(item, slot)
 
@@ -52,7 +52,7 @@ def fill(game, rnd, fixed, open_slots, items, *, graph=None):
     placed = {}
     for item in order:
         g.nodes[item].parents.remove("start")
-        if item in used_in_logic or dungeonOf(item):
+        if not nologic and (item in used_in_logic or dungeonOf(item)):
             reached = g.reachable({"start"})
             candidates = [slot for slot in empty if slot in reached and allowed(item, slot)]
         else:
@@ -64,6 +64,6 @@ def fill(game, rnd, fixed, open_slots, items, *, graph=None):
         placed[slot] = item
         g.attach(item, slot)
 
-    if "done" not in g.reachable({"start"}):
+    if not nologic and "done" not in g.reachable({"start"}):
         raise FillError("the game cannot be finished")
     return placed
