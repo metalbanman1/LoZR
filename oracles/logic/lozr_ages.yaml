@@ -1,11 +1,55 @@
-# LoZR's own logic for the item slots oracles-randomizer-ng does not have (oracles/hooks.py HEART_PIECES).
-# Placeholder until the real rules are in: {or: []} is never reachable, so these slots only get items the game
-# does not need.
-"rolling ridge present heart piece": {or: []}
-"talus peaks present heart piece": {or: []}
-"yoll graveyard heart piece": {or: []}
-"black tower past heart piece": {or: []}
-"restoration wall cave heart piece": {or: []}
-"maku path heart piece": {or: []}
-"deku forest cave heart piece": {or: []}
-"rolling ridge present cave heart piece": {or: []}
+# LoZR's own logic for the item slots oracles-randomizer-ng does not have: the pieces of heart on the ground
+# (oracles/hooks.py HEART_PIECES). Checked against the room layouts in the disassembly; based on the Archipelago
+# worlds for Oracle of Seasons (Ishigh1/Oracle-of-Seasons-apworld) and Ages (Glan9/ArchipelagoOoA), both MIT.
+# room 0x00d (rolling ridge present, top right), piece at y=$38 x=$78: a walled-in pocket (its cave door leads
+# only to a closed part of cave 0x5ee). Reached by walking in the past screen 0x10d along the row of bushes
+# below the goron head and playing the tune of currents to come back to the present inside the pocket.
+# AP-OoA: ridge upper past -> ridge upper heartpiece: ooa_can_go_back_to_present (2 harps) + ooa_can_break_bush;
+#         ridge upper past <- ridge base past west + switch hook; <- ridge upper present + tune of ages.
+# (Same past area as ng's "bomb goron head".)
+rolling ridge present heart piece: [currents, break bush,
+    or: [[ridge base past west, switch hook], [ridge upper present, ages]]]
+
+# room 0x011 (talus peaks present), piece at y=$58 x=$48: in a pocket closed off in the present; the same spot
+# in the past (screen 0x111) is open ground reachable from symmetry city past without items, so: go there in
+# the past and play the tune of currents.
+# AP-OoA: symmetry past -> symmetry city heartpiece: ooa_can_go_back_to_present (2 harps).
+talus peaks present heart piece: [symmetry past, currents]
+
+# room 0x08b (yoll graveyard), piece at y=$38 x=$28: behind a rock ($c0) at the end of the bridge.
+# AP-OoA: yoll graveyard -> yoll graveyard heartpiece: ooa_has_bracelet.
+yoll graveyard heart piece: [yoll graveyard, bracelet]
+
+# room 0x186 (past, below the black tower), piece at y=$28 x=$78: in an alcove behind dirt piles ($cd, shovel;
+# companions can't be called in the past).
+# AP-OoA: lynna village -> black tower heartpiece: ooa_can_remove_dirt(False) [shovel].
+black tower past heart piece: [lynna village, shovel]
+
+# room 0x3af (cave, door in past screen 0x143 next to the restoration wall vines, reached from the deku forest
+# side over a 1-wide pit in screen 0x163), piece at y=$18 x=$18: the cave floor is holes with single tiles;
+# with the feather (1-wide jumps) one gets next to the piece but a pot ($10) blocks the last step, otherwise a
+# 2-wide jump is needed (or the switch hook to swap with the other pot).
+# AP-OoA: deku forest -> restoration wall heartpiece: ooa_can_jump_1_wide_pit(False) [feather]
+#         ("# Still need feather inside the cave").
+# Difference: AP asks only the feather; from the room layout the cave also needs the pot removed (ng's
+# "break pot": bracelet, switch hook, noble sword) or a 2-wide jump (ng's "jump 3"), so this rule is stricter.
+restoration wall cave heart piece: [deku forest, feather, or: [break pot, jump 3]]
+
+# room 0x406 (maku path, the room after the locked door, between the block-puzzle room 0x409 and the exit
+# room 0x407 to the maku tree), piece at y=$38 x=$48: behind pushable blocks; the room's shutters stay shut
+# until its 2 stalfos are killed (and its trigger block pushed), so killing them is needed to get out again.
+# AP-OoA: d0 behind the door -> maku path heartpiece: ooa_can_kill_normal_enemy;
+#         d0 behind the door <- enter d0 + 1 small key; <- d0 exit (maku tree side).
+# ng's own way in from Lynna village past the locked door is that of "maku path basement"
+# ([lynna village, shovel, d0 small key]); from the maku tree side "maku tree".
+maku path heart piece: [kill stalfos, or: [maku tree, [lynna village, shovel, d0 small key]]]
+
+# room 0x5b1 (cave), piece at y=$18 x=$58: the cave (0x5b0 -> 0x5b1) is entered from past screen 0x191 (deku
+# forest) through a door under a burnable tree ($cf, ember seeds); the way to the piece inside needs nothing.
+# AP-OoA: deku forest -> deku forest heartpiece: ooa_can_use_ember_seeds(False).
+deku forest cave heart piece: [deku forest, ember seeds]
+
+# room 0x5c1 (cave), piece at y=$28 x=$28: in the part of the cave reached only by bombing the wall ($31) at
+# the east side of cave 0x5c0 ("ridge west cave", door in present screen 0x018).
+# AP-OoA: ridge west present -> ridge west heartpiece: ooa_has_bombs.
+rolling ridge present cave heart piece: [ridge west present, bombs]

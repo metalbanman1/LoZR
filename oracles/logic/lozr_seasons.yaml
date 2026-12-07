@@ -1,10 +1,71 @@
-# LoZR's own logic for the item slots oracles-randomizer-ng does not have (oracles/hooks.py HEART_PIECES).
-# Placeholder until the real rules are in: {or: []} is never reachable, so these slots only get items the game
-# does not need.
-"mt. cucco heart piece": {or: []}
-"woods of winter heart piece": {or: []}
-"spool swamp heart piece": {or: []}
-"western coast heart piece": {or: []}
-"horon village heart piece": {or: []}
-"eastern suburbs cave heart piece": {or: []}
-"temple remains cave heart piece": {or: []}
+# LoZR's own logic for the item slots oracles-randomizer-ng does not have: the pieces of heart on the ground
+# (oracles/hooks.py HEART_PIECES). Checked against the room layouts in the disassembly; based on the Archipelago
+# worlds for Oracle of Seasons (Ishigh1/Oracle-of-Seasons-apworld) and Ages (Glan9/ArchipelagoOoA), both MIT.
+# room 0x02d (Mt. Cucco), piece at y=$18 x=$38: a walled-in alcove whose only way in is jumping down the cliff
+# (tiles $cf/$54) from the stump screen 0x01d above (the screen with the D4 diving spot), which AP puts in the
+# "talon's cave entrance" region (needs spring on Mt. Cucco, which uses the sunken city season).
+# AP-OoS: mt_cucco_talons_cave_entrance -> mt_cucco_heart_piece: True_();
+#         mount_cucco -> mt_cucco_talons_cave_entrance: oos_season_in_mt_cucco(SPRING).
+# Same parents as ng's "mt. cucco, talon's cave" / "diving spot outside D4".
+mt. cucco heart piece: [mount cucco, or: [sunken city default spring, spring]]
+
+# room 0x0af, piece at y=$68 x=$88: south strip of the screen, cut off by a rock ($c0, bracelet) to the west and
+# by deep water to the north (3 water tiles wide, 1 wide in winter when the puddles freeze into ice).
+# Room 0x0af is in room pack $11 = the EASTERN SUBURBS season area (not woods of winter).
+# AP-OoS: moblin_road -> woods_of_winter_heart_piece:
+#         Or(oos_can_swim(True) [flippers, dimitri], oos_has_bracelet(), oos_can_jump_1_wide_liquid(True)
+#         [feather; medium: ricky]).
+# Difference: AP allows the feather in any season; the layout only has a 1-wide gap in winter, so the feather is
+# tied to winter here (same result in practice: ng's moblin road needs suburbs winter or flippers). Ricky
+# (AP medium) left out.
+woods of winter heart piece: [moblin road, or: [flippers, dimitri's flute, bracelet,
+    [feather, or: [eastern suburbs default winter, winter]]]]
+
+# room 0x0b1 (spool swamp, pack $13), piece at y=$48 x=$78: a pillar surrounded by walls in summer/autumn/
+# winter; in spring the swamp floods and the walls become currents, so it is reached by swimming.
+# AP-OoS: spool_swamp_south_spring -> spool_swamp_heart_piece: oos_can_swim(True) [flippers, dimitri];
+#         south_spring <- spool_swamp_south + default spring
+#                      <- spool_stump + has spring + swim + Or(ricky, moosh, jump_2_wide_pit)
+#                      <- near_gasha_spot (the portal side) + default spring + break flowers.
+# ng's "south swamp" includes the portal-only side ([exit spool swamp portal, bracelet]), which needs flowers
+# broken in spring, so with the default spring it is required that one of ng's other ways into south swamp
+# (stump/blaino's gym/ghastly stump, all by water) is available, or flowers can be broken.
+spool swamp heart piece: [south swamp, or: [flippers, dimitri's flute], or: [
+    [spool swamp default spring,
+        or: [spool stump, blaino's gym, [ghastly stump, or: [break bush, flute]], break flower]],
+    [spool stump, spring, or: [ricky's flute, moosh's flute, jump 3]]]]
+
+# room 0x0d1 (western coast graveyard, pack $1b), piece at y=$18 x=$18: top-left ledge, entered from the D7
+# entrance screen 0x0d0, whose way up is blocked by mushrooms ($d7) in autumn and by solid tiles otherwise.
+# AP-OoS: western_coast_after_ship -> graveyard_heart_piece:
+#           And(oos_season_in_western_coast(AUTUMN), oos_can_jump_3_wide_pit(), oos_can_break_mushroom(False));
+#         d7_entrance -> graveyard_heart_piece:
+#           And(default season WESTERN_COAST == AUTUMN, oos_can_break_mushroom(False)).
+# The second one works because leaving a dungeon resets the area to its default season (disasm
+# code/bank4.s applyWarpDest -> checkRoomPackAfterWarp). Dimitri can't be called there (companionCallableRooms).
+western coast heart piece: [break mushroom, or: [
+    [pirate ship, jump 3, or: [western coast default autumn, [coast stump, autumn]]],
+    [d7 entrance, western coast default autumn]]]
+
+# room 0x0d8 (Horon village), piece at y=$18 x=$78: on a ledge at the top of the stairs, behind a burnable
+# tree ($ca, ember seeds only).
+# AP-OoS: horon_village -> horon_heart_piece: Or(oos_can_use_ember_seeds(False), oos_can_dimitri_clip() [hell]).
+horon village heart piece: [horon village, ember seeds]
+
+# room 0x5b2 (windmill cave), piece at y=$38 x=$b8: the cave's part with the piece is only entered from the
+# upper ledge of screen 0x0ea (door at 0x0ea y0 x7), reached through screen 0x0db, which has a path up only in
+# winter. The other cave door (0x0ea -> 0x5b0 -> 0x5b2) ends on the other side of a wall.
+# AP-OoS: suburbs -> windmill_heart_piece: Or(oos_season_in_eastern_suburbs(WINTER) [default or has winter],
+#         oos_can_dimitri_clip() [hell]).
+eastern suburbs cave heart piece: [suburbs, or: [eastern suburbs default winter, winter]]
+
+# room 0x5c7 (lava cave in temple remains, door in screen 0x015 after the volcano erupted), piece at y=$28 x=$78:
+# across lava inside the cave. From the room layout (tiles $61-$65 lava, $1d fixed blocks, not pushable per
+# code/interactableTiles.s), going straight, the way from the door to the piece has 2-wide lava gaps and one
+# 3-wide gap (y5 x3 -> y5 x7); the only way around it would be a diagonal jump past a block corner.
+# AP-OoS: temple_remains_lower_stump -> temple_remains_heart_piece:
+#         And(Has("_triggered_volcano"), oos_can_jump_2_wide_liquid(), oos_can_remove_rockslide(False) [bombs]).
+# ng's "bomb temple remains" = triggered volcano (+ bombs). Difference: AP asks a 2-wide liquid jump (= ng's
+# "bomb jump 2"); this rule asks ng's 3-wide one, "bomb jump 3" (cape, or hard feather + pegasus satchel +
+# bombs), the same ng asks for the 3-wide lava gap in the similar lava cave "chest in goron mountain" (0x5c8).
+temple remains cave heart piece: [temple remains lower stump, bomb temple remains, bombs, bomb jump 3]

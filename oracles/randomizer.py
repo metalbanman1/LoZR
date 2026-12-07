@@ -56,9 +56,10 @@ def placesOf(data, game, settings, slots, symbols):
     """{slot name: Place} for the slots of a game that the settings randomize. original: the (treasure, subid) of
     the item that is there in the original game."""
     places = {}
-    if settings.chests:
-        checks = chestChecks(oracles_chests.readChests(data, symbols))
-        for name, chest in chestSlots(game, checks, slots).items():
+    checks = chestChecks(oracles_chests.readChests(data, symbols))
+    for name, chest in chestSlots(game, checks, slots).items():
+        # the pieces of heart in chests follow the Heart containers setting, the rest the Chests setting
+        if settings.heartpieces if slots[name]["treasure"] == "piece of heart" else settings.chests:
             places[name] = Place(name, chest.contents,
                                  lambda data, item, chest=chest: oracles_chests.setContents(data, chest, *item))
     for index, (name, room, treasure, subid, setting) in enumerate(oracles_hooks.SCRIPT_SLOTS[game]):
