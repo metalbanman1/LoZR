@@ -1410,31 +1410,9 @@ var options =
   "category": "Map",
   "short_key": "+",
   "label": "Lost Woods",
-  "description": "Locks the main Mysterious Woods entrance behind a Lost Woods maze and a bush clearing.\n[No hints]\n[Audio cues] Plays a sound on correct movements.\n[Hints] Partial path on a sign, or the full path from an owl statue or library book + magnifying glass.",
+  "description": "Add the classic lost woods puzzle to the mysterious woods entrance.",
   "aesthetic": false,
-  "default": "",
-  "options": [
-   {
-    "key": "",
-    "short": "",
-    "label": "Off"
-   },
-   {
-    "key": "nohint",
-    "short": "x",
-    "label": "No hints"
-   },
-   {
-    "key": "audio",
-    "short": "n",
-    "label": "Audio cues"
-   },
-   {
-    "key": "hints",
-    "short": "h",
-    "label": "Hints"
-   }
-  ]
+  "default": true
  },
  {
   "key": "warpmenu",

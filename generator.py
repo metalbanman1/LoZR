@@ -206,7 +206,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         hints.addHints(rom, rnd, logic.iteminfo_list)
     # after the hints and the egg path: the route can go on an owl or into the egg book
     if settings.lostwoods and settings.overworld in ("normal", "nodungeons"):
-        patches.lostwoods.addLostWoods(rom, rnd, settings.lostwoods, settings, logic.world_setup.lostwoods_hint)
+        patches.lostwoods.addLostWoods(rom, rnd, settings, logic.world_setup.lostwoods_hint)
     patches.aesthetics.allowColorDungeonSpritesEverywhere(rom)
     if settings.overworld == "alttp" or settings.overworld == "random":
         # Only apply this to ALTTP/random right now, as it might cause issues otherwise.

@@ -319,11 +319,8 @@ Turns all the phone booths into extra shops, and lowers the prices, and allows b
 [Choose] Pick which items get the upgrade.'''),
             Setting('superweaponitems', 'Special', ':', 'Super weapon items', default='',
                 description='Which items get the upgrade.', visible_if=['superweapons', 'choose']),
-            Setting('lostwoods', 'Map', '+', 'Lost Woods', options=[('', '', 'Off'), ('nohint', 'x', 'No hints'), ('audio', 'n', 'Audio cues'), ('hints', 'h', 'Hints')], default='',
-                description='''Locks the main Mysterious Woods entrance behind a Lost Woods maze and a bush clearing.
-[No hints]
-[Audio cues] Plays a sound on correct movements.
-[Hints] Partial path on a sign, or the full path from an owl statue or library book + magnifying glass.'''),
+            Setting('lostwoods', 'Map', '+', 'Lost Woods', default=True,
+                description='Add the classic lost woods puzzle to the mysterious woods entrance.'),
             Setting('warpmenu', 'Map', ',', 'Warp menu', options=[('', '', 'Off'), ('holes', 'h', 'Warp holes'), ('dungeons', 'd', 'Warp holes + dungeons')], default='',
                 description="Manbo's Mambo opens the map: pick a warp hole or dungeon you've found."),
             Setting('checksonmap', 'Map', '.', 'Checks on map', default=False,
