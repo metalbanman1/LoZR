@@ -9,6 +9,7 @@ import random
 from . import chests as oracles_chests
 from . import fill as oracles_fill
 from . import hooks as oracles_hooks
+from . import names as oracles_names
 from . import slots as oracles_slots
 from .settings import OraclesSettings
 
@@ -91,6 +92,8 @@ def placeItems(data, game, rnd, settings, symbols=None):
         raise oracles_fill.FillError("could not place the %s items" % game)
     for name, item in placed.items():
         places[name].write(data, item_bytes[item])
+        if name in oracles_hooks.SHOP_NAME_FIELDS[game]:
+            oracles_hooks.setShopName(data, game, name, oracles_names.displayName(item))
     return placed
 
 

@@ -26,7 +26,7 @@ RUPEE_VALUES = {
     "rupees, 1": 1, "rupees, 5": 5, "rupees, 10": 10, "rupees, 20": 20, "rupees, 30": 30, "rupees, 50": 50,
     "rupees, 100": 100, "rupees, 200": 200,
     "goron mountain old man": 300, "western coast old man": 300, "holodrum plain east old man": 200,
-    "horon village old man": 100, "north horon old man": 100,
+    "horon village old man": 100, "north horon old man": 100, "rolling ridge past old man": 200,
     "d2 rupee room": 150, "d6 rupee room": 90,
 }
 
