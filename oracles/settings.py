@@ -54,7 +54,8 @@ Note, not all strings are valid seeds."""),
 [Cheap] 10-100 rupees.
 [Mid] 100-300 rupees.
 [Expensive] 300-999 rupees.
-[Random] 0-999 rupees."""),
+[Random] 0-999 rupees.
+The Subrosia Market uses ore chunks."""),
 
             Setting('seasons', 'World', 'S', 'Seasons', options=[('', '', 'Vanilla'), ('random', 'r', 'Random')], default='',
                 description="""The season each area of Holodrum has before you change it.
