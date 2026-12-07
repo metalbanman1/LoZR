@@ -83,6 +83,12 @@ def main():
     args = parser.parse_args()
     disasm = os.path.abspath(args.disasm)
 
+    from oracles import hooks
+    ids = hooks.treasureIds(disasm)
+    for name, value in hooks.TREASURES.items():
+        if ids[name] != value:
+            raise SystemExit("oracles/hooks.py TREASURES: %s is $%02x in the disassembly" % (name, ids[name]))
+    hooks.writeScriptSlotTables(disasm)
     combined = build(disasm, args.wla)
     os.makedirs(args.out, exist_ok=True)
     for region in ("us", "eu"):

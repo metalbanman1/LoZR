@@ -82,7 +82,8 @@ def placesOf(data, game, settings, slots, symbols):
         if setting and not getattr(settings, setting):
             continue
         offset = oracles_hooks.scriptSlotOffset(game, index, symbols)
-        places[name] = Place(name, (data[offset + 2], subid),
+        original = oracles_hooks.SHOP_ORIGINALS.get((game, name), (data[offset + 2], subid))
+        places[name] = Place(name, original,
                              lambda data, item, game=game, index=index: oracles_hooks.setScriptSlot(data, game, index, item[0], item[1], symbols))
     return places
 
@@ -108,10 +109,11 @@ def placeItems(data, game, rnd, settings, symbols=None):
             continue
     else:
         raise oracles_fill.FillError("could not place the %s items" % game)
+    name_offsets = oracles_hooks.shopNameOffsets(data, game)
     for name, item in placed.items():
         places[name].write(data, item_bytes[item])
-        if name in oracles_hooks.SHOP_NAME_FIELDS[game]:
-            oracles_hooks.setShopName(data, game, name, oracles_names.displayName(item))
+        if name in name_offsets:
+            oracles_hooks.setShopName(data, name_offsets[name], oracles_names.displayName(item))
     return placed
 
 
