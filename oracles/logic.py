@@ -16,8 +16,8 @@ LOGIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logic")
 
 LOGIC_FILES = {
     "seasons": ["rings.yaml", "seasons_items.yaml", "seasons_kill.yaml", "holodrum.yaml", "subrosia.yaml",
-                "portals.yaml", "seasons_dungeons.yaml"],
-    "ages": ["rings.yaml", "ages_items.yaml", "ages_kill.yaml", "labrynna.yaml", "ages_dungeons.yaml"],
+                "portals.yaml", "seasons_dungeons.yaml", "lozr_seasons.yaml"],
+    "ages": ["rings.yaml", "ages_items.yaml", "ages_kill.yaml", "labrynna.yaml", "ages_dungeons.yaml", "lozr_ages.yaml"],
 }
 
 # What the rupee items and the rupee rooms are worth (the rupee rooms give random rupees: about 2 standard

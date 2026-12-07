@@ -24,7 +24,7 @@ Note, not all strings are valid seeds."""),
 [Mixed] Items of both games can be anywhere in either game."""),
 
             _check('chests', 'c', 'Chests', 'Chests hold random items.'),
-            _check('heartpieces', 'h', 'Heart pieces', 'Heart pieces are random items, and random items can be heart pieces.'),
+            _check('heartpieces', 'h', 'Heart containers', 'Heart containers and pieces of heart are random items.'),
             _check('npcgifts', 'n', 'NPC gifts', 'Items given by people are random.'),
             _check('essences', 'e', 'Essences', 'Essences are random items, and the essences can be anywhere.'),
             _check('trading', 't', 'Trading sequence', 'Each step of the trading sequences gives a random item.'),

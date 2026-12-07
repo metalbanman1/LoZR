@@ -11,6 +11,23 @@ import sys
 
 from . import rom as oracles_rom
 
+# Pieces of heart that stand on the ground (Ages: interaction $dc07; Seasons: $6b0a), by room. Their slots are
+# LoZR's own (oracles/lozr_slots.yaml): oracles-randomizer-ng does not randomize them.
+HEART_PIECES = {
+    "ages": [
+        ("rolling ridge present heart piece", 0x00d), ("talus peaks present heart piece", 0x011),
+        ("yoll graveyard heart piece", 0x08b), ("black tower past heart piece", 0x186),
+        ("restoration wall cave heart piece", 0x3af), ("maku path heart piece", 0x406),
+        ("deku forest cave heart piece", 0x5b1), ("rolling ridge present cave heart piece", 0x5c1),
+    ],
+    "seasons": [
+        ("mt. cucco heart piece", 0x02d), ("woods of winter heart piece", 0x0af),
+        ("spool swamp heart piece", 0x0b1), ("western coast heart piece", 0x0d1),
+        ("horon village heart piece", 0x0d8), ("eastern suburbs cave heart piece", 0x5b2),
+        ("temple remains cave heart piece", 0x5c7),
+    ],
+}
+
 _BOSSES = {
     "ages": [0x413, 0x62b, 0x44a, 0x46b, 0x4bf, 0x536, 0x562, 0x578],
     "seasons": [0x412, 0x429, 0x453, 0x45f, 0x48c, 0x4d5, 0x550, 0x564],
@@ -18,6 +35,7 @@ _BOSSES = {
 
 SCRIPT_SLOTS = {
     "ages": [("d%d boss" % (n + 1), room, "TREASURE_HEART_CONTAINER", 0x00, "heartpieces") for n, room in enumerate(_BOSSES["ages"])] + [
+        (name, room, "TREASURE_HEART_PIECE", 0x00, "heartpieces") for name, room in HEART_PIECES["ages"]] + [
         ("d1 basement", 0x610, "TREASURE_BRACELET", 0x00, "npcgifts"),
         ("nayru's house", 0x3ae, "TREASURE_TUNE_OF_ECHOES", 0x00, "npcgifts"),
         ("balloon guy's gift", 0x079, "TREASURE_ISLAND_CHART", 0x00, "npcgifts"),
@@ -36,6 +54,7 @@ SCRIPT_SLOTS = {
         ("library past", 0x5e4, "TREASURE_FAIRY_POWDER", 0x00, "npcgifts"),
     ],
     "seasons": [("d%d boss" % (n + 1), room, "TREASURE_HEART_CONTAINER", 0x00, "heartpieces") for n, room in enumerate(_BOSSES["seasons"])] + [
+        (name, room, "TREASURE_HEART_PIECE", 0x00, "heartpieces") for name, room in HEART_PIECES["seasons"]] + [
         ("diving spot outside D4", 0x7e5, "TREASURE_PYRAMID_JEWEL", 0x00, "npcgifts"),
         ("holly's house", 0x3a3, "TREASURE_SHOVEL", 0x00, "npcgifts"),
         ("blaino prize", 0x3b4, "TREASURE_S_RICKY_GLOVES", 0x00, "npcgifts"),

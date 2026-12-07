@@ -1,0 +1,11 @@
+# LoZR's own logic for the item slots oracles-randomizer-ng does not have (oracles/hooks.py HEART_PIECES).
+# Placeholder until the real rules are in: {or: []} is never reachable, so these slots only get items the game
+# does not need.
+"rolling ridge present heart piece": {or: []}
+"talus peaks present heart piece": {or: []}
+"yoll graveyard heart piece": {or: []}
+"black tower past heart piece": {or: []}
+"restoration wall cave heart piece": {or: []}
+"maku path heart piece": {or: []}
+"deku forest cave heart piece": {or: []}
+"rolling ridge present cave heart piece": {or: []}
