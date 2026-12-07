@@ -2,7 +2,8 @@
 
 Script gifts (lozrScriptSlots in lozr-oracles-disasm's code/scripting.s): items given by scripts (giveitem,
 spawnitem), found by room and original treasure. Each entry: slot name (oracles/logic/<game>_slots.yaml), room
-(group<<8 | room), original treasure constant and subid, and the setting that randomizes it.
+(group<<8 | room), original treasure constant and subid, and the setting that randomizes it (None: always, for the
+dungeon items, which the Dungeon items settings place).
 
   python3 oracles/hooks.py <lozr-oracles-disasm>   writes data/<game>/lozrScriptSlots.s there
 """
@@ -38,6 +39,24 @@ GIVEN_HEART_PIECES = {
                 ("gasha heart piece", SPECIAL_GROUP | 0x01, 0x01)],
 }
 
+# Dungeon keys that are not in chests: dropped by enemies or puzzles (scripts' spawnitem, or lozrCreateTreasure in
+# the puzzles' code). Always placed again, in their own dungeon (the Dungeon items settings).
+KEY_DROPS = {
+    "ages": [("d1 ghini drop", 0x41e, "TREASURE_SMALL_KEY", 0x01), ("d2 basement drop", 0x42e, "TREASURE_SMALL_KEY", 0x01),
+             ("d2 moblin drop", 0x439, "TREASURE_SMALL_KEY", 0x01), ("d2 statue puzzle", 0x442, "TREASURE_SMALL_KEY", 0x01),
+             ("d3 moldorm drop", 0x44b, "TREASURE_SMALL_KEY", 0x01), ("d3 armos drop", 0x45e, "TREASURE_SMALL_KEY", 0x01),
+             ("d3 statue drop", 0x461, "TREASURE_SMALL_KEY", 0x01), ("d3 six-block drop", 0x464, "TREASURE_SMALL_KEY", 0x01),
+             ("d4 color tile drop", 0x47b, "TREASURE_SMALL_KEY", 0x01), ("d7 flower room", 0x54b, "TREASURE_SMALL_KEY", 0x01),
+             ("d7 diamond puzzle", 0x555, "TREASURE_SMALL_KEY", 0x01), ("d8 stalfos", 0x598, "TREASURE_SMALL_KEY", 0x00)],
+    "seasons": [("d1 stalfos drop", 0x41b, "TREASURE_SMALL_KEY", 0x01), ("d2 rope drop", 0x434, "TREASURE_SMALL_KEY", 0x01),
+                ("d4 pot puzzle", 0x47b, "TREASURE_SMALL_KEY", 0x01), ("d4 pool", 0x475, "TREASURE_SMALL_KEY", 0x01),
+                ("d4 dive spot", 0x46c, "TREASURE_BOSS_KEY", 0x02), ("d5 armos chest", 0x491, "TREASURE_SMALL_KEY", 0x03),
+                ("d5 basement", 0x68b, "TREASURE_BOSS_KEY", 0x00), ("d6 magnet ball drop", 0x4ab, "TREASURE_SMALL_KEY", 0x01),
+                ("d7 zol button", 0x545, "TREASURE_SMALL_KEY", 0x01), ("d7 armos puzzle", 0x535, "TREASURE_SMALL_KEY", 0x01),
+                ("d7 B2F drop", 0x53d, "TREASURE_SMALL_KEY", 0x01), ("d8 eye drop", 0x582, "TREASURE_SMALL_KEY", 0x01),
+                ("d8 hardhat drop", 0x575, "TREASURE_SMALL_KEY", 0x01), ("d8 ghost armos drop", 0x57f, "TREASURE_SMALL_KEY", 0x01)],
+}
+
 _BOSSES = {
     "ages": [0x413, 0x62b, 0x44a, 0x46b, 0x4bf, 0x536, 0x562, 0x578],
     "seasons": [0x412, 0x429, 0x453, 0x45f, 0x48c, 0x4d5, 0x550, 0x564],
@@ -47,6 +66,7 @@ SCRIPT_SLOTS = {
     "ages": [("d%d boss" % (n + 1), room, "TREASURE_HEART_CONTAINER", 0x00, "heartpieces") for n, room in enumerate(_BOSSES["ages"])] + [
         (name, room, "TREASURE_HEART_PIECE", 0x00, "heartpieces") for name, room in HEART_PIECES["ages"]] + [
         (name, room, "TREASURE_HEART_PIECE", subid, "heartpieces") for name, room, subid in GIVEN_HEART_PIECES["ages"]] + [
+        (name, room, treasure, subid, None) for name, room, treasure, subid in KEY_DROPS["ages"]] + [
         ("d1 basement", 0x610, "TREASURE_BRACELET", 0x00, "npcgifts"),
         ("nayru's house", 0x3ae, "TREASURE_TUNE_OF_ECHOES", 0x00, "npcgifts"),
         ("balloon guy's gift", 0x079, "TREASURE_ISLAND_CHART", 0x00, "npcgifts"),
@@ -67,6 +87,7 @@ SCRIPT_SLOTS = {
     "seasons": [("d%d boss" % (n + 1), room, "TREASURE_HEART_CONTAINER", 0x00, "heartpieces") for n, room in enumerate(_BOSSES["seasons"])] + [
         (name, room, "TREASURE_HEART_PIECE", 0x00, "heartpieces") for name, room in HEART_PIECES["seasons"]] + [
         (name, room, "TREASURE_HEART_PIECE", subid, "heartpieces") for name, room, subid in GIVEN_HEART_PIECES["seasons"]] + [
+        (name, room, treasure, subid, None) for name, room, treasure, subid in KEY_DROPS["seasons"]] + [
         ("diving spot outside D4", 0x7e5, "TREASURE_PYRAMID_JEWEL", 0x00, "npcgifts"),
         ("holly's house", 0x3a3, "TREASURE_SHOVEL", 0x00, "npcgifts"),
         ("blaino prize", 0x3b4, "TREASURE_S_RICKY_GLOVES", 0x00, "npcgifts"),

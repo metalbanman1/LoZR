@@ -23,7 +23,7 @@ Note, not all strings are valid seeds."""),
                 description="""[Per game] Each game's items stay in that game.
 [Mixed] Items of both games can be anywhere in either game."""),
 
-            _check('chests', 'c', 'Chests', 'Chests hold random items.'),
+            _check('chests', 'c', 'Chests', 'Chests outside dungeons hold random items. (Dungeon chests are always random.)'),
             _check('heartpieces', 'h', 'Heart containers', 'Heart containers and pieces of heart are random items.'),
             _check('npcgifts', 'n', 'NPC gifts', 'Items given by people are random.'),
             _check('essences', 'e', 'Essences', 'Essences are random items, and the essences can be anywhere.'),

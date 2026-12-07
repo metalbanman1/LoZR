@@ -53,18 +53,33 @@ class Place:
         self.name, self.original, self.write = name, original, write
 
 
+def inDungeon(slot):
+    """Whether an item slot is in a dungeon (Ages' d0 is the Maku Path)."""
+    return slot[:1] == "d" and slot[1:2].isdigit() or slot.startswith("maku path ")
+
+
 def placesOf(data, game, settings, slots, symbols):
     """{slot name: Place} for the slots of a game that the settings randomize. original: the (treasure, subid) of
     the item that is there in the original game."""
     places = {}
     checks = chestChecks(oracles_chests.readChests(data, symbols))
     for name, chest in chestSlots(game, checks, slots).items():
-        # the pieces of heart in chests follow the Heart containers setting, the rest the Chests setting
-        if settings.heartpieces if slots[name]["treasure"] == "piece of heart" else settings.chests:
+        # The pieces of heart in chests follow the Heart containers setting; the chests outside dungeons the Chests
+        # setting. Dungeon chests are always random: ng's key logic needs the dungeon's items to move (with a
+        # dungeon's main item where it is, its keys have no valid places), and dungeon items follow the Dungeon
+        # items settings.
+        treasure = slots[name]["treasure"]
+        if oracles_fill.dungeonOf(treasure) or inDungeon(name):
+            randomized = True
+        elif treasure == "piece of heart":
+            randomized = settings.heartpieces
+        else:
+            randomized = settings.chests
+        if randomized:
             places[name] = Place(name, chest.contents,
                                  lambda data, item, chest=chest: oracles_chests.setContents(data, chest, *item))
     for index, (name, room, treasure, subid, setting) in enumerate(oracles_hooks.SCRIPT_SLOTS[game]):
-        if not getattr(settings, setting):
+        if setting and not getattr(settings, setting):
             continue
         offset = oracles_hooks.scriptSlotOffset(game, index, symbols)
         places[name] = Place(name, (data[offset + 2], subid),
@@ -81,12 +96,15 @@ def placeItems(data, game, rnd, settings, symbols=None):
     fixed = {name: info["treasure"] for name, info in slots.items() if name not in places and not info.get("dummy")}
     open_slots = sorted(places)
     items = [slots[name]["treasure"] for name in open_slots]
+    first = []  # the items that got stuck go first in the next tries
     for attempt in range(MAX_TRIES):
         try:
             placed = oracles_fill.fill(game, rnd, fixed, open_slots, items, nologic=settings.logic == "nologic",
-                                       hard=settings.logic == "hard")
+                                       hard=settings.logic == "hard", first=first)
             break
-        except oracles_fill.FillError:
+        except oracles_fill.FillError as e:
+            if e.item and e.item not in first:
+                first.append(e.item)
             continue
     else:
         raise oracles_fill.FillError("could not place the %s items" % game)
