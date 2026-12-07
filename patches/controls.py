@@ -10,6 +10,7 @@ CONTROLS_ADDR = 0x6000
 FARCALL_ADDR = 0x3FEF
 # Bank $20: free bytes after the tables that patches.inventory adds (advancedInventorySubscreen uses $7F00+).
 HUD_STUB_ADDR = 0x7EA0
+POWER_FLASH_STUB_ADDR = 0x7EC0  # bank $20, after the HUD stub
 
 
 # Bank 2: free bytes after the code of the original game (ends at $7CA0).
@@ -83,9 +84,23 @@ def addControls(rom, settings):
         # controls code. Keeps the original behaviour, including LADXR's removal of the "heavy" message.
         skip_message = rom.banks[0x02][0x32D3] == 0x18  # patches.aesthetics.removeNagMessages turned the jr nz into a jr
         rom.patch(0x02, 0x32D1, "FE20" + ("18" if skip_message else "20") + "25", ASM("call $%04X\nnop" % LIFT_STUB_ADDR))
-        rom.patch(0x02, LIFT_STUB_ADDR - 0x4000, "00" * 24, ASM("""
+        # Liftable objects (as UsePowerBracelet, 00:2139): rocks and pots ($20), pots on switches ($8E) and, outdoors,
+        # bushes ($5C)
+        rom.patch(0x02, LIFT_STUB_ADDR - 0x4000, "00" * 40, ASM("""
             cp   $20
+            jr   z, heavy
+            cp   $8E
+            jr   z, liftable
+            cp   $5C
             jr   nz, skip
+            ld   a, [$DBA5]     ; wIsIndoor
+            and  a
+            jr   nz, skip
+        liftable:
+            ld   a, $01
+            ld   [$DE36], a
+            jr   skip
+        heavy:
             ld   a, $01
             ld   [$DE36], a
             ld   a, $20
@@ -118,3 +133,20 @@ def addControls(rom, settings):
         ld   a, [hl]
         ret
     """, HUD_STUB_ADDR), fill_nop=True)
+    # The Piece of Power makes the sword's slot flash (20:635E reads B and A from $DB00): when the HUD shows the Y/X
+    # bindings instead, look for the sword there, so the flash is on the slot that shows it (or nowhere)
+    rom.patch(0x20, 0x235E, "2100DB", ASM("call $%04X" % POWER_FLASH_STUB_ADDR))
+    rom.patch(0x20, POWER_FLASH_STUB_ADDR - 0x4000, "00" * 24, ASM("""
+        ld   hl, $DB00
+        ld   a, d
+        cp   $02            ; 2: the HUD's slots (12: the pause screen's)
+        ret  nz
+        ld   a, [$DB95]
+        cp   $0B
+        ret  nz
+        ld   a, [$DE20]
+        cp   $C3
+        ret  nz
+        ld   hl, $DE2A
+        ret
+    """, POWER_FLASH_STUB_ADDR), fill_nop=True)

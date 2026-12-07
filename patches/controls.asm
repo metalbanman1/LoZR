@@ -638,12 +638,18 @@ QuickLift:
     or   c
     ldh  [hPressedMask], a
 .pull:
-    ; Replace the d-pad with the direction away from where Link faces
+    ; Replace the d-pad with the direction away from where Link faces; for the first frames, toward
+    ; it: the bracelet must take hold before Link pulls, or he turns around (on stairs he does)
     ldh  a, [$FF9E]         ; hLinkDirection
     and  $03
     ld   e, a
     ld   d, $00
     ld   hl, PullDirection
+    ld   a, [wLiftPull]
+    cp   $0D
+    jr   c, .away
+    ld   hl, PushDirection
+.away:
     add  hl, de
     ld   b, [hl]
     ldh  a, [hPressedMask]
@@ -666,6 +672,9 @@ QuickLift:
 ; Facing right, left, up, down -> pull left, right, down, up
 PullDirection:
     db   $02, $01, $08, $04
+; Facing right, left, up, down -> push right, left, up, down
+PushDirection:
+    db   $01, $02, $04, $08
 
 ; Using an empty item buys one with rupees: arrow 1, bomb 5, magic powder 5.
 QuickRestock:
