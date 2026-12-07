@@ -1,0 +1,18 @@
+"""The item slots of both games (oracles/logic/<game>_slots.yaml, from oracles-randomizer-ng): name, the item they
+hold in the original game, and their room."""
+import os
+
+import yaml
+
+from .logic import LOGIC_DIR
+
+
+def loadSlots(game):
+    """{slot name: {"treasure": item name, "room": group<<8|room, ...}}: ng's slots, and LoZR's own (the pieces of
+    heart on the ground, oracles/hooks.py; their logic is in oracles/logic/lozr_<game>.yaml)."""
+    from .hooks import HEART_PIECES
+    with open(os.path.join(LOGIC_DIR, "%s_slots.yaml" % game), encoding="utf-8") as f:
+        slots = yaml.safe_load(f)
+    for name, room in HEART_PIECES[game]:
+        slots[name] = {"treasure": "piece of heart", "room": room}
+    return slots

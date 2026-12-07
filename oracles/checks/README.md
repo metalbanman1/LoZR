@@ -1,7 +1,8 @@
 # Oracles checks
 
 Every item source in Oracle of Seasons and Oracle of Ages, from the disassembly
-(soaresden's combined fork, branch `fr/crossworld1`). Each row has a file:line reference.
+(Stewmath's oracles-disasm). Each row has a file:line reference; those were taken from an earlier
+combined tree and still need checking against the lozr branch.
 `ng_slot` is the matching slot in oracles-randomizer-ng, if it has one.
 
 Decisions:
@@ -13,4 +14,4 @@ Decisions:
 
 To confirm in game: the Maku Path torch key (Ages 0x0409), unused chest entries (Ages 0x0051,
 second 0x05c0, 0x00d4), inferred groups of rooms that share object data, and the linked Vire
-reward in this fork (treasure $4d, the scent seedling, instead of the pyramid jewel).
+reward (treasure $4d, the scent seedling, instead of the pyramid jewel) in the earlier tree.

@@ -1,0 +1,382 @@
+# maku path
+maku path key chest: {or: [
+    [maku tree, d0 small key, or: [kill normal, shovel]],
+    [lynna village, shovel]]} # shovel kills gels
+maku path basement: {or: [
+    maku tree, [lynna village, shovel, d0 small key]]}
+
+# d1
+enter d1: {or: []}
+
+# 0 keys
+d1 east terrace: [enter d1, kill switch hook]
+d1 ghini drop: [d1 east terrace]
+d1 crossroads: [d1 east terrace]
+d1 crystal room: [d1 east terrace, ember seeds, break crystal]
+d1 west terrace: [enter d1, break pot]
+d1 pot chest: [enter d1, break pot]
+
+# 2 keys
+d1 wide room: [d1 ghini drop, count: [2, d1 small key]]
+d1 two-button chest: [d1 wide room]
+d1 one-button chest: [d1 wide room]
+d1 boss: [d1 wide room, break bush, d1 boss key, kill pumpkin head]
+
+# potentially 3 keys w/ vanilla route
+d1 U-room: {or: [
+    d1 west terrace,
+    [d1 wide room, break bush, kill giant ghini,
+        count: [3, d1 small key]]]}
+d1 basement: [d1 U-room, or: [ember seeds, [hard, mystery seeds]]]
+
+# d2
+enter d2: {or: []}
+
+# 0 keys
+spiked beetles owl: [mystery seeds, enter d2]
+d2 bombed terrace: [enter d2, kill spiked beetle, bombs]
+d2 moblin drop: [enter d2, kill spiked beetle, kill normal]
+
+# potentially 2 keys w/ vanilla route
+enter swoop: [enter d2,
+    or: [[kill spiked beetle, feather], count: [2, d2 small key]]]
+d2 basement: [enter swoop, kill swoop]
+blue wing owl: [mystery seeds, d2 basement]
+d2 thwomp tunnel: [d2 basement]
+d2 thwomp shelf: [d2 basement,
+    or: [feather, [hard, cane, or: [pegasus satchel, bombs]]]]
+d2 basement drop: [d2 basement, feather]
+d2 basement chest: [
+    d2 basement, feather, bombs, hit lever from minecart above, kill normal]
+
+# 3 keys
+d2 moblin platform: [d2 basement, feather, count: [3, d2 small key]]
+# push moblin into doorway, stand on button, use switch hook
+d2 statue puzzle: [d2 moblin platform,
+    or: [bracelet, cane, [hard, switch hook, push enemy]]]
+
+# 4 keys
+d2 rope room: [enter d2, kill switch hook, count: [4, d2 small key]]
+d2 ladder chest: [enter d2, bombs, kill switch hook, count: [4, d2 small key]]
+
+# 5 keys
+d2 color room: [d2 statue puzzle, count: [5, d2 small key]]
+head thwomp owl: [mystery seeds, d2 color room, d2 boss key]
+d2 boss: [d2 color room, d2 boss key, or: [bombs, hard]]
+
+# d3
+enter d3: {or: []}
+
+# 0 keys
+d3 pols voice chest: [enter d3, or: [bombs,
+    [d3 six-block drop, break bush, kill pols voice]]]
+d3 1F spinner: [enter d3, or: [kill moldorm, bracelet]]
+d3 S crystal: [d3 1F spinner]
+four crystals owl: [mystery seeds, d3 1F spinner]
+d3 E crystal: [d3 1F spinner, bombs]
+d3 statue drop: [d3 E crystal]
+
+# 1 key
+d3 seeds from bridge room: [enter d3, d3 small key, seed item,
+                            or: [sword, fool's ore, bombs]]
+d3 W crystal: [enter d3, d3 small key, kill pols voice ranged]
+# you can clip into the blocks enough to hit this crystal with switch hook
+d3 N crystal: [enter d3, d3 small key,
+    or: [any seed shooter, any hyper slingshot, boomerang, [hard, switch hook]]]
+stone soldiers owl: [enter d3, d3 small key, mystery seeds]
+d3 armos drop: [enter d3, d3 small key,
+    or: [bombs, cane, scent ranged, magic boomerang, [hard, scent satchel]]]
+d3 six-block drop: [d3 W crystal,
+    or: [bombs, scent ranged, switch hook, [cane, bracelet]], # kill moldorm
+    or: [bombs, any seed shooter, any hyper slingshot, magic boomerang,
+        [hard, or: [switch hook, boomerang]]]] # hit orb
+d3 conveyor belt room: [d3 six-block drop,
+    or: [bombs, cane, scent ranged, magic boomerang, [hard, scent satchel]]]
+break crystal switch: {or: [sword, switch hook, boomerang, ember satchel,
+    scent satchel, mystery satchel, seed ranged, punch object, fool's ore]}
+d3 B1F spinner: [d3 S crystal, d3 E crystal, d3 N crystal, d3 W crystal,
+    break crystal switch]
+d3 crossroads: [d3 B1F spinner]
+d3 torch chest: [d3 B1F spinner, or: [
+    [ember seeds, or: [seed shooter, hyper slingshot, [hard, cape, or: [satchel, slingshot]]]],
+    [hard, or: [mystery shooter, mystery hyper slingshot]]]]
+# Have the ability to traverse the first switch room from the bottom to the
+# door. TODO: HSS + seeds + feather?
+traverse d3 switch room 1: {or: [any seed shooter, jump 3, magic boomerang,
+    [hard, or: [boomerang, [bracelet, toss ring]], or: [feather, pegasus satchel]]]}
+# Have the ability to traverse the second switch room from the bottom to the
+# boss door area (TODO: boomerang logic should be hard?)
+traverse d3 switch room 2: {or: [any seed shooter, any hyper slingshot, cape, boomerang,
+    [hard, feather,
+        or: [sword, rod, fool's ore, [bomb jump 2,
+            or: [ember seeds, scent seeds, mystery seeds]]],
+        or: [jump 3, switch hook, any slingshot,
+            [bracelet, count: [4, d3 small key]]]]]}
+d3 bridge chest: [enter d3, d3 small key,
+    or: [traverse d3 switch room 1,
+        [d3 post-subterror, count: [4, d3 small key], or: [jump 3, [hard, feather]]]]]
+d3 B1F east: [d3 B1F spinner, kill subterror,
+    or: [d3 W crystal, [count: [4, d3 small key], # Can navigate through spinner
+        traverse d3 switch room 1, or: [traverse d3 switch room 2, jump 3, [hard, feather]]]],
+    or: [magic boomerang, any seed shooter, [hard, sword]]] # spin slash through corner
+d3 post-subterror: {or: [
+    d3 boss door,
+    [d3 B1F spinner, kill subterror],
+    [enter d3, traverse d3 switch room 1,
+     count: [4, d3 small key], or: [jump 3, [hard, feather]]]]}
+d3 boss door: {or: [
+    [d3 post-subterror, or: [jump 3, [hard, feather]], traverse d3 switch room 2],
+    [enter d3, count: [4, d3 small key],
+        traverse d3 switch room 1, traverse d3 switch room 2]]}
+d3 moldorm drop: [kill moldorm, d3 post-subterror]
+d3 boss: [d3 boss door, d3 boss key,
+    or: [ember shooter, scent shooter,
+        [hard, or: [ember satchel, scent satchel, ember hyper slingshot, scent hyper slingshot]]]]
+
+# 3 keys
+d3 bush beetle room: [enter d3, kill switch hook, count: [3, d3 small key]]
+
+# 4 keys
+d3 mimic room: [d3 bush beetle room, kill normal, count: [4, d3 small key]]
+
+# d4
+enter d4: {or: []}
+
+# 0 keys
+d4 first chest: [enter d4,
+    or: [kill stalfos, push enemy],
+    or: [feather, switch hook]]
+d4 cube chest: [d4 first chest, feather]
+
+# No checks require 1 key since cape was introduced (can now open last keydoor
+# before the others, effectively adding +1 key requirement to most checks)
+
+# 2 keys
+d4 minecart A: [enter d4, feather, count: [2, d4 small key]]
+d4 first crystal switch: [d4 minecart A,
+    or: [any seed shooter, magic boomerang, [hard, boomerang]]]
+d4 minecart chest: [d4 minecart A, hit lever]
+
+# 3 keys
+d4 minecart B: [d4 minecart A, hit lever from minecart, bracelet, kill stalfos,
+    count: [3, d4 small key]]
+d4 second crystal switch: [d4 minecart B,
+    or: [any seed shooter, magic boomerang, [cape, hit switch],
+        [hard, or: [boomerang, any hyper slingshot]]]]
+
+# 4 keys
+d4 minecart C: [d4 minecart B, count: [4, d4 small key]]
+d4 color tile drop: [d4 minecart C,
+    or: [sword, fool's ore, rod, ranged seed weapon]]
+
+# 5 keys
+d4 minecart D: [d4 color tile drop, count: [5, d4 small key]]
+
+# 0 (with cape) or 5 keys
+d4 pre-miniboss: {or: [d4 minecart D, [d4 post-miniboss, kill armos warrior]]}
+d4 post-miniboss: {or: [
+    [enter d4, cape, or: [pegasus satchel, [hard, bombs]]],
+    [d4 minecart D, kill armos warrior]]}
+d4 small floor puzzle: [d4 post-miniboss, bombs]
+d4 large floor puzzle: {or: [
+    [d4 pre-miniboss, feather, switch hook],
+    [hard, d4 minecart D, kill armos warrior, bomb jump 3, cane, noble sword]]}
+d4 boss: [d4 large floor puzzle, d4 boss key, switch hook,
+    or: [sword, fool's ore, boomerang, punch enemy]]
+
+# 5 keys
+d4 lava pot chest: [d4 large floor puzzle, bracelet, switch hook,
+    count: [5, d4 small key]]
+
+# d5
+enter d5: {or: []}
+
+# 0 keys
+d5 switch A: [enter d5, kill normal, or: [hit switch, [hard, bracelet]]]
+d5 blue peg chest: [d5 switch A]
+d5 dark room: [d5 switch A, hit switch, # can't use pots here
+    or: [cane, switch hook, [hard, or: [kill normal, push enemy, boomerang, pegasus ranged]],
+        [cape, or: [hard, pegasus satchel]]]]
+d5 like-like chest: [d5 switch A,
+    or: [hit switch ranged, [hard, bracelet],
+        [hard, feather, cane, or: [ember seeds, scent seeds, mystery seeds]]]]
+d5 eyes chest: [d5 switch A,
+    or: [any seed shooter, any hyper slingshot,
+        [hard, slingshot, or: [scent seeds, pegasus seeds, mystery seeds]],
+        # Use pegasus seeds + feather + mystery seeds to hit the 3 eyes
+        [hard, pegasus satchel, feather, mystery seeds,
+            # Can get through the room with red & blue pegs
+            or: [hit switch ranged, cape, [bracelet, toss ring], cane]]]]
+d5 two-statue puzzle: [d5 switch A, break pot, cane, feather,
+    or: [any seed shooter, any hyper slingshot, boomerang,
+        [hard, pegasus satchel, bombs, cape],
+        [hard, or: [sword, rod, fool's ore, any slingshot]],
+        [hard, bomb jump 2, or: [ember satchel, scent satchel, mystery satchel]]]]
+d5 boss: [d5 switch A, d5 boss key, cane, or: [sword, fool's ore]]
+
+# 2 keys
+d5 crossroads: [enter d5, kill normal, feather, bracelet, count: [2, d5 small key],
+    or: [cane, [pegasus satchel, cape], [hard, jump 3], [hard, sword, switch hook]]]
+d5 diamond chest: [d5 crossroads, switch hook]
+
+# 5 keys
+d5 three-statue puzzle: [d5 switch A, cane, count: [5, d5 small key]]
+d5 six-statue puzzle: [d5 switch A, ember shooter, feather,
+    count: [5, d5 small key]]
+d5 red peg chest: [d5 crossroads, hit switch ranged, count: [5, d5 small key]]
+crown dungeon owl: [mystery seeds, d5 red peg chest]
+d5 owl puzzle: [d5 red peg chest, or: [hard, cane]]
+
+# d6
+enter d6 present: {or: []}
+enter d6 past: {or: []}
+
+# past, 0 keys
+d6 past color room: [enter d6 past, or: [feather, [hard, mystery seeds]],
+        kill switch hook]
+d6 past wizzrobe chest: [enter d6 past, bombs, kill wizzrobe]
+d6 past pool chest: [enter d6 past, bombs, ember seeds, flippers]
+d6 open wall: [enter d6 past, bombs, ember seeds,
+    or: [seed shooter, hyper slingshot,
+        [hard, cape, or: [slingshot, satchel]]]]
+deep waters owl: [mystery seeds, d6 open wall]
+d6 past stalfos chest: [enter d6 past, ember seeds,
+    or: [kill normal ranged, scent satchel, feather, hard]]
+d6 past rope chest: [d6 open wall, mermaid suit, or: [kill underwater, switch hook]]
+
+# past, 1 key
+d6 past spinner: [
+    enter d6 past, cane, bracelet, feather, d6 past small key, bombs]
+d6 past spear chest: [d6 past spinner, mermaid suit]
+d6 past diamond chest: [d6 past spinner, mermaid suit,
+    switch hook]
+
+# past, 2-3 keys
+d6 boss: [d6 past spinner, d6 boss key, mermaid suit, kill octogon, count: [2, d6 past small key],
+    or: [cape, [count: [3, d6 past small key], or: [any seed shooter, magic boomerang]]]]
+
+# present, 0 keys
+d6 present diamond chest: [enter d6 present, switch hook]
+d6 present orb room: [enter d6 present, or: [flippers, jump 3, [hard, feather], switch hook]]
+# This node checks if you can hit the orb in the hole room from the bottom.
+# (Don't bother with cape logic on this node, simpler to account for it later.)
+d6 present hit orb: [d6 present orb room,
+    or: [any seed shooter, boomerang,
+        [hard, any hyper slingshot], # fall into hole
+        [hard, feather, or: [sword, any slingshot]], # jump into hole
+        [hard, feather, bombs, or: [fool's ore, rod]], # boost jump into hole
+        [hard, jump 3, or: [switch hook, ember satchel, scent satchel, mystery satchel, fool's ore, rod]]]]
+d6 present rope room: [d6 present orb room, or: [jump 3,
+    [d6 present hit orb, or: [any seed shooter, any slingshot, boomerang, bombs,
+    [hard, feather, or: [sword, fool's ore, rod, ember satchel, scent satchel, mystery satchel]]]]]]
+scent seduction owl: [mystery seeds, d6 present rope room]
+d6 present rope chest: [d6 present rope room, scent satchel]
+# Logic for this node could get quite complicated. But we need bombs in order to
+# do anything past here, and bombs are a good method to hit the orb the 2nd
+# time; so the checks here can be simplified.
+d6 present hand room: [d6 present orb room, or: [cape, [d6 present hit orb, bombs]]]
+d6 present cube chest: [d6 present hand room, bombs, switch hook,
+    or: [feather, hard]]
+d6 present spinner chest: [d6 past spinner, d6 present hand room,
+    or: [feather, switch hook]]
+d6 present beamos chest: [enter d6 present, d6 open wall, feather,
+    or: [flippers, [switch hook, count: [2, d6 present small key]]]]
+
+# present, 3 keys
+luck test owl: [mystery seeds, d6 present beamos chest,
+    count: [3, d6 present small key]]
+# only sustainable weapons count for killing the ropes
+d6 present RNG chest: [d6 present beamos chest, bracelet,
+    or: [sword, fool's ore, cane, switch hook, punch enemy],
+    count: [3, d6 present small key]]
+d6 present channel chest: [enter d6 present, d6 open wall, switch hook,
+    count: [3, d6 present small key]]
+d6 present vire chest: [d6 present spinner chest,
+    count: [3, d6 present small key],
+    or: [sword, fool's ore, expert's ring, hard], switch hook]
+
+# d7
+# leaving/entering the dungeon (but not loading a file) resets the water level.
+# this is necessary to make keys work out, since otherwise you can drain the
+# water level without getting enough keys to refill it! there just aren't
+# enough chests otherwise.
+# Now that dungeon entrances are randomized, mermaid suit can't be assumed
+# anymore. The OG randomizer would allow you to enter jabu without the mermaid
+# suit but would prevent you from surfacing a level up, since you would
+# instantly drown then. This was changed in NG; now you're prevented from
+# entering the dungeon without the mermaid suit.
+# Be careful never to use the "enter d7" node for the purpose of logic, always
+# use "enter d7 with suit".
+enter d7: {or: []}
+enter d7 with suit: [enter d7, mermaid suit]
+
+# 0 keys
+d7 spike chest: [enter d7 with suit]
+d7 crab chest: [enter d7 with suit, or: [kill underwater, [drain d7, kill normal]]]
+d7 diamond puzzle: [enter d7 with suit, switch hook]
+d7 flower room: [enter d7 with suit, long hook, feather]
+golden isle owl: [mystery seeds, enter d7 with suit]
+d7 stairway chest: [enter d7 with suit, # drain water, then fill again & drop down ledge
+    or: [long hook, [drain d7, cane, switch hook]]]
+d7 right wing: [enter d7 with suit, kill moldorm,
+    or: [d7 stairway chest, [drain d7, cane, cape, pegasus satchel]]]
+
+# 3 keys - enough to drain dungeon
+drain d7: [enter d7 with suit,
+    or: [flood d7, count: [3, d7 small key]]]
+jabu switch room owl: [mystery seeds, drain d7]
+d7 boxed chest: [drain d7]
+d7 cane/diamond puzzle: [drain d7, long hook, cane]
+
+# 4 keys - enough to choose any water level (middle water level keydoor doesn't
+# necessarily need to be unlocked since water level resets upon reentry)
+flood d7: [enter d7 with suit, long hook, count: [4, d7 small key]]
+d7 3F terrace: [flood d7]
+d7 left wing: [flood d7]
+plasmarine owl: [mystery ranged, flood d7]
+d7 boss: [d7 boss key, flood d7]
+
+# 5 keys
+d7 hallway chest: [flood d7, count: [5, d7 small key]]
+
+# 7 keys
+d7 miniboss chest: [d7 stairway chest, feather,
+    or: [sword, fool's ore, boomerang, scent ranged], count: [7, d7 small key]]
+d7 post-hallway chest: [flood d7, count: [7, d7 small key]]
+d7 pot island chest: [drain d7, switch hook, count: [7, d7 small key]]
+
+# d8
+enter d8: {or: []}
+
+# 0 keys
+open ears owl: [mystery seeds, enter d8]
+d8 1F chest: [enter d8, bombs, or: [kill switch hook, rod, boomerang, pegasus ranged]]
+
+# 1 key - access B1F
+d8 ghini chest: [d8 1F chest, d8 small key, switch hook, cane,
+    or: [seed shooter, hyper slingshot], or: [ember seeds, [hard, mystery seeds]]]
+d8 B1F NW chest: [d8 ghini chest]
+
+# 2 keys - access SE spinner
+d8 blue peg chest: [d8 ghini chest, count: [2, d8 small key]]
+d8 blade trap chest: [d8 blue peg chest]
+d8 sarcophagus chest: [d8 blue peg chest, power glove]
+d8 stalfos: [d8 blue peg chest]
+
+# 4 keys - reach miniboss
+d8 maze chest: [d8 blue peg chest, feather, or: [sword, fool's ore], count: [4, d8 small key]]
+d8 NW slate chest: [d8 maze chest]
+d8 NE slate chest: [d8 maze chest, feather, flippers, ember seeds]
+ancient words owl: [mystery ranged, d8 NE slate chest]
+d8 B3F chest: [d8 maze chest, power glove]
+d8 tile room: [d8 maze chest, power glove, feather]
+d8 SE slate chest: [d8 tile room]
+d8 boss: [d8 boss key, d8 tile room, count: [4, slate]]
+
+# 5 keys
+d8 floor puzzle: [d8 blue peg chest, count: [5, d8 small key]]
+d8 SW slate chest: [d8 maze chest, bracelet, count: [5, d8 small key]]
+
+black tower owl: [mystery seeds, maku seed]
+done: [maku seed, mystery seeds, switch hook,
+    or: [sword, fool's ore, punch enemy], bombs] # bombs in case of spider form

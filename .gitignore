@@ -144,3 +144,6 @@ LADXR_*.txt
 LADXR_*.json
 # desktop/lozr.py builds the page here
 desktop/web/
+
+# Oracles base game patch and symbols: built locally by oracles/tools/build_base.py
+oracles/data/
