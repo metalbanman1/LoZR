@@ -9,7 +9,9 @@ import random
 from . import chests as oracles_chests
 from . import fill as oracles_fill
 from . import hooks as oracles_hooks
+from . import logic as oracles_logic
 from . import names as oracles_names
+from . import shopprices as oracles_shopprices
 from . import slots as oracles_slots
 from .settings import OraclesSettings
 
@@ -89,7 +91,8 @@ def placesOf(data, game, settings, slots, symbols):
 
 
 def placeItems(data, game, rnd, settings, symbols=None):
-    """Places the items of one game's randomized slots with the logic. Returns {slot name: item name}."""
+    """Places the items of one game's randomized slots with the logic (and their shop prices).
+    Returns ({slot name: item name}, {slot: (original price, price, code)})."""
     slots = oracles_slots.loadSlots(game)
     places = placesOf(data, game, settings, slots, symbols)
     # The bytes of each item, as they are where it is in the original game
@@ -97,11 +100,14 @@ def placeItems(data, game, rnd, settings, symbols=None):
     fixed = {name: info["treasure"] for name, info in slots.items() if name not in places and not info.get("dummy")}
     open_slots = sorted(places)
     items = [slots[name]["treasure"] for name in open_slots]
+    prices = oracles_shopprices.pickPrices(data, game, rnd, settings.shopprices, places, symbols)
     first = []  # the items that got stuck go first in the next tries
     for attempt in range(MAX_TRIES):
+        graph = oracles_logic.worldGraph(game, hard=settings.logic == "hard")
+        oracles_shopprices.adjustLogic(graph, game, prices)
         try:
-            placed = oracles_fill.fill(game, rnd, fixed, open_slots, items, nologic=settings.logic == "nologic",
-                                       hard=settings.logic == "hard", first=first)
+            placed = oracles_fill.fill(game, rnd, fixed, open_slots, items, graph=graph,
+                                       nologic=settings.logic == "nologic", first=first)
             break
         except oracles_fill.FillError as e:
             if e.item and e.item not in first:
@@ -114,15 +120,19 @@ def placeItems(data, game, rnd, settings, symbols=None):
         places[name].write(data, item_bytes[item])
         if name in name_offsets:
             oracles_hooks.setShopName(data, name_offsets[name], oracles_names.displayName(item))
-    return placed
+    oracles_shopprices.setPrices(data, game, prices, symbols)
+    return placed, prices
 
 
-def generate(base, seed, settings=None, symbols=None):
-    """A randomized ROM from the base game. Returns (rom, {game: {slot: item}})."""
+def generate(base, seed, settings=None, symbols=None, prices=None):
+    """A randomized ROM from the base game. Returns (rom, {game: {slot: item}}); prices, if a dict is given, gets
+    the shop prices: {game: {slot: (original price, price, code)}}."""
     settings = settings or OraclesSettings()
     rnd = random.Random(seed)
     data = bytearray(base)
     spoiler = {}
     for game in oracles_chests.GAMES:
-        spoiler[game] = placeItems(data, game, rnd, settings, symbols)
+        spoiler[game], game_prices = placeItems(data, game, rnd, settings, symbols)
+        if prices is not None:
+            prices[game] = game_prices
     return bytes(data), spoiler

@@ -24,7 +24,8 @@ from oracles import bps, rom  # noqa: E402
 
 
 # Labels the randomizer needs, saved in oracles/data/symbols.json as {game: {label: [bank, address]}}
-SYMBOLS = ["chestDataGroupTable", "treasureObjectData", "lozrScriptSlots"]
+SYMBOLS = ["chestDataGroupTable", "treasureObjectData", "lozrScriptSlots", "_shopItemPrices",
+           "interactionCode81@table_779e"]  # (the last one: Seasons only)
 
 
 def readSymbols(path):
@@ -105,7 +106,7 @@ def main():
     exported = {}
     for game in ("ages", "seasons"):
         symbols = readSymbols(os.path.join(disasm, game + ".sym"))
-        exported[game] = {label: symbols[label] for label in SYMBOLS}
+        exported[game] = {label: symbols[label] for label in SYMBOLS if label in symbols}
     with open(os.path.join(args.out, "symbols.json"), "w") as f:
         json.dump(exported, f, indent=1)
     if args.rom:
