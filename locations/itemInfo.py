@@ -50,6 +50,8 @@ class ItemInfo:
         # Traps can go wherever junk can (not in shops)
         if "GEL" in self.OPTIONS and type(self).__name__ != "ShopItem":
             self.OPTIONS += ["TRAP_DAMAGE", "TRAP_RUPEES"]
+            if getattr(options, "bosssouls", False):
+                self.OPTIONS += ["BOSS_SOUL%d" % (n + 1) for n in range(8)]
 
         # Chests match contents: chests that can't be colored only hold junk
         if getattr(options, "chestcolors", False) and type(self).__name__ in ("Chest", "DungeonChest"):

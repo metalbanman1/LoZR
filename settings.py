@@ -129,6 +129,8 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description="Start with this item. It's taken out of the item pool, and the logic counts it."),
             Setting('startitem2', 'Items', ']', 'Starting item 2', options=[('', '', 'None'), ('SWORD', 's', 'Sword'), ('SHIELD', 'h', 'Shield'), ('POWER_BRACELET', 'p', 'Power Bracelet'), ('FEATHER', 'f', "Roc's Feather"), ('PEGASUS_BOOTS', 'b', 'Pegasus Boots'), ('BOMB', 'o', 'Bombs'), ('BOW', 'w', 'Bow'), ('HOOKSHOT', 'k', 'Hookshot'), ('MAGIC_ROD', 'r', 'Magic Rod'), ('BOOMERANG', 'g', 'Boomerang'), ('SHOVEL', 'v', 'Shovel'), ('MAGIC_POWDER', 'm', 'Magic Powder'), ('FLIPPERS', 'l', 'Flippers'), ('OCARINA', 'c', 'Ocarina')], default='',
                 description="Start with this item. It's taken out of the item pool, and the logic counts it."),
+            Setting('pseudoboots', 'Items', '?', 'Pseudo boots', default=False,
+                description='Double tap a direction to run, even without the Pegasus Boots. The logic still expects the real boots.'),
             Setting('goldenleaves', 'Items', '%', '1 golden leaf', default=False,
                 description='Only need 1 golden leaf for Richard.'),
             Setting('traps', 'Items', '&', 'Traps', options=[('', '', 'Off'), ('few', 'f', 'Few'), ('many', 'm', 'Many')], default='',
@@ -187,6 +189,8 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
 [Removed] No maps/compasses."""),
             Setting('keyrings', 'Dungeon Items', '#', 'Key rings', default=False,
                 description="All of a dungeon's small keys are found as a single item."),
+            Setting('bosssouls', 'Dungeon Items', '(', 'Boss souls', default=False,
+                description="Bosses only spawn once you find their soul."),
             Setting('chestcolors', 'Dungeon Items', '/', 'Chests match contents', default=False,
                 description='Gold chests hold important items, blue chests hold keys. Others look normal.'),
             Setting('randomstartlocation', 'Entrances', 'r', 'Random start location', default=False,
@@ -352,6 +356,9 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
                 description='''Double tap a direction to use an item without equipping it, once you own it.
 [Dash] Run with the Pegasus Boots.
 [Jump] While holding the shield, jump with Roc's Feather.''',
+                aesthetic=True),
+            Setting('fastwalk', 'User options', ')', 'Faster walking', default=False,
+                description='Link walks a little faster (about 20%). Running and the Piece of Power stay the same.',
                 aesthetic=True),
             Setting('quicklift', 'User options', 'y', 'Quick lift', default=False,
                 description='Push against a heavy rock for a moment to lift it, once you own the Power Bracelet. No need to equip the bracelet. A or B throws it.',

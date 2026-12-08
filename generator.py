@@ -10,6 +10,7 @@ import utils
 import mapgen
 import patches.overworld
 import patches.chestcolors
+import patches.bosssouls
 import patches.dungeon
 import patches.entrances
 import patches.enemies
@@ -304,7 +305,10 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.inventory.songSelectAfterOcarinaSelect(rom)
     patches.tunicswap.addTunicSwap(rom)
     patches.controls.fixShieldDisplay(rom)
-    if settings.itembuttons or settings.quickdash != 'none' or settings.quicklift or settings.quickrestock:
+    if settings.fastwalk:
+        patches.controls.fasterWalking(rom)
+    if settings.itembuttons or settings.quickdash != 'none' or settings.quicklift or settings.quickrestock or settings.pseudoboots \
+            or 'b' in patches.weapons.superWeaponItems(settings):
         patches.controls.addControls(rom, settings)
     if settings.mapnotes:
         # with the bar on the map, notes show in the bar instead of a text box
@@ -342,6 +346,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         spot.patch(rom, spot.item)
     patches.enemies.changeBosses(rom, world_setup.boss_mapping)
     patches.enemies.changeMiniBosses(rom, world_setup.miniboss_mapping)
+    if settings.bosssouls:
+        patches.bosssouls.addBossSouls(rom)
     if settings.enemies != "default":
         patches.enemizer.randomizeEnemies(rom, rnd, settings, world_setup.enemy_swaps, logic)
     if settings.enemyhealth != "normal" or settings.enemydamage != "normal":

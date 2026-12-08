@@ -65,6 +65,15 @@ _NAMES = {
     TRAP_DAMAGE: "Trap (damage)",
     TRAP_RUPEES: "Trap (rupees)",
 
+    BOSS_SOUL1: "Soul of Moldorm",
+    BOSS_SOUL2: "Soul of Genie",
+    BOSS_SOUL3: "Soul of Slime Eye",
+    BOSS_SOUL4: "Soul of Angler Fish",
+    BOSS_SOUL5: "Soul of Slime Eel",
+    BOSS_SOUL6: "Soul of Facade",
+    BOSS_SOUL7: "Soul of Evil Eagle",
+    BOSS_SOUL8: "Soul of Hot Head",
+
     MAP: "Dungeon Map",
     MAP1: "Map for Tail Cave",
     MAP2: "Map for Bottle Grotto",

@@ -33,6 +33,7 @@ MainJumpTable:
         dw   ShopPriceBCD                         ; 1A (patches/shop.py setShopPrices)
         dw   ShopPriceSubtract                    ; 1B
         dw   ShopDrawItem                         ; 1C
+        dw   BossSoulCheck                        ; 1D (patches/bosssouls.py)
 
 CycleTunic:
         ; Next tunic you have: green -> red -> blue -> green (like the phone, patches/phone.py)

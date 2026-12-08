@@ -179,14 +179,14 @@ GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     dw AddKeyRing ; $66 KEYRING0
     dw TrapDamage ; $67
     dw TrapRupees ; $68
-    dw NoItem ; $69
-    dw NoItem ; $6A
-    dw NoItem ; $6B
-    dw NoItem ; $6C
-    dw NoItem ; $6D
-    dw NoItem ; $6E
-    dw NoItem ; $6F
-    dw NoItem ; $70
+    dw AddBossSoul ; $69 BOSS_SOUL1
+    dw AddBossSoul ; $6A
+    dw AddBossSoul ; $6B
+    dw AddBossSoul ; $6C
+    dw AddBossSoul ; $6D
+    dw AddBossSoul ; $6E
+    dw AddBossSoul ; $6F
+    dw AddBossSoul ; $70 BOSS_SOUL8
     dw NoItem ; $71
     dw NoItem ; $72
     dw NoItem ; $73
@@ -461,6 +461,22 @@ TrapDamage:
     add  a, a
     add  a, a ; 8 per heart
     ld   [$DB94], a ; subtract health buffer
+    ret
+
+AddBossSoul:
+    ; One bit per boss in $DAFF (the room status of room $2FF, which does not exist, so it is saved and unused)
+    sub  $69
+    ld   e, a
+    ld   a, $01
+    jr   z, .bitDone
+.shift:
+    add  a, a
+    dec  e
+    jr   nz, .shift
+.bitDone:
+    ld   hl, $DAFF
+    or   [hl]
+    ld   [hl], a
     ret
 
 TrapRupees:
@@ -938,6 +954,14 @@ ItemSpriteTable:
     db $9E, $1D        ; KEYRING0
     db $84, $15        ; TRAP_DAMAGE (drawn from TrapDisguises)
     db $84, $15        ; TRAP_RUPEES
+    db $9C, $1D        ; BOSS_SOUL1 (the nightmare key, in another color)
+    db $9C, $1D        ; BOSS_SOUL2
+    db $9C, $1D        ; BOSS_SOUL3
+    db $9C, $1D        ; BOSS_SOUL4
+    db $9C, $1D        ; BOSS_SOUL5
+    db $9C, $1D        ; BOSS_SOUL6
+    db $9C, $1D        ; BOSS_SOUL7
+    db $9C, $1D        ; BOSS_SOUL8
 
 LargeItemSpriteTable:
     db $AC, $02, $AC, $22 ; heart piece
@@ -986,8 +1010,8 @@ ItemMessageTable:
     ; $40
     db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
     db $0F, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
-    db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $00, $00, $00, $00, $00, $00, $00
-    db $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
+    db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
+    db $C9, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
     ; $80
     db $4F, $C8, $CA, $CB, $E2, $E3, $E4, $CC, $CD, $2A, $2B, $C9, $C9, $C9, $C9, $C9
     db $C9, $C9, $C9, $C9, $C9, $C9, $B8, $44, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
@@ -1098,9 +1122,9 @@ ItemMessageDungeonItem:
     ret  c
     cp   $50
     jr   c, .show
-    cp   $5E ; key rings and traps
+    cp   $5E ; key rings, traps and boss souls
     ret  c
-    cp   $69
+    cp   $71
     ret  nc
 .show:
     jp   ItemMessage
@@ -1183,3 +1207,66 @@ GetRoomItem:
     ld   a, [hl]
     ldh  [hActiveEntitySpriteVariant], a
     ret
+
+BossSoulCheck:
+    ; EntityInitHandler (03:48B5, patches/bosssouls.py): returns l = 0 to load a boss, 1 to not load the entity,
+    ; 2 to load another entity. Bosses do not load when beaten (as the game) or without their soul; then the
+    ; dungeon is remembered ($DD7A-$DD7B) and its instrument does not load either.
+    push de
+    call BossSoulCheckMain
+    pop  de
+    ret
+
+BossSoulCheckMain:
+    ld   hl, $C430 ; wEntitiesOptions1Table
+    add  hl, bc
+    ld   a, [hl]
+    and  $80       ; ENTITY_OPT1_IS_BOSS
+    jr   z, .notBoss
+    ldh  a, [$FFF8] ; hRoomStatus
+    and  $30
+    jr   nz, .unload
+    ldh  a, [$FFEB] ; hActiveEntityType
+    ld   hl, BossSoulTypes
+    ld   e, $01
+.find:
+    cp   [hl]
+    jr   z, .found
+    inc  hl
+    sla  e
+    jr   nz, .find
+.load:
+    ld   l, $00
+    ret
+.found:
+    ld   a, [$DAFF]
+    and  e
+    jr   z, .noSoul
+    xor  a
+    ld   [$DD7A], a ; the boss is here: the instrument too
+    jr   .load
+.noSoul:
+    ld   a, $01
+    ld   [$DD7A], a
+    ldh  a, [$FFF7] ; hMapId
+    ld   [$DD7B], a
+.unload:
+    ld   l, $01
+    ret
+.notBoss:
+    ldh  a, [$FFEB] ; hActiveEntityType
+    cp   $39        ; ENTITY_INSTRUMENT_OF_THE_SIRENS
+    jr   nz, .other
+    ld   a, [$DD7A]
+    and  a
+    jr   z, .other
+    ldh  a, [$FFF7] ; hMapId
+    ld   hl, $DD7B
+    cp   [hl]
+    jr   z, .unload
+.other:
+    ld   l, $02
+    ret
+
+BossSoulTypes: ; by soul: Moldorm, Genie, Slime Eye, Angler Fish, Slime Eel, Facade, Evil Eagle, Hot Head
+    db   $59, $5C, $5B, $65, $5D, $5A, $63, $62

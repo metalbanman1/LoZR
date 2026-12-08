@@ -25,9 +25,13 @@ def fixShieldDisplay(rom):
 def setConstants(settings):
     """Assembler constants for controls.asm, and for the bank $3E main loop hook (multiworld.asm)."""
     assembler.const("ITEM_BUTTONS", 1 if settings.itembuttons else 0)
-    assembler.const("QUICK_DASH", 1 if settings.quickdash in ('dash', 'both') else 0)
+    # Pseudo boots run with the quick dash double tap (also without the boots)
+    assembler.const("PSEUDO_BOOTS", 1 if settings.pseudoboots else 0)
+    from patches.weapons import superWeaponItems
+    assembler.const("BOOTS_RUN_CHARGE", 0x01 if 'b' in superWeaponItems(settings) else 0x20)  # patchSuperWeapons
+    assembler.const("QUICK_DASH", 1 if settings.quickdash in ('dash', 'both') or settings.pseudoboots else 0)
     assembler.const("QUICK_JUMP", 1 if settings.quickdash in ('jump', 'both') else 0)
-    assembler.const("QUICK_DOUBLE_TAP", 1 if settings.quickdash != 'none' else 0)
+    assembler.const("QUICK_DOUBLE_TAP", 1 if settings.quickdash != 'none' or settings.pseudoboots else 0)
     assembler.const("QUICK_LIFT", 1 if settings.quicklift else 0)
     assembler.const("QUICK_RESTOCK", 1 if settings.quickrestock else 0)
     assembler.const("SEASHELL_SENSOR", 1 if settings.seashellsensor else 0)
@@ -152,3 +156,9 @@ def addControls(rom, settings):
         ld   hl, $DE2A
         ret
     """, POWER_FLASH_STUB_ADDR), fill_nop=True)
+
+def fasterWalking(rom):
+    """Walking speed: HorizontalIncrementForLinkPosition / VerticalIncrementForLinkPosition (02:48C5 / 02:48E5),
+    the normal walking rows (the Piece of Power rows after them stay). $10 straight, $0C diagonal -> $13, $0E."""
+    rom.patch(0x02, 0x08C5, "0010F000000CF400000CF40000000000", "0013ED00000EF200000EF20000000000")
+    rom.patch(0x02, 0x08E5, "00000000F0F4F400100C0C0000000000", "00000000EDF2F200130E0E0000000000")

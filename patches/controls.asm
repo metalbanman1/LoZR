@@ -44,6 +44,7 @@ wTouchHeavy     := $DE36  ; set by the bank 2 collision code while Link pushes a
 wLiftTimer      := $DE37
 wTapTimer       := $DE38  ; double tap detection
 wTapDir         := $DE39
+wRunByTap       := $DE3F  ; d-pad direction of a run started with a double tap (bit 7: just triggered), 0 = boots button
 
 wLoadedSlot     := $DE3A  ; save slot + 1 whose bindings are in wBind, 0 = none
 wLabelState     := $DE3B  ; 1 while the HUD labels show Y/X
@@ -332,7 +333,7 @@ WorldLogic:
 #IF QUICK_RESTOCK
     call QuickRestock
 #ENDIF
-    ret
+    jp   RunControl
 
 BindingWorldLogic:
     xor  a
@@ -555,12 +556,82 @@ DoubleTap:
     ret  nz
     ld   b, $08             ; INVENTORY_PEGASUS_BOOTS
     call QuickUse
+#IF PSEUDO_BOOTS
+    jr   z, PseudoBootsRun  ; no boots to use: run anyway
+#ELSE
     ret  z
+#ENDIF
     ; Fully charged: the boots start running this frame
-    ld   a, $1F             ; MAX_PEGASUS_BOOTS_CHARGE - 1
+    ld   a, BOOTS_RUN_CHARGE - 1
     ld   [$C14B], a         ; wPegasusBootsChargeMeter
+    ld   a, [wTapDir]
+    or   $80                ; the run starts later this frame
+    ld   [wRunByTap], a
 #ENDIF
     ret
+
+#IF PSEUDO_BOOTS
+; Pseudo boots: run without the Pegasus boots (when the game would let you use an item, as CheckItemsToUse 00:1177)
+PseudoBootsRun:
+    ld   a, [$C11C]         ; wLinkMotionState: walking around
+    ld   hl, $C50A          ; wBlockItemUsage
+    or   [hl]
+    ld   hl, $C167
+    or   [hl]
+    ld   hl, $C1A4          ; wIsUsingHookshot
+    or   [hl]
+    ld   hl, $C117          ; wIsGelClingingToLink
+    or   [hl]
+    ld   hl, $C15C          ; wIsCarryingLiftedObject
+    or   [hl]
+    ld   hl, $FFA1          ; hLinkInteractiveMotionBlocked
+    or   [hl]
+    ret  nz
+    ld   a, [wTapDir]
+    or   $80                ; the run starts later this frame
+    ld   [wRunByTap], a
+    ld   a, BOOTS_RUN_CHARGE - 1
+    ld   [$C14B], a         ; wPegasusBootsChargeMeter
+    jp   $1705              ; UsePegasusBoots: full charge, start running
+#ENDIF
+
+; Stopping a run: a run started with a double tap stops when its direction is let go, a run with the boots
+; button when the button is let go (also with the super boots, which start running at once).
+RunControl:
+    ld   a, [$C14A]         ; wIsRunningWithPegasusBoots
+    and  a
+    jr   nz, .running
+    ld   a, [wRunByTap]
+    and  $7F                ; a run just triggered keeps its direction for the next frame
+    ld   [wRunByTap], a
+    ret
+.running:
+    ld   a, [wRunByTap]
+    and  $0F
+    jr   z, .byButton
+    ld   c, a
+    ldh  a, [hPressedMask]
+    and  c
+    ret  nz
+    jr   .stop
+.byButton:
+    ld   a, [wSlotB]
+    cp   $08                ; INVENTORY_PEGASUS_BOOTS
+    jr   nz, .notB
+    ldh  a, [hPressedMask]
+    and  $20
+    ret  nz
+.notB:
+    ld   a, [wSlotA]
+    cp   $08
+    jr   nz, .stop
+    ldh  a, [hPressedMask]
+    and  $10
+    ret  nz
+.stop:
+    xor  a
+    ld   [wRunByTap], a
+    jp   $0CB6              ; ResetPegasusBoots
 
 ; a = d-pad bits. z if exactly one direction.
 IsSingleDirection:

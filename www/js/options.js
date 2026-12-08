@@ -272,6 +272,15 @@ var options =
   ]
  },
  {
+  "key": "pseudoboots",
+  "category": "Items",
+  "short_key": "?",
+  "label": "Pseudo boots",
+  "description": "Double tap a direction to run, even without the Pegasus Boots. The logic still expects the real boots.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
   "key": "goldenleaves",
   "category": "Items",
   "short_key": "%",
@@ -505,6 +514,15 @@ var options =
   "short_key": "#",
   "label": "Key rings",
   "description": "All of a dungeon's small keys are found as a single item.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
+  "key": "bosssouls",
+  "category": "Dungeon Items",
+  "short_key": "(",
+  "label": "Boss souls",
+  "description": "Bosses only spawn once you find their soul.",
   "aesthetic": false,
   "default": false
  },
@@ -1576,6 +1594,15 @@ var options =
     "label": "Dash and jump"
    }
   ]
+ },
+ {
+  "key": "fastwalk",
+  "category": "User options",
+  "short_key": ")",
+  "label": "Faster walking",
+  "description": "Link walks a little faster (about 20%). Running and the Piece of Power stay the same.",
+  "aesthetic": true,
+  "default": false
  },
  {
   "key": "quicklift",

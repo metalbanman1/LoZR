@@ -419,6 +419,15 @@ class ItemPool:
                 self.add(f"KEYRING{n}")
                 self.add(RUPEES_20, count - 1)
 
+        if settings.bosssouls:
+            # The 8 boss souls take the place of junk
+            for soul in BOSS_SOULS:
+                for junk in (RUPEES_20, RUPEES_50, MESSAGE, SINGLE_ARROW, ARROWS_10, SEASHELL):
+                    if self.get(junk) > 0:
+                        self.remove(junk)
+                        self.add(soul)
+                        break
+
         trap_count = {'few': 5, 'many': 15}.get(settings.traps, 0)
         for n in range(trap_count):
             for junk in (MESSAGE, SINGLE_ARROW, ARROWS_10, RUPEES_20, RUPEES_50):

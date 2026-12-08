@@ -229,14 +229,14 @@ ItemNamePointers:
     dw M"Got the {KEYRING0}" ; 0x66
     dw M"It's a trap!" ; 0x67
     dw M"It's a trap!" ; 0x68
-    dw ItemNameNone ; 0x69
-    dw ItemNameNone ; 0x6a
-    dw ItemNameNone ; 0x6b
-    dw ItemNameNone ; 0x6c
-    dw ItemNameNone ; 0x6d
-    dw ItemNameNone ; 0x6e
-    dw ItemNameNone ; 0x6f
-    dw ItemNameNone ; 0x70
+    dw M"Got the {BOSS_SOUL1}" ; 0x69
+    dw M"Got the {BOSS_SOUL2}" ; 0x6a
+    dw M"Got the {BOSS_SOUL3}" ; 0x6b
+    dw M"Got the {BOSS_SOUL4}" ; 0x6c
+    dw M"Got the {BOSS_SOUL5}" ; 0x6d
+    dw M"Got the {BOSS_SOUL6}" ; 0x6e
+    dw M"Got the {BOSS_SOUL7}" ; 0x6f
+    dw M"Got the {BOSS_SOUL8}" ; 0x70
     dw ItemNameNone ; 0x71
     dw ItemNameNone ; 0x72
     dw ItemNameNone ; 0x73
@@ -401,14 +401,14 @@ ShopItemNamePointers:
     dw M"{KEYRING0}" ; 0x66
     dw M"Trap" ; 0x67
     dw M"Trap" ; 0x68
-    dw ItemNameNone ; 0x69
-    dw ItemNameNone ; 0x6a
-    dw ItemNameNone ; 0x6b
-    dw ItemNameNone ; 0x6c
-    dw ItemNameNone ; 0x6d
-    dw ItemNameNone ; 0x6e
-    dw ItemNameNone ; 0x6f
-    dw ItemNameNone ; 0x70
+    dw M"{BOSS_SOUL1}" ; 0x69
+    dw M"{BOSS_SOUL2}" ; 0x6a
+    dw M"{BOSS_SOUL3}" ; 0x6b
+    dw M"{BOSS_SOUL4}" ; 0x6c
+    dw M"{BOSS_SOUL5}" ; 0x6d
+    dw M"{BOSS_SOUL6}" ; 0x6e
+    dw M"{BOSS_SOUL7}" ; 0x6f
+    dw M"{BOSS_SOUL8}" ; 0x70
     dw ItemNameNone ; 0x71
     dw ItemNameNone ; 0x72
     dw ItemNameNone ; 0x73
