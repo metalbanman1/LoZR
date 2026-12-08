@@ -272,6 +272,15 @@ var options =
   ]
  },
  {
+  "key": "goldenleaves",
+  "category": "Items",
+  "short_key": "%",
+  "label": "1 golden leaf",
+  "description": "Only need 1 golden leaf for Richard.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
   "key": "seashells",
   "category": "Items",
   "short_key": "s",

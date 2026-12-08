@@ -77,6 +77,11 @@ STATIC_DUNGEON_ITEMS = {
 }
 
 
+def startsWithGoldenLeaves(settings):
+    """The "Start with 4 golden leaves" setting (on the maps that have Richard's leaves: the normal overworld)."""
+    return settings.goldenleaves and settings.overworld in ("normal", "nodungeons")
+
+
 class ItemPool:
     def __init__(self, logic, settings, rnd, plando):
         self.__pool = {}
@@ -117,6 +122,9 @@ class ItemPool:
             if start_item and settings.overworld == "normal" and self.get(start_item) == 0:
                 self.add(start_item)
                 self.removeRupee()  # keep as many items as spots
+        if startsWithGoldenLeaves(settings):  # 4 of the 5 leaves are given at the start: rupees in their place
+            self.remove(GOLD_LEAF, 4)
+            self.add(RUPEES_20, 4)
         lostwoods_hint = getattr(logic.world_setup, "lostwoods_hint", None) if settings.lostwoods else None
         if lostwoods_hint is not None and lostwoods_hint[0] in ('book', 'owl'):
             self.add("LOSTWOODS_HINT")

@@ -92,6 +92,9 @@ StartGameMarinMessage:
         ldh  [$FFF1], a
         call GiveItemFromChestNoCount
 .noStartItem2:
+        ; Golden leaves to start with (setting goldenleaves: 4)
+        ld   a, START_GOLDEN_LEAVES
+        ld   [wGoldenLeaves], a
 
         ; Show the normal message
         ld   a, $01
