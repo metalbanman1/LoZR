@@ -352,6 +352,9 @@ In the editor: A types, B deletes, Start saves, Select cancels. Notes are kept p
 On the pause screen, highlight an item and press the button (or Select + button) to bind it; bindings are kept per save file. The HUD shows the items on Y and X.
 Tapping Select still opens the map; on the pause screen a Select tap toggles the status panel.''',
                 aesthetic=True),
+            Setting('dashbutton', 'User options', '{', 'Dash button', options=[('', '', 'None'), ('x', 'x', 'X'), ('y', 'y', 'Y'), ('l1', 'l', 'L1'), ('r1', 'r', 'R1'), ('l2', 'L', 'L2'), ('r2', 'R', 'R2')], default='',
+                description='Hold this button to dash right away, once you have the Pegasus Boots (or from the start with Pseudo boots). Turns on the extra item buttons; the button is not used for an item.',
+                aesthetic=True),
             Setting('quickdash', 'User options', 'J', 'Quick dash/jump', options=[('none', '', 'Disabled'), ('dash', 'd', 'Dash'), ('jump', 'j', 'Jump'), ('both', 'b', 'Dash and jump')], default='none',
                 description='''Double tap a direction to use an item without equipping it, once you own it.
 [Dash] Run with the Pegasus Boots.

@@ -307,7 +307,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.controls.fixShieldDisplay(rom)
     if settings.fastwalk:
         patches.controls.fasterWalking(rom)
-    if settings.itembuttons or settings.quickdash != 'none' or settings.quicklift or settings.quickrestock or settings.pseudoboots \
+    if settings.itembuttons or settings.dashbutton or settings.quickdash != 'none' or settings.quicklift or settings.quickrestock or settings.pseudoboots \
             or 'b' in patches.weapons.superWeaponItems(settings):
         patches.controls.addControls(rom, settings)
     if settings.mapnotes:

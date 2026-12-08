@@ -44,7 +44,7 @@ wTouchHeavy     := $DE36  ; set by the bank 2 collision code while Link pushes a
 wLiftTimer      := $DE37
 wTapTimer       := $DE38  ; double tap detection
 wTapDir         := $DE39
-wRunByTap       := $DE3F  ; d-pad direction of a run started with a double tap (bit 7: just triggered), 0 = boots button
+wRunByTap       := $DE3F  ; d-pad direction of a run started with a double tap, bit 6: with the dash button (bit 7: just triggered), 0 = boots button
 
 wLoadedSlot     := $DE3A  ; save slot + 1 whose bindings are in wBind, 0 = none
 wLabelState     := $DE3B  ; 1 while the HUD labels show Y/X
@@ -105,6 +105,7 @@ ControlsReadJoypad:
     ld   a, [wP2Prev]
     xor  c
     and  c
+    and  DASH_KEEP_MASK     ; the dash button uses no item (DashButton)
     ld   [wP2Pressed], a
     ld   a, c
     ld   [wP2Prev], a
@@ -283,6 +284,7 @@ SelectCombos:
     ld   [wP2Raw], a
     ldh  a, [hJoypad]
     and  $3F
+    and  DASH_KEEP_MASK
     ld   [wP2Pressed], a
     ld   c, $01
     jr   z, .noCombo
@@ -339,6 +341,9 @@ BindingWorldLogic:
     xor  a
     ld   [wStatusToggle], a
     call SelectCombos
+#IF DASH_BUTTON
+    call DashButton
+#ENDIF
 
     ; A and B use their own item again
     ldh  a, [hJoypad]
@@ -570,9 +575,41 @@ DoubleTap:
 #ENDIF
     ret
 
+#IF DASH_BUTTON
+; The dash button (setting dashbutton): holding it runs at once, while you own the boots (or with pseudo boots).
+DashButton:
+    ld   a, [wP2Raw]
+    and  DASH_MASK
+    ret  z
+    ld   a, [$C14A]         ; wIsRunningWithPegasusBoots
+    and  a
+    ret  nz
+#IF DASH_NEEDS_BOOTS
+    ld   hl, $DB00          ; the boots anywhere in the inventory (or on A/B)
+    ld   c, $0C
+.findBoots:
+    ldi  a, [hl]
+    cp   $08                ; INVENTORY_PEGASUS_BOOTS
+    jr   z, .haveBoots
+    dec  c
+    jr   nz, .findBoots
+    ret
+.haveBoots:
+#ENDIF
+    ld   a, $C0             ; a run with the dash button (bit 6), starting this frame (bit 7)
+    jr   StartRun
+#ENDIF
+
 #IF PSEUDO_BOOTS
-; Pseudo boots: run without the Pegasus boots (when the game would let you use an item, as CheckItemsToUse 00:1177)
+; Pseudo boots: run without the Pegasus boots
 PseudoBootsRun:
+    ld   a, [wTapDir]
+    or   $80                ; the run starts later this frame
+#ENDIF
+#IF START_RUN
+; Start running now, when the game would let you use an item (as CheckItemsToUse 00:1177). a: wRunByTap value.
+StartRun:
+    ld   b, a
     ld   a, [$C11C]         ; wLinkMotionState: walking around
     ld   hl, $C50A          ; wBlockItemUsage
     or   [hl]
@@ -587,8 +624,7 @@ PseudoBootsRun:
     ld   hl, $FFA1          ; hLinkInteractiveMotionBlocked
     or   [hl]
     ret  nz
-    ld   a, [wTapDir]
-    or   $80                ; the run starts later this frame
+    ld   a, b
     ld   [wRunByTap], a
     ld   a, BOOTS_RUN_CHARGE - 1
     ld   [$C14B], a         ; wPegasusBootsChargeMeter
@@ -607,6 +643,15 @@ RunControl:
     ret
 .running:
     ld   a, [wRunByTap]
+#IF DASH_BUTTON
+    bit  6, a
+    jr   z, .notDashButton
+    ld   a, [wP2Raw]
+    and  DASH_MASK
+    ret  nz
+    jr   .stop
+.notDashButton:
+#ENDIF
     and  $0F
     jr   z, .byButton
     ld   c, a

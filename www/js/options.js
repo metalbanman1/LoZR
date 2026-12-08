@@ -1565,6 +1565,52 @@ var options =
   "default": false
  },
  {
+  "key": "dashbutton",
+  "category": "User options",
+  "short_key": "{",
+  "label": "Dash button",
+  "description": "Hold this button to dash right away, once you have the Pegasus Boots (or from the start with Pseudo boots). Turns on the extra item buttons; the button is not used for an item.",
+  "aesthetic": true,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "None"
+   },
+   {
+    "key": "x",
+    "short": "x",
+    "label": "X"
+   },
+   {
+    "key": "y",
+    "short": "y",
+    "label": "Y"
+   },
+   {
+    "key": "l1",
+    "short": "l",
+    "label": "L1"
+   },
+   {
+    "key": "r1",
+    "short": "r",
+    "label": "R1"
+   },
+   {
+    "key": "l2",
+    "short": "L",
+    "label": "L2"
+   },
+   {
+    "key": "r2",
+    "short": "R",
+    "label": "R2"
+   }
+  ]
+ },
+ {
   "key": "quickdash",
   "category": "User options",
   "short_key": "J",

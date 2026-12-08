@@ -24,7 +24,14 @@ def fixShieldDisplay(rom):
 
 def setConstants(settings):
     """Assembler constants for controls.asm, and for the bank $3E main loop hook (multiworld.asm)."""
-    assembler.const("ITEM_BUTTONS", 1 if settings.itembuttons else 0)
+    assembler.const("ITEM_BUTTONS", 1 if settings.itembuttons or settings.dashbutton else 0)
+    # Dash button: an extra button (bit in the controller 2 layout, see wP2Raw) that runs while held
+    dash_mask = {'x': 0x10, 'y': 0x20, 'l1': 0x02, 'r1': 0x01, 'l2': 0x04, 'r2': 0x08}.get(settings.dashbutton, 0)
+    assembler.const("DASH_BUTTON", 1 if dash_mask else 0)
+    assembler.const("DASH_MASK", dash_mask)
+    assembler.const("DASH_KEEP_MASK", 0xFF ^ dash_mask)
+    assembler.const("DASH_NEEDS_BOOTS", 0 if settings.pseudoboots else 1)
+    assembler.const("START_RUN", 1 if dash_mask or settings.pseudoboots else 0)
     # Pseudo boots run with the quick dash double tap (also without the boots)
     assembler.const("PSEUDO_BOOTS", 1 if settings.pseudoboots else 0)
     from patches.weapons import superWeaponItems
@@ -117,7 +124,7 @@ def addControls(rom, settings):
             jp   $72FA
         """ % ("jr skip" if skip_message else "ret"), LIFT_STUB_ADDR), fill_nop=True)
 
-    if not settings.itembuttons:
+    if not (settings.itembuttons or settings.dashbutton):
         return
     # DrawInventorySlots: in normal gameplay the HUD shows the items bound to Y and X instead of B and A.
     rom.patch(0x20, 0x1C9E, ASM("ld hl, $DB00\nadd hl, bc\nld a, [hl]"), ASM("call $%04X\nnop\nnop" % HUD_STUB_ADDR))
