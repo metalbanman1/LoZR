@@ -4,8 +4,34 @@ RenderChestItem:
     jr   nz, .renderLargeItem
 
     ld   de, ItemSpriteTable
+    ldh  a, [$FFF1]
+    cp   $67 ; traps look like a different item in each room
+    jr   c, .render
+    cp   $69
+    jr   nc, .render
+    push bc
+    add  a, a
+    ld   c, a
+    ld   b, $00
+    rl   b ; bc = item * 2, which the renderer adds to de
+    ldh  a, [$FFF6] ; room
+    and  $07
+    add  a, a
+    ld   e, a
+    ld   d, $00
+    ld   hl, TrapDisguises
+    add  hl, de
+    ld   a, l
+    sub  c
+    ld   e, a
+    ld   a, h
+    sbc  b
+    ld   d, a
+    pop  bc
+.render:
     call $3C77 ; RenderActiveEntitySprite
     ret
+
 .renderLargeItem:
     ld   de, LargeItemSpriteTable
     dec  d
@@ -31,6 +57,16 @@ RenderChestItem:
     ld   a, $3e
     call $0AD2
     ret
+
+TrapDisguises:
+    db $84, $15 ; sword
+    db $8A, $14 ; hookshot
+    db $82, $1D ; feather
+    db $8C, $14 ; magic rod
+    db $98, $16 ; pegasus boots
+    db $82, $15 ; power bracelet
+    db $88, $14 ; bow
+    db $94, $15 ; flippers
 
 GiveItemFromChest:
     call IncreaseCheckCounter
@@ -132,17 +168,17 @@ GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     dw OpenFaceShrine ; $5B
     dw OpenCastleGate ; $5C
     dw OpenEagleTower ; $5D
-    dw NoItem ; $5E
-    dw NoItem ; $5F
-    dw NoItem ; $60
-    dw NoItem ; $61
-    dw NoItem ; $62
-    dw NoItem ; $63
-    dw NoItem ; $64
-    dw NoItem ; $65
-    dw NoItem ; $66
-    dw NoItem ; $67
-    dw NoItem ; $68
+    dw AddKeyRing ; $5E KEYRING1
+    dw AddKeyRing ; $5F KEYRING2
+    dw AddKeyRing ; $60 KEYRING3
+    dw AddKeyRing ; $61 KEYRING4
+    dw AddKeyRing ; $62 KEYRING5
+    dw AddKeyRing ; $63 KEYRING6
+    dw AddKeyRing ; $64 KEYRING7
+    dw AddKeyRing ; $65 KEYRING8
+    dw AddKeyRing ; $66 KEYRING0
+    dw TrapDamage ; $67
+    dw TrapRupees ; $68
     dw NoItem ; $69
     dw NoItem ; $6A
     dw NoItem ; $6B
@@ -393,6 +429,47 @@ AddKey:
     sub $23 ; Make 'A' target dungeon index
     ld   de, $0004
     jr   AddDungeonItem
+
+AddKeyRing:
+    ; All the small keys of a dungeon at once.
+    sub  $5E ; Make 'A' target dungeon index
+    ld   e, a
+    ld   d, $00
+    ld   hl, KeyRingSizes
+    add  hl, de
+    ld   l, [hl] ; number of keys
+.loop:
+    push hl
+    push af
+    ld   de, $0004
+    call AddDungeonItem
+    pop  af
+    pop  hl
+    dec  l
+    jr   nz, .loop
+    ret
+
+KeyRingSizes:
+    db   3, 5, 9, 5, 3, 3, 3, 7, 3
+
+TrapDamage:
+    ; Lose 1 to 4 hearts (this can kill).
+    call $280D ; GetRandomByte
+    and  $03
+    inc  a
+    add  a, a
+    add  a, a
+    add  a, a ; 8 per heart
+    ld   [$DB94], a ; subtract health buffer
+    ret
+
+TrapRupees:
+    ; Lose 50 rupees (the counter stops at 0).
+    xor  a
+    ld   [$DB91], a ; subtract rupees buffer (high)
+    ld   a, $32
+    ld   [$DB92], a ; subtract rupees buffer (low)
+    ret
 
 AddMap:
     sub $2C ; Make 'A' target dungeon index
@@ -850,6 +927,17 @@ ItemSpriteTable:
     db $90, $1D        ; FACE_SHRINE_OPENED
     db $94, $1D        ; CASTLE_GATE_OPENED
     db $92, $1D        ; EAGLE_TOWER_OPENED
+    db $9E, $1D        ; KEYRING1
+    db $9E, $1D        ; KEYRING2
+    db $9E, $1D        ; KEYRING3
+    db $9E, $1D        ; KEYRING4
+    db $9E, $1D        ; KEYRING5
+    db $9E, $1D        ; KEYRING6
+    db $9E, $1D        ; KEYRING7
+    db $9E, $1D        ; KEYRING8
+    db $9E, $1D        ; KEYRING0
+    db $84, $15        ; TRAP_DAMAGE (drawn from TrapDisguises)
+    db $84, $15        ; TRAP_RUPEES
 
 LargeItemSpriteTable:
     db $AC, $02, $AC, $22 ; heart piece
@@ -898,7 +986,7 @@ ItemMessageTable:
     ; $40
     db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
     db $0F, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
-    db $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
+    db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $00, $00, $00, $00, $00, $00, $00
     db $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
     ; $80
     db $4F, $C8, $CA, $CB, $E2, $E3, $E4, $CC, $CD, $2A, $2B, $C9, $C9, $C9, $C9, $C9
@@ -1009,6 +1097,10 @@ ItemMessageDungeonItem:
     cp   $23
     ret  c
     cp   $50
+    jr   c, .show
+    cp   $5E ; key rings and traps
+    ret  c
+    cp   $69
     ret  nc
 .show:
     jp   ItemMessage

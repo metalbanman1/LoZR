@@ -1,3 +1,4 @@
+from locations.items import KEYRING_SIZE
 from logic.requirements import AND, OR, COUNT, FOUND
 from checkMetadata import checkMetadataTable
 
@@ -54,6 +55,10 @@ class Explorer:
             return
         if item.startswith("RUPEES_"):
             self.__inventory["RUPEES"] = self.__inventory.get("RUPEES", 0) + int(item[7:]) * count
+        elif item.startswith("KEYRING"):
+            # A key ring is all the small keys of its dungeon
+            key = "KEY" + item[7:]
+            self.__inventory[key] = self.__inventory.get(key, 0) + KEYRING_SIZE[int(item[7:])] * count
         else:
             self.__inventory[item] = self.__inventory.get(item, 0) + count
 

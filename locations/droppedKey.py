@@ -19,7 +19,7 @@ class DroppedKey(ItemInfo):
 
     def patch(self, rom, option):
         if option.startswith(MAP) or option.startswith(COMPASS) or option.startswith(STONE_BEAK) or option.startswith(NIGHTMARE_KEY) or option.startswith(KEY):
-            if not option.endswith("OPENED"):
+            if not option.endswith("OPENED") and not option.startswith("KEYRING"):
                 if self._location.dungeon == int(option[-1]) and self.room not in {0x166, 0x223}:
                     option = option[:-1]
         item_id = CHEST_ITEMS[option]

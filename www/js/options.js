@@ -281,6 +281,32 @@ var options =
   "default": false
  },
  {
+  "key": "traps",
+  "category": "Items",
+  "short_key": "&",
+  "label": "Traps",
+  "description": "Some junk items become traps that look like real items. A trap takes 1 to 4 hearts (it can kill you) or 50 rupees.\n[Few] 5 traps.\n[Many] 15 traps.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "few",
+    "short": "f",
+    "label": "Few"
+   },
+   {
+    "key": "many",
+    "short": "m",
+    "label": "Many"
+   }
+  ]
+ },
+ {
   "key": "seashells",
   "category": "Items",
   "short_key": "s",
@@ -472,6 +498,24 @@ var options =
     "label": "Removed"
    }
   ]
+ },
+ {
+  "key": "keyrings",
+  "category": "Dungeon Items",
+  "short_key": "#",
+  "label": "Key rings",
+  "description": "All of a dungeon's small keys are found as a single item.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
+  "key": "chestcolors",
+  "category": "Dungeon Items",
+  "short_key": "/",
+  "label": "Chests match contents",
+  "description": "Gold chests hold important items, blue chests hold keys. Others look normal.",
+  "aesthetic": false,
+  "default": false
  },
  {
   "key": "randomstartlocation",

@@ -408,6 +408,25 @@ class ItemPool:
                         self.add(RUPEES_20, self.__pool[item_name])
                         self.remove(item_name, self.__pool[item_name])
 
+        if settings.keyrings and settings.dungeon_keys != 'removed':
+            # One key ring per dungeon holds all its small keys (extra keys of the keyup pool become rupees).
+            for n in KEYRING_SIZE:
+                item_name = f"KEY{n}"
+                count = self.get(item_name)
+                if count <= 0:
+                    continue
+                self.remove(item_name, count)
+                self.add(f"KEYRING{n}")
+                self.add(RUPEES_20, count - 1)
+
+        trap_count = {'few': 5, 'many': 15}.get(settings.traps, 0)
+        for n in range(trap_count):
+            for junk in (MESSAGE, SINGLE_ARROW, ARROWS_10, RUPEES_20, RUPEES_50):
+                if self.get(junk) > 0:
+                    self.remove(junk)
+                    self.add(TRAP_ITEMS[n % len(TRAP_ITEMS)])
+                    break
+
         if settings.bowwow == 'always':
             # Bowwow mode takes a sword from the pool to give as bowwow. So we need to fix that.
             self.add(SWORD)

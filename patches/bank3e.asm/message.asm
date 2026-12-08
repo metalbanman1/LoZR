@@ -218,17 +218,17 @@ ItemNamePointers:
     dw M"Face Shrine opened!" ; 0x5b
     dw M"Castle gate opened!" ; 0x5c
     dw M"Eagle tower opened!" ; 0x5d
-    dw ItemNameNone ; 0x5e
-    dw ItemNameNone ; 0x5f
-    dw ItemNameNone ; 0x60
-    dw ItemNameNone ; 0x61
-    dw ItemNameNone ; 0x62
-    dw ItemNameNone ; 0x63
-    dw ItemNameNone ; 0x64
-    dw ItemNameNone ; 0x65
-    dw ItemNameNone ; 0x66
-    dw ItemNameNone ; 0x67
-    dw ItemNameNone ; 0x68
+    dw M"Got the {KEYRING1}" ; 0x5e
+    dw M"Got the {KEYRING2}" ; 0x5f
+    dw M"Got the {KEYRING3}" ; 0x60
+    dw M"Got the {KEYRING4}" ; 0x61
+    dw M"Got the {KEYRING5}" ; 0x62
+    dw M"Got the {KEYRING6}" ; 0x63
+    dw M"Got the {KEYRING7}" ; 0x64
+    dw M"Got the {KEYRING8}" ; 0x65
+    dw M"Got the {KEYRING0}" ; 0x66
+    dw M"It's a trap!" ; 0x67
+    dw M"It's a trap!" ; 0x68
     dw ItemNameNone ; 0x69
     dw ItemNameNone ; 0x6a
     dw ItemNameNone ; 0x6b
@@ -390,17 +390,17 @@ ShopItemNamePointers:
     dw M"Face Shrine opened!" ; 0x5b
     dw M"Castle gate opened!" ; 0x5c
     dw M"Eagle tower opened!" ; 0x5d
-    dw ItemNameNone ; 0x5e
-    dw ItemNameNone ; 0x5f
-    dw ItemNameNone ; 0x60
-    dw ItemNameNone ; 0x61
-    dw ItemNameNone ; 0x62
-    dw ItemNameNone ; 0x63
-    dw ItemNameNone ; 0x64
-    dw ItemNameNone ; 0x65
-    dw ItemNameNone ; 0x66
-    dw ItemNameNone ; 0x67
-    dw ItemNameNone ; 0x68
+    dw M"{KEYRING1}" ; 0x5e
+    dw M"{KEYRING2}" ; 0x5f
+    dw M"{KEYRING3}" ; 0x60
+    dw M"{KEYRING4}" ; 0x61
+    dw M"{KEYRING5}" ; 0x62
+    dw M"{KEYRING6}" ; 0x63
+    dw M"{KEYRING7}" ; 0x64
+    dw M"{KEYRING8}" ; 0x65
+    dw M"{KEYRING0}" ; 0x66
+    dw M"Trap" ; 0x67
+    dw M"Trap" ; 0x68
     dw ItemNameNone ; 0x69
     dw ItemNameNone ; 0x6a
     dw ItemNameNone ; 0x6b

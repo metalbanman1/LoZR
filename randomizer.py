@@ -163,10 +163,13 @@ class ItemPlacer:
     def canStillPlaceItemPool(self) -> bool:
         item_pool = self._item_pool.copy()
         spots = self._spots.copy()
-        def scoreSpot(s: locations.itemInfo.ItemInfo) -> Tuple[int, str]:
+        def scoreSpot(s: locations.itemInfo.ItemInfo) -> Tuple[int, int, str]:
+            # Spots that take only a few items first (the start item), then dungeon spots, then the rest
+            if len(s.getOptions()) < 16:
+                return -1, len(s.getOptions()), s.nameId
             if s.location.dungeon is not None:
-                return 0, s.nameId
-            return len(s.getOptions()), s.nameId
+                return 0, 0, s.nameId
+            return len(s.getOptions()), 0, s.nameId
         spots.sort(key=scoreSpot)
 
         item_spot_count: Dict[str, int] = {}
@@ -403,7 +406,9 @@ class ForwardItemPlacer(ItemPlacer):
                     self.__start_spots_filled = True
             else:
                 spots = [spot for loc in e.getAccessableLocations() for spot in loc.items if spot.item is None]
-            req_items = [item for item in e.getRequiredItemsForNextLocations() if item in self._item_pool or item == "RUPEES"]
+            req_items = [("KEYRING" + item[3:] if item.startswith("KEY") and item[3:].isdigit() and item not in self._item_pool else item)
+                         for item in e.getRequiredItemsForNextLocations()]
+            req_items = [item for item in req_items if item in self._item_pool or item == "RUPEES"]
             req_items.sort()
         if not req_items:
             for di in self.DUNGEON_ITEMS:

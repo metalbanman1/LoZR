@@ -52,6 +52,19 @@ _NAMES = {
     KEY8: "Key for Turtle Rock",
     KEY0: "Key for Color Dungeon",
 
+    KEYRING1: "Key Ring for Tail Cave",
+    KEYRING2: "Key Ring for Bottle Grotto",
+    KEYRING3: "Key Ring for Key Cavern",
+    KEYRING4: "Key Ring for Angler's Tunnel",
+    KEYRING5: "Key Ring for Catfish's Maw",
+    KEYRING6: "Key Ring for Face Shrine",
+    KEYRING7: "Key Ring for Eagle's Tower",
+    KEYRING8: "Key Ring for Turtle Rock",
+    KEYRING0: "Key Ring for Color Dungeon",
+
+    TRAP_DAMAGE: "Trap (damage)",
+    TRAP_RUPEES: "Trap (rupees)",
+
     MAP: "Dungeon Map",
     MAP1: "Map for Tail Cave",
     MAP2: "Map for Bottle Grotto",

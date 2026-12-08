@@ -131,6 +131,10 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description="Start with this item. It's taken out of the item pool, and the logic counts it."),
             Setting('goldenleaves', 'Items', '%', '1 golden leaf', default=False,
                 description='Only need 1 golden leaf for Richard.'),
+            Setting('traps', 'Items', '&', 'Traps', options=[('', '', 'Off'), ('few', 'f', 'Few'), ('many', 'm', 'Many')], default='',
+                description="""Some junk items become traps that look like real items. A trap takes 1 to 4 hearts (it can kill you) or 50 rupees.
+[Few] 5 traps.
+[Many] 15 traps."""),
             Setting('seashells', 'Items', 's', 'Randomize hidden seashells', default=True,
                 description='Randomizes the secret sea shells hiding in the ground/trees/mansion. (Chests are always randomized.)'),
             Setting('seashellsensor', 'Items', '~', 'Seashell sensor', default=False,
@@ -181,6 +185,10 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
 [Standard] Dungeon maps/compasses are only in their dungeon.
 [Keysanity] Dungeon maps/compasses can be anywhere.
 [Removed] No maps/compasses."""),
+            Setting('keyrings', 'Dungeon Items', '#', 'Key rings', default=False,
+                description="All of a dungeon's small keys are found as a single item."),
+            Setting('chestcolors', 'Dungeon Items', '/', 'Chests match contents', default=False,
+                description='Gold chests hold important items, blue chests hold keys. Others look normal.'),
             Setting('randomstartlocation', 'Entrances', 'r', 'Random start location', default=False,
                 description='Randomize where your starting house is located'),
             Setting('dungeonshuffle', 'Entrances', 'u', 'Dungeon shuffle', default=False,

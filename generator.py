@@ -9,6 +9,7 @@ import assembler
 import utils
 import mapgen
 import patches.overworld
+import patches.chestcolors
 import patches.dungeon
 import patches.entrances
 import patches.enemies
@@ -356,6 +357,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings)
     patches.endscreen.updateEndScreen(rom)
     patches.aesthetics.updateSpriteData(rom)
+    if settings.chestcolors:
+        patches.chestcolors.chestColors(rom, item_list)
     if args.doubletrouble:
         patches.enemies.doubleTrouble(rom)
     progress.report(95, "Finishing the ROM")
