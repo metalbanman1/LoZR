@@ -827,7 +827,8 @@ PrevWarp:
     jr   nz, .loop
     ret
 
-; Start flips the map pages: the world map, then the map of each dungeon whose map you have. No carry.
+; Start flips the map pages: the world map, then the map of each dungeon whose map you have. On a dungeon page,
+; Left/Right go to the previous/next dungeon map you have. No carry.
 MapPages:
     ld   a, CHECKS_ON
     and  a
@@ -842,6 +843,21 @@ MapPages:
 .world:
     and  $6F                ; no location name text box on A (the bar shows the name), Start is ours
     ldh  [hJoypad], a
+    ld   a, [wMapPage]
+    and  a
+    jr   z, .start
+    bit  0, b               ; right
+    jr   z, .notRight
+    ld   e, $01
+    call OtherDungeonPage
+    jr   .done
+.notRight:
+    bit  1, b               ; left
+    jr   z, .start
+    ld   e, $FF
+    call OtherDungeonPage
+    jr   .done
+.start:
     bit  7, b
     jr   z, .done
     call NextPage
@@ -856,20 +872,21 @@ NextPage:
     inc  c
     ld   a, c
     cp   COLUMN_COUNT + 1
-    jr   nc, .toWorld
+    jr   nc, PageToWorld
     dec  a
     call PageFlags
     ld   a, [hl]
     and  a
     jr   z, .loop
+ShowPage:
     ld   a, c
     ld   [wMapPage], a
     ld   a, $01
     ld   [wPageDirty], a
-    ld   a, $10             ; the sound of a page
+    ld   a, $0A             ; the sound of a page (JINGLE_MOVE_SELECTION; some other jingles stop the music)
     ldh  [$FFF2], a
     ret
-.toWorld:
+PageToWorld:
     ld   a, [wMapPage]
     and  a
     ret  z                  ; no dungeon maps yet
@@ -880,6 +897,33 @@ NextPage:
     ld   a, $01
     ld   [wGameplaySub], a
     ld   [wSelectHeld], a
+    ret
+
+; e: +1 / -1. The next / previous dungeon page (going round) whose map you have.
+OtherDungeonPage:
+    ld   a, [wMapPage]
+    ld   c, a
+    ld   b, COLUMN_COUNT
+.loop:
+    ld   a, c
+    add  e
+    jr   nz, .notBelow
+    ld   a, COLUMN_COUNT
+.notBelow:
+    cp   COLUMN_COUNT + 1
+    jr   c, .inRange
+    ld   a, $01
+.inRange:
+    ld   c, a
+    push de
+    dec  a
+    call PageFlags
+    pop  de
+    ld   a, [hl]
+    and  a
+    jr   nz, ShowPage
+    dec  b
+    jr   nz, .loop
     ret
 
 ; a: page - 1 (D1-D8, D0) -> hl: its dungeon item flags (map, then compass)
