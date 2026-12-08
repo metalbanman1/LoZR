@@ -338,6 +338,9 @@ def changeMiniBosses(rom, mapping):
     # Patch smasher to spawn the ball closer, so it doesn't spawn on the wall in the armos temple
     rom.patch(0x06, 0x0533, ASM("add a, $30"), ASM("add a, $20"))
 
+    if any(name == "MOBLIN_KING" and target != "moblin_cave" for target, name in mapping.items()):
+        fixMoblinKingAsMiniboss(rom)
+
     for target, name in mapping.items():
         re = RoomEditor(rom, MINIBOSS_ROOMS[target])
         re.entities = [e for e in re.entities if e[2] == 0x61]  # Only keep warp, if available
@@ -407,6 +410,41 @@ def changeMiniBosses(rom, mapping):
             setNightmareBoss(rom, MINIBOSS_ROOMS[target], 4)
 
         re.store(rom)
+
+
+MOBLIN_KING_DEATH_STUB = 0x7FD8  # bank $15: free (after bingo's code at $7FCE)
+
+
+def fixMoblinKingAsMiniboss(rom):
+    # King Moblin is not marked as a boss, and nothing marks his room when he dies, so as another room's miniboss
+    # he comes back once the game forgets the room's kills. Mark him as a boss (bosses don't load in a room whose
+    # boss is beaten, 03:48B5) and, when he dies, mark his room as beaten (ROOM_STATUS_EVENT_2, as a boss's
+    # heart container does).
+    rom.banks[0x03][0x02F1 + 0xE4] |= 0x80  # Options1ForEntity: ENTITY_OPT1_IS_BOSS
+    rom.patch(0x15, 0x06DE, ASM("jp $7C37"), ASM("jp $%04X" % MOBLIN_KING_DEATH_STUB))  # dying: the death sequence
+    rom.patch(0x15, MOBLIN_KING_DEATH_STUB - 0x4000, "00" * 38, ASM("""
+        ld   a, [$DBA5]     ; wIsIndoor (as GetRoomStatusAddressInHL, 03:5134)
+        ld   d, a
+        ld   hl, $D800
+        ldh  a, [$FFF6]     ; hMapRoom
+        ld   e, a
+        ldh  a, [$FFF7]     ; hMapId
+        cp   $FF
+        jr   nz, notColor
+        ld   d, $00
+        ld   hl, $DDE0
+        jr   done
+    notColor:
+        cp   $1A
+        jr   nc, done
+        cp   $06
+        jr   c, done
+        inc  d
+    done:
+        add  hl, de
+        set  5, [hl]
+        jp   $7C37
+    """, MOBLIN_KING_DEATH_STUB), fill_nop=True)
 
 
 def setNightmareBoss(rom, room, value):
