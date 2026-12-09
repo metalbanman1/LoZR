@@ -52,6 +52,8 @@ class ItemInfo:
             self.OPTIONS += ["TRAP_DAMAGE", "TRAP_RUPEES"]
             if getattr(options, "bosssouls", False):
                 self.OPTIONS += ["BOSS_SOUL%d" % (n + 1) for n in range(8)]
+            if getattr(options, "goal", None) == "triforce":
+                self.OPTIONS += ["TRIFORCE_PIECE"]
 
         # Chests match contents: chests that can't be colored only hold junk
         if getattr(options, "chestcolors", False) and type(self).__name__ in ("Chest", "DungeonChest"):

@@ -112,6 +112,25 @@ class ItemPool:
                 return
         raise RuntimeError("Wanted to remove more rupees from the pool then we have")
 
+    def __replaceJunk(self, settings, item, order):
+        """Put item in the place of the first junk item of order that can go. Rupees stay at 1600 or more (the shops
+        and Mamu need up to 1300, and some rupees become other items later), seashells at 20 (the mansion), and
+        heart pieces and seashells only go when they are shuffled (else their fixed spots need them)."""
+        rupees = sum(int(name[7:]) * count for name, count in self.__pool.items() if name.startswith("RUPEES_"))
+        for junk in order:
+            if self.get(junk) <= 0:
+                continue
+            if junk.startswith("RUPEES_") and rupees - int(junk[7:]) < 1600:
+                continue
+            if junk == SEASHELL and (self.get(SEASHELL) <= 20 or not settings.seashells):
+                continue
+            if junk == HEART_PIECE and not settings.heartpiece:
+                continue
+            self.remove(junk)
+            self.add(item)
+            return True
+        return False
+
     def __setup(self, logic, settings, rnd):
         default_item_pool = DEFAULT_ITEM_POOL
         if settings.overworld == "random":
@@ -419,22 +438,22 @@ class ItemPool:
                 self.add(f"KEYRING{n}")
                 self.add(RUPEES_20, count - 1)
 
+        if settings.goal == "triforce":
+            # The goal comes first: other junk, then heart pieces, small rupees and spare seashells
+            for n in range(TRIFORCE_PIECES_PLACED):
+                if not self.__replaceJunk(settings, TRIFORCE_PIECE, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, MEDICINE, HEART_PIECE, RUPEES_20, RUPEES_50, SEASHELL)):
+                    raise RuntimeError("Not enough junk items for the 30 triforce pieces with these settings")
+
         if settings.bosssouls:
             # The 8 boss souls take the place of junk
             for soul in BOSS_SOULS:
-                for junk in (RUPEES_20, RUPEES_50, MESSAGE, SINGLE_ARROW, ARROWS_10, SEASHELL):
-                    if self.get(junk) > 0:
-                        self.remove(junk)
-                        self.add(soul)
-                        break
+                if not self.__replaceJunk(settings, soul, (MESSAGE, SINGLE_ARROW, ARROWS_10, GEL, RUPEES_20, RUPEES_50, SEASHELL, HEART_PIECE)):
+                    raise RuntimeError("Not enough junk items for the 8 boss souls with these settings")
 
         trap_count = {'few': 5, 'many': 15}.get(settings.traps, 0)
-        for n in range(trap_count):
-            for junk in (MESSAGE, SINGLE_ARROW, ARROWS_10, RUPEES_20, RUPEES_50):
-                if self.get(junk) > 0:
-                    self.remove(junk)
-                    self.add(TRAP_ITEMS[n % len(TRAP_ITEMS)])
-                    break
+        for n in range(trap_count):  # as many as there is junk for
+            if not self.__replaceJunk(settings, TRAP_ITEMS[n % len(TRAP_ITEMS)], (MESSAGE, SINGLE_ARROW, ARROWS_10, GEL, RUPEES_20, RUPEES_50, SEASHELL)):
+                break
 
         if settings.bowwow == 'always':
             # Bowwow mode takes a sword from the pool to give as bowwow. So we need to fix that.

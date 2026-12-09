@@ -40,6 +40,19 @@ MainLoop:
     ldh  a, [$FFA1]
     and  a
     ret  nz
+#IF TRIFORCE_HUNT
+    ; Triforce hunt: once enough pieces are found (BCD count in $D97E, AddTriforcePiece) and the message is
+    ; closed, the game is won: go to the credits
+    ld   a, [$D97E]
+    cp   TRIFORCE_HUNT
+    jr   c, .notWon
+    xor  a
+    ld   [$DB96], a
+    inc  a
+    ld   [$DB95], a
+    ret
+.notWon:
+#ENDIF
 
     ld   a, [wLinkSpawnDelay]
     and  a

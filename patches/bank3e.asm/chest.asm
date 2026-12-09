@@ -187,7 +187,7 @@ GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     dw AddBossSoul ; $6E
     dw AddBossSoul ; $6F
     dw AddBossSoul ; $70 BOSS_SOUL8
-    dw NoItem ; $71
+    dw AddTriforcePiece ; $71
     dw NoItem ; $72
     dw NoItem ; $73
     dw NoItem ; $74
@@ -461,6 +461,15 @@ TrapDamage:
     add  a, a
     add  a, a ; 8 per heart
     ld   [$DB94], a ; subtract health buffer
+    ret
+
+AddTriforcePiece:
+    ; Count in BCD in $D97E (the room status of room $17E, an unused D4 room, so it is saved)
+    ld   a, [$D97E]
+    add  a, $01
+    daa
+    ret  c ; stop at 99
+    ld   [$D97E], a
     ret
 
 AddBossSoul:
@@ -962,6 +971,7 @@ ItemSpriteTable:
     db $9C, $1D        ; BOSS_SOUL6
     db $9C, $1D        ; BOSS_SOUL7
     db $9C, $1D        ; BOSS_SOUL8
+    db $42, $1C        ; TRIFORCE_PIECE (tiles 42-43 in VRAM bank 1, patches/bank3f.py)
 
 LargeItemSpriteTable:
     db $AC, $02, $AC, $22 ; heart piece
@@ -1011,7 +1021,7 @@ ItemMessageTable:
     db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
     db $0F, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
     db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
-    db $C9, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
+    db $C9, $C9, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
     ; $80
     db $4F, $C8, $CA, $CB, $E2, $E3, $E4, $CC, $CD, $2A, $2B, $C9, $C9, $C9, $C9, $C9
     db $C9, $C9, $C9, $C9, $C9, $C9, $B8, $44, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
@@ -1122,9 +1132,9 @@ ItemMessageDungeonItem:
     ret  c
     cp   $50
     jr   c, .show
-    cp   $5E ; key rings, traps and boss souls
+    cp   $5E ; key rings, traps, boss souls and triforce pieces
     ret  c
-    cp   $71
+    cp   $72
     ret  nc
 .show:
     jp   ItemMessage

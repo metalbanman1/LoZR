@@ -71,6 +71,7 @@ import patches.alttp
 import patches.colorBook
 import hints
 import locations.keyLocation
+import locations.items
 
 
 # Function to generate a final rom, this patches the rom with all required patches
@@ -330,6 +331,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.maze.patchMaze(rom, world_setup.sign_maze[0], world_setup.sign_maze[1])
     elif world_setup.goal == "seashells":
         patches.goal.setSeashellGoal(rom, 20)
+    elif world_setup.goal == "triforce":
+        patches.goal.setTriforceGoal(rom, locations.items.TRIFORCE_PIECES_NEEDED)
     elif world_setup.goal.startswith("="):
         patches.goal.setSpecificInstruments(rom, [int(c) for c in world_setup.goal[1:]])
     elif world_setup.goal == "open":

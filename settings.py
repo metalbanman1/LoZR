@@ -225,7 +225,8 @@ If random start location and/or dungeon shuffle is enabled, then these will be s
                                                          ('open-4', '<', 'Random short game (0-4)'), ('5-8', '>', 'Random long game (5-8)'),
                                                          ('seashells', 'S', 'Seashell hunt (20)'), ('bingo', 'b', 'Bingo!'),
                                                          ('bingo-double', 'd', 'Double Bingo!'), ('bingo-triple', 't', 'Triple Bingo!'),
-                                                         ('bingo-full', 'B', 'Bingo-25!'), ('maze', 'm', 'Sign Maze')], default='vanilla',
+                                                         ('bingo-full', 'B', 'Bingo-25!'), ('maze', 'm', 'Sign Maze'),
+                                                         ('triforce', 'T', 'Triforce hunt (20/30)')], default='vanilla',
                 description="""Changes the goal of the game.
 [Vanilla] 8 instruments required to open the egg.
 [X instruments] A number of instruments required to open the egg.
@@ -237,7 +238,8 @@ If random start location and/or dungeon shuffle is enabled, then these will be s
 [Bingo] Generate a 5x5 bingo board with various goals. Complete one row/column or diagonal to win!
 [Double/Triple Bingo] Bingo, but need to complete multiple rows/columns/diagonals to win!
 [Bingo-25] Bingo, but need to fill the whole bingo card to win!
-[Sign Maze] Go on a long trip on the overworld sign maze to open the egg."""),
+[Sign Maze] Go on a long trip on the overworld sign maze to open the egg.
+[Triforce hunt] 30 Triforce Pieces replace junk items. Finding the 20th wins the game."""),
             Setting('goalcount', 'Gameplay', 'i', 'Goal count', options=[('7', '7', '7 instruments'),
                     ('6', '6', '6 instruments'), ('5', '5', '5 instruments'), ('4', '4', '4 instruments'),
                     ('3', '3', '3 instruments'), ('2', '2', '2 instruments'), ('1', '1', '1 instrument'),

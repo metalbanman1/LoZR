@@ -331,5 +331,12 @@ blockBadEmu:
                 "0A0A" "2A2A" "2A0A" "0A4A"
                 "2A0A" "022A" "0A0A" "2A2A")
 
+    # Triforce piece (42-43), the item of the triforce hunt goal
+    triforce = utils.createTileData("\n".join([
+        "        ", "        ", "        ", "   33   ", "   33   ", "  3113  ", "  3113  ", " 311223 ",
+        " 311223 ", "31112223", "31122223", "33333333", "        ", "        ", "        ", "        "]), " 123")
+    assert len(triforce) == 0x20
+    rom.banks[0x3F][0x2800+0x420:0x2800+0x440] = triforce
+
     # Reserve 8 tiles for pet followers (E8-EF)
     addSprite(0xE8, 0x34, 0x3F00, count=8)

@@ -128,6 +128,10 @@ class Logic:
             pass  # Dungeon chain has no egg, so no egg requirement.
         elif world_setup.goal == "seashells":
             egg_maze.connect(world.egg, COUNT(SEASHELL, 20))
+        elif world_setup.goal == "triforce":
+            # Finding the last piece wins the game right away
+            egg_maze.connect(world.egg, COUNT(TRIFORCE_PIECE, TRIFORCE_PIECES_NEEDED))
+            world.start.connect(world.windfish, COUNT(TRIFORCE_PIECE, TRIFORCE_PIECES_NEEDED), back=False)
         elif world_setup.goal in ("raft", "bingo", "bingo-double", "bingo-triple", "bingo-full", "maze"):
             egg_maze.connect(world.egg, egg_trigger)
         elif isinstance(world_setup.goal, str) and world_setup.goal.startswith("="):

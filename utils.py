@@ -73,6 +73,7 @@ _NAMES = {
     BOSS_SOUL6: "Soul of Facade",
     BOSS_SOUL7: "Soul of Evil Eagle",
     BOSS_SOUL8: "Soul of Hot Head",
+    TRIFORCE_PIECE: "Triforce Piece",
 
     MAP: "Dungeon Map",
     MAP1: "Map for Tail Cave",

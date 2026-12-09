@@ -10,7 +10,32 @@ BuildItemMessage:
     ld   l, a
 
     ld   de, wCustomMessage
+    call MessageCopyString
+    ldh  a, [$FFF1]
+    cp   $71 ; triforce piece: add the count, as "7 of 20"
+    ret  nz
+    ld   a, $20
+    ld   [de], a
+    inc  de
+    ld   a, [$D97E] ; triforce pieces (BCD), in the room status of room $17E (an unused D4 room)
+    ld   c, a
+    swap a
+    and  $0F
+    jr   z, .ones
+    add  a, $30
+    ld   [de], a
+    inc  de
+.ones:
+    ld   a, c
+    and  $0F
+    add  a, $30
+    ld   [de], a
+    inc  de
+    ld   hl, TriforcePiecesNeeded
     jp   MessageCopyString
+
+TriforcePiecesNeeded:
+    db   " of 20", $FF
 
 ShopItemPresentationDialogs:
     db $30 ; Item 1
@@ -237,7 +262,7 @@ ItemNamePointers:
     dw M"Got the {BOSS_SOUL6}" ; 0x6e
     dw M"Got the {BOSS_SOUL7}" ; 0x6f
     dw M"Got the {BOSS_SOUL8}" ; 0x70
-    dw ItemNameNone ; 0x71
+    dw M"Got a {TRIFORCE_PIECE}!" ; 0x71
     dw ItemNameNone ; 0x72
     dw ItemNameNone ; 0x73
     dw ItemNameNone ; 0x74
@@ -409,7 +434,7 @@ ShopItemNamePointers:
     dw M"{BOSS_SOUL6}" ; 0x6e
     dw M"{BOSS_SOUL7}" ; 0x6f
     dw M"{BOSS_SOUL8}" ; 0x70
-    dw ItemNameNone ; 0x71
+    dw M"{TRIFORCE_PIECE}" ; 0x71
     dw ItemNameNone ; 0x72
     dw ItemNameNone ; 0x73
     dw ItemNameNone ; 0x74
