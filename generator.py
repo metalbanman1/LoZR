@@ -199,7 +199,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.colorBook.fixColorBook(rom)
     patches.aesthetics.noSwordMusic(rom)
     patches.aesthetics.reduceMessageLengths(rom, rnd)
-    if settings.signmaze:
+    if settings.signmaze and settings.overworld in ("normal", "nodungeons"):  # the overworlds with the maze
         patches.signmaze.randomizeSignMaze(rom, rnd)
     if settings.eggpath:
         patches.eggpath.randomizeEggPath(rom, rnd)

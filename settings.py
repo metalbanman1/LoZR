@@ -301,7 +301,7 @@ If random start location and/or dungeon shuffle is enabled, then these will be s
                 description="""Amount of dungeons in the dungeon chain.""",
                 visible_if=["overworld", "dungeonchain"]),
             Setting('signmaze', 'Special', '=', 'Random signpost maze', default=False,
-                description='The signpost maze on the way to Mamu (south of Animal Village) uses its 14 signs in a new order. Every sign still points at the next one.'),
+                description='Randomize the path to Mamu.'),
             Setting('eggpath', 'Special', '$', 'Random egg path', default=False,
                 description='The 4 routes through the Wind Fish\'s Egg get random directions and 4 to 16 steps. The book in the library (read it with the magnifying lens) shows the route like normal.'),
             Setting('hints', 'Special', '*', 'Hints', options=[('off', 'o', 'Off'), ('vague', 'v', 'Vague'), ('', '', 'Specific'), ('hero', 'h', 'Hero'), ('mixed', 'm', 'Mixed')], default='',
