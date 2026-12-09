@@ -129,7 +129,7 @@ def generate(rom_filename, w, h):
                 imggen.on_step(wfcmap, err=(e.x, e.y))
                 wfcmap.clear()
             if n == 49:
-                raise RuntimeError("Failed to fill chunk")
+                return None  # this map can't be finished: the randomizer tries another one
         print(f"Done {x} {y}")
     imggen.on_step(wfcmap)
     wfcmap.store_tile_data(the_map)

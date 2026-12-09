@@ -117,10 +117,13 @@ class Logic:
             egg_trigger = OR(AND(OCARINA, SONG1), BOMB)
 
         # The maze inside the egg: its route is on the last page of the library book, readable with the
-        # magnifying lens (patches/core.py secretBookNeedsMagnifier).
+        # magnifying lens (patches/core.py secretBookNeedsMagnifier). Only on the overworlds with the library
+        # and the trade quest; the others have no lens.
         egg_maze = Location("Wind Fish's Egg maze")
-        if configuration_options.overworld != "dungeonchain":
+        if configuration_options.overworld in ("normal", "nodungeons"):
             egg_maze.connect(world.nightmare, r.shuffled_magnifier, back=False)
+        elif configuration_options.overworld != "dungeonchain":
+            egg_maze.connect(world.nightmare, None, back=False)
         if configuration_options.overworld == "dungeonchain":
             pass  # Dungeon chain has no egg, so no egg requirement.
         elif world_setup.goal == "seashells":

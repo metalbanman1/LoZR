@@ -323,6 +323,10 @@ INFO = {
         items={None: 1},
         logic=lambda c, w, r: Location().connect(Location().add(HeartPiece(0x1E8)), BOMB)
     ),
+    "animal_cave": EntranceInfo(  # the bomb arrow cave with a heart piece (logic/overworld.py)
+        items={None: 1},
+        logic=lambda c, w, r: Location().connect(Location().add(HeartPiece(0x2E6)), OR(AND(BOMB, FEATHER, HOOKSHOT), ROOSTER))
+    ),
     "witch": EntranceInfo(
         items={TOADSTOOL: 1},
         logic=lambda c, w, r: Location().connect(Location().add(Witch()), TOADSTOOL)
@@ -343,3 +347,8 @@ INFO = {
     "prairie_left_fairy": EntranceInfo(),
     "seashell_mansion": EntranceInfo(),  # TODO: Not sure if we can guarantee enough shells
 }
+
+# The dungeons' event items (switches, cleared rooms...) as the item pool has them, so this list keeps up with the logic.
+from itempool import STATIC_DUNGEON_ITEMS
+for _dungeon, _events in STATIC_DUNGEON_ITEMS.items():
+    INFO["d%d" % _dungeon].items.update(_events)

@@ -41,7 +41,14 @@ class Randomizer:
                 if world_setup.map is None:
                     continue
             random.setstate(self.rnd.getstate())
-            self.__logic = logic.main.Logic(settings, world_setup=world_setup)
+            try:
+                self.__logic = logic.main.Logic(settings, world_setup=world_setup)
+            except (KeyError, RuntimeError) as e:
+                if settings.overworld != "random":
+                    raise
+                # A generated map the logic can't be built for (e.g. a connector cave with only one end placed)
+                print("Generated map not usable (%r), trying another one" % (e,))
+                continue
             if settings.entranceshuffle not in ("split", "mixed", "wild", "chaos", "insane", "madness") or len(self.__logic.iteminfo_list) == sum(itempool.ItemPool(self.__logic, settings, self.rnd, self.plan != None).toDict().values()):
                 break
 
