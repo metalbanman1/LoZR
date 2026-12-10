@@ -30,7 +30,7 @@ class OwlStatue(ItemInfo):
 
     def patch(self, rom, option):
         if option.startswith(MAP) or option.startswith(COMPASS) or option.startswith(STONE_BEAK) or option.startswith(NIGHTMARE_KEY) or option.startswith(KEY):
-            if not option.endswith("OPENED"):
+            if not option.endswith("OPENED") and not option.startswith("KEYRING"):
                 if self._location.dungeon == int(option[-1]):
                     option = option[:-1]
         rom.banks[0x3E][self.room + 0x3B16] = CHEST_ITEMS[option]

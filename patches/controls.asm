@@ -44,6 +44,7 @@ wTouchHeavy     := $DE36  ; set by the bank 2 collision code while Link pushes a
 wLiftTimer      := $DE37
 wTapTimer       := $DE38  ; double tap detection
 wTapDir         := $DE39
+wRunByTap       := $DE3F  ; d-pad direction of a run started with a double tap, bit 6: with the dash button (bit 7: just triggered), 0 = boots button
 
 wLoadedSlot     := $DE3A  ; save slot + 1 whose bindings are in wBind, 0 = none
 wLabelState     := $DE3B  ; 1 while the HUD labels show Y/X
@@ -104,6 +105,7 @@ ControlsReadJoypad:
     ld   a, [wP2Prev]
     xor  c
     and  c
+    and  DASH_KEEP_MASK     ; the dash button uses no item (DashButton)
     ld   [wP2Pressed], a
     ld   a, c
     ld   [wP2Prev], a
@@ -282,6 +284,7 @@ SelectCombos:
     ld   [wP2Raw], a
     ldh  a, [hJoypad]
     and  $3F
+    and  DASH_KEEP_MASK
     ld   [wP2Pressed], a
     ld   c, $01
     jr   z, .noCombo
@@ -332,12 +335,15 @@ WorldLogic:
 #IF QUICK_RESTOCK
     call QuickRestock
 #ENDIF
-    ret
+    jp   RunControl
 
 BindingWorldLogic:
     xor  a
     ld   [wStatusToggle], a
     call SelectCombos
+#IF DASH_BUTTON
+    call DashButton
+#ENDIF
 
     ; A and B use their own item again
     ldh  a, [hJoypad]
@@ -555,12 +561,122 @@ DoubleTap:
     ret  nz
     ld   b, $08             ; INVENTORY_PEGASUS_BOOTS
     call QuickUse
+#IF PSEUDO_BOOTS
+    jr   z, PseudoBootsRun  ; no boots to use: run anyway
+#ELSE
     ret  z
+#ENDIF
     ; Fully charged: the boots start running this frame
-    ld   a, $1F             ; MAX_PEGASUS_BOOTS_CHARGE - 1
+    ld   a, BOOTS_RUN_CHARGE - 1
     ld   [$C14B], a         ; wPegasusBootsChargeMeter
+    ld   a, [wTapDir]
+    or   $80                ; the run starts later this frame
+    ld   [wRunByTap], a
 #ENDIF
     ret
+
+#IF DASH_BUTTON
+; The dash button (setting dashbutton): holding it runs at once, while you own the boots (or with pseudo boots).
+DashButton:
+    ld   a, [wP2Raw]
+    and  DASH_MASK
+    ret  z
+    ld   a, [$C14A]         ; wIsRunningWithPegasusBoots
+    and  a
+    ret  nz
+#IF DASH_NEEDS_BOOTS
+    ld   hl, $DB00          ; the boots anywhere in the inventory (or on A/B)
+    ld   c, $0C
+.findBoots:
+    ldi  a, [hl]
+    cp   $08                ; INVENTORY_PEGASUS_BOOTS
+    jr   z, .haveBoots
+    dec  c
+    jr   nz, .findBoots
+    ret
+.haveBoots:
+#ENDIF
+    ld   a, $C0             ; a run with the dash button (bit 6), starting this frame (bit 7)
+    jr   StartRun
+#ENDIF
+
+#IF PSEUDO_BOOTS
+; Pseudo boots: run without the Pegasus boots
+PseudoBootsRun:
+    ld   a, [wTapDir]
+    or   $80                ; the run starts later this frame
+#ENDIF
+#IF START_RUN
+; Start running now, when the game would let you use an item (as CheckItemsToUse 00:1177). a: wRunByTap value.
+StartRun:
+    ld   b, a
+    ld   a, [$C11C]         ; wLinkMotionState: walking around
+    ld   hl, $C50A          ; wBlockItemUsage
+    or   [hl]
+    ld   hl, $C167
+    or   [hl]
+    ld   hl, $C1A4          ; wIsUsingHookshot
+    or   [hl]
+    ld   hl, $C117          ; wIsGelClingingToLink
+    or   [hl]
+    ld   hl, $C15C          ; wIsCarryingLiftedObject
+    or   [hl]
+    ld   hl, $FFA1          ; hLinkInteractiveMotionBlocked
+    or   [hl]
+    ret  nz
+    ld   a, b
+    ld   [wRunByTap], a
+    ld   a, BOOTS_RUN_CHARGE - 1
+    ld   [$C14B], a         ; wPegasusBootsChargeMeter
+    jp   $1705              ; UsePegasusBoots: full charge, start running
+#ENDIF
+
+; Stopping a run: a run started with a double tap stops when its direction is let go, a run with the boots
+; button when the button is let go (also with the super boots, which start running at once).
+RunControl:
+    ld   a, [$C14A]         ; wIsRunningWithPegasusBoots
+    and  a
+    jr   nz, .running
+    ld   a, [wRunByTap]
+    and  $7F                ; a run just triggered keeps its direction for the next frame
+    ld   [wRunByTap], a
+    ret
+.running:
+    ld   a, [wRunByTap]
+#IF DASH_BUTTON
+    bit  6, a
+    jr   z, .notDashButton
+    ld   a, [wP2Raw]
+    and  DASH_MASK
+    ret  nz
+    jr   .stop
+.notDashButton:
+#ENDIF
+    and  $0F
+    jr   z, .byButton
+    ld   c, a
+    ldh  a, [hPressedMask]
+    and  c
+    ret  nz
+    jr   .stop
+.byButton:
+    ld   a, [wSlotB]
+    cp   $08                ; INVENTORY_PEGASUS_BOOTS
+    jr   nz, .notB
+    ldh  a, [hPressedMask]
+    and  $20
+    ret  nz
+.notB:
+    ld   a, [wSlotA]
+    cp   $08
+    jr   nz, .stop
+    ldh  a, [hPressedMask]
+    and  $10
+    ret  nz
+.stop:
+    xor  a
+    ld   [wRunByTap], a
+    jp   $0CB6              ; ResetPegasusBoots
 
 ; a = d-pad bits. z if exactly one direction.
 IsSingleDirection:
@@ -638,12 +754,18 @@ QuickLift:
     or   c
     ldh  [hPressedMask], a
 .pull:
-    ; Replace the d-pad with the direction away from where Link faces
+    ; Replace the d-pad with the direction away from where Link faces; for the first frames, toward
+    ; it: the bracelet must take hold before Link pulls, or he turns around (on stairs he does)
     ldh  a, [$FF9E]         ; hLinkDirection
     and  $03
     ld   e, a
     ld   d, $00
     ld   hl, PullDirection
+    ld   a, [wLiftPull]
+    cp   $0D
+    jr   c, .away
+    ld   hl, PushDirection
+.away:
     add  hl, de
     ld   b, [hl]
     ldh  a, [hPressedMask]
@@ -666,6 +788,9 @@ QuickLift:
 ; Facing right, left, up, down -> pull left, right, down, up
 PullDirection:
     db   $02, $01, $08, $04
+; Facing right, left, up, down -> push right, left, up, down
+PushDirection:
+    db   $01, $02, $04, $08
 
 ; Using an empty item buys one with rupees: arrow 1, bomb 5, magic powder 5.
 QuickRestock:

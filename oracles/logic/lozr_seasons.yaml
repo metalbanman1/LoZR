@@ -69,3 +69,46 @@ eastern suburbs cave heart piece: [suburbs, or: [eastern suburbs default winter,
 # "bomb jump 2"); this rule asks ng's 3-wide one, "bomb jump 3" (cape, or hard feather + pegasus satchel +
 # bombs), the same ng asks for the 3-wide lava gap in the similar lava cave "chest in goron mountain" (0x5c8).
 temple remains cave heart piece: [temple remains lower stump, bomb temple remains, bombs, bomb jump 3]
+
+
+# The pieces of heart given to Link directly (oracles/hooks.py GIVEN_HEART_PIECES); Maple and the gasha nuts
+# are LoZR's own: Maple drops it every time until Link has it, and the 2nd gasha nut always gives it.
+# Maple (special slot $fe/$00): the heart piece is part PARTID_ITEM_FROM_MAPLE index 0, given when Link picks it
+# up (partCode15 @func_4e6e, object_code/common/partCode.s:2793, lozrGiveMaple; sets wMapleState bit 7).
+# When she appears (checkAndSpawnMaple, code/roomInitialization.s:86, run on entering a screen): only in group 0
+# (Holodrum overworld; not Subrosia, houses, caves, dungeons), on a screen allowed by
+# maplePresentLocations*Companion (data/seasons/mapleLocations.s; e.g. Horon village 0xb6, 0xc0-0xc3, 0xc7, 0xc8,
+# 0xd5-0xd7 in all 3 companion tables), with no companion out (w1Companion.enabled = 0), once
+# wMapleKillCounter >= 30 (15 with Maple's ring). The counter is +1 per enemy killed anywhere (code/bank0.s:10966),
+# set to 0 when she spawns. No story flag or item is checked. Link only has to run into her
+# (_mapleCollideWithLink, code/bank5.s:8423), then walk onto the dropped item before she takes it.
+# Drops (_mapleSpawnItemDrops, code/bank5.s:9449): if Link holds the Ghastly Doll (trade item $01) that encounter
+# is the doll trade with no drops; the next one is normal. LoZR change: while wMapleState bit 7 is clear the
+# first of her 5 items is always the heart piece; if Maple grabs it first, the next encounter (30 kills later)
+# drops it again. So: enough kills, then any Maple screen.
+# AP-OoS: <many overworld regions, Horon village among them> -> maple_encounter: oos_can_meet_maple() =
+#   oos_can_kill_normal_enemy(False, False).
+# Rule: ng's "kill normal" (enemies come back when screens are re-entered, so 30 kills only take time) and Horon
+# village, which has Maple screens (0xc8, the gasha soil screen, is open ground in the village).
+maple heart piece: [horon village, kill normal]
+
+# Gasha nut (special slot $fe/$01; INTERACID_GASHA_SPOT $b6, object_code/common/interactionCode/group6.s:723).
+# Planting: A on a soft soil tile ($e0) with a gasha seed (wNumGashaSeeds > 0), which uses the seed and resets
+# that soil's kill counter. The tree with the nut is there on entering the room once the counter is >= 40
+# (group6.s:772): every enemy killed anywhere adds 1 to all 16 counters (2 with the Gasha Ring; code/bank0.s:10972).
+# The nut opens only to the sword: PARTID_GASHA_TREE accepts collision types $04-$09 (L1/L2/L3/Biggoron sword,
+# spin, held sword; _table_501e, object_code/common/partCode.s:3061); the nut then flies to Link. After the
+# harvest the soil is free again (wGashaSpotsPlantedBitset bit cleared), so one soil can be used twice.
+# Prize (@state5): 1st nut ever = tier-3 ring (wGashaSpotFlags bit 0); LoZR change: 2nd nut ever = the heart piece
+# (bit 1; lozrGiveGasha), whatever the soil's rank and wGashaMaturity.
+# => 2 gasha seeds, 2 x 40 kills, the sword. ng has no gasha logic; it has "gasha seed" only as an item (in many
+# slots: chests, shops), so the 2 seeds are ng's count of that item, {count: [2, gasha seed]} (the count node counts
+# the found copies: the reachable slots holding a gasha seed). Assumed: each "gasha seed" item gives 1 seed (all
+# ng/LoZR gasha seed slots do, TREASURE_GASHA_SEED $01; Bipin's $08 is not a slot); seeds bought in the
+# non-randomized shops/minigames are not counted (strict).
+# AP-OoS (its own deterministic gasha locations): horon_village -> horon_gasha_spot: True (gasha locations on);
+#   oos_can_harvest_gasha(n) = Has("Gasha Seed", n), oos_has_prog(5n), Or(sword, fool's ore), n soils reached.
+# Rule: Horon village soil (room 0x0c8, spot $0f, y=$68 x=$78: an uncovered $e0 tile in rooms/seasons/small/
+# room00c8.bin, in the open part of the village), 2 gasha seeds, the sword (kills and cutting; AP's fool's ore
+# left out: its collision type is not checked here).
+gasha heart piece: [horon village, count: [2, gasha seed], sword]

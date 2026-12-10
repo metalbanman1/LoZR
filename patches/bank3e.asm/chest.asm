@@ -4,8 +4,34 @@ RenderChestItem:
     jr   nz, .renderLargeItem
 
     ld   de, ItemSpriteTable
+    ldh  a, [$FFF1]
+    cp   $67 ; traps look like a different item in each room
+    jr   c, .render
+    cp   $69
+    jr   nc, .render
+    push bc
+    add  a, a
+    ld   c, a
+    ld   b, $00
+    rl   b ; bc = item * 2, which the renderer adds to de
+    ldh  a, [$FFF6] ; room
+    and  $07
+    add  a, a
+    ld   e, a
+    ld   d, $00
+    ld   hl, TrapDisguises
+    add  hl, de
+    ld   a, l
+    sub  c
+    ld   e, a
+    ld   a, h
+    sbc  b
+    ld   d, a
+    pop  bc
+.render:
     call $3C77 ; RenderActiveEntitySprite
     ret
+
 .renderLargeItem:
     ld   de, LargeItemSpriteTable
     dec  d
@@ -31,6 +57,16 @@ RenderChestItem:
     ld   a, $3e
     call $0AD2
     ret
+
+TrapDisguises:
+    db $84, $15 ; sword
+    db $8A, $14 ; hookshot
+    db $82, $1D ; feather
+    db $8C, $14 ; magic rod
+    db $98, $16 ; pegasus boots
+    db $82, $15 ; power bracelet
+    db $88, $14 ; bow
+    db $94, $15 ; flippers
 
 GiveItemFromChest:
     call IncreaseCheckCounter
@@ -132,26 +168,26 @@ GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     dw OpenFaceShrine ; $5B
     dw OpenCastleGate ; $5C
     dw OpenEagleTower ; $5D
-    dw NoItem ; $5E
-    dw NoItem ; $5F
-    dw NoItem ; $60
-    dw NoItem ; $61
-    dw NoItem ; $62
-    dw NoItem ; $63
-    dw NoItem ; $64
-    dw NoItem ; $65
-    dw NoItem ; $66
-    dw NoItem ; $67
-    dw NoItem ; $68
-    dw NoItem ; $69
-    dw NoItem ; $6A
-    dw NoItem ; $6B
-    dw NoItem ; $6C
-    dw NoItem ; $6D
-    dw NoItem ; $6E
-    dw NoItem ; $6F
-    dw NoItem ; $70
-    dw NoItem ; $71
+    dw AddKeyRing ; $5E KEYRING1
+    dw AddKeyRing ; $5F KEYRING2
+    dw AddKeyRing ; $60 KEYRING3
+    dw AddKeyRing ; $61 KEYRING4
+    dw AddKeyRing ; $62 KEYRING5
+    dw AddKeyRing ; $63 KEYRING6
+    dw AddKeyRing ; $64 KEYRING7
+    dw AddKeyRing ; $65 KEYRING8
+    dw AddKeyRing ; $66 KEYRING0
+    dw TrapDamage ; $67
+    dw TrapRupees ; $68
+    dw AddBossSoul ; $69 BOSS_SOUL1
+    dw AddBossSoul ; $6A
+    dw AddBossSoul ; $6B
+    dw AddBossSoul ; $6C
+    dw AddBossSoul ; $6D
+    dw AddBossSoul ; $6E
+    dw AddBossSoul ; $6F
+    dw AddBossSoul ; $70 BOSS_SOUL8
+    dw AddTriforcePiece ; $71
     dw NoItem ; $72
     dw NoItem ; $73
     dw NoItem ; $74
@@ -393,6 +429,72 @@ AddKey:
     sub $23 ; Make 'A' target dungeon index
     ld   de, $0004
     jr   AddDungeonItem
+
+AddKeyRing:
+    ; All the small keys of a dungeon at once.
+    sub  $5E ; Make 'A' target dungeon index
+    ld   e, a
+    ld   d, $00
+    ld   hl, KeyRingSizes
+    add  hl, de
+    ld   l, [hl] ; number of keys
+.loop:
+    push hl
+    push af
+    ld   de, $0004
+    call AddDungeonItem
+    pop  af
+    pop  hl
+    dec  l
+    jr   nz, .loop
+    ret
+
+KeyRingSizes:
+    db   3, 5, 9, 5, 3, 3, 3, 7, 3
+
+TrapDamage:
+    ; Lose 1 to 4 hearts (this can kill).
+    call $280D ; GetRandomByte
+    and  $03
+    inc  a
+    add  a, a
+    add  a, a
+    add  a, a ; 8 per heart
+    ld   [$DB94], a ; subtract health buffer
+    ret
+
+AddTriforcePiece:
+    ; Count in BCD in $D97E (the room status of room $17E, an unused D4 room, so it is saved)
+    ld   a, [$D97E]
+    add  a, $01
+    daa
+    ret  c ; stop at 99
+    ld   [$D97E], a
+    ret
+
+AddBossSoul:
+    ; One bit per boss in $DAFF (the room status of room $2FF, which does not exist, so it is saved and unused)
+    sub  $69
+    ld   e, a
+    ld   a, $01
+    jr   z, .bitDone
+.shift:
+    add  a, a
+    dec  e
+    jr   nz, .shift
+.bitDone:
+    ld   hl, $DAFF
+    or   [hl]
+    ld   [hl], a
+    ret
+
+TrapRupees:
+    ; Lose 50 rupees (the counter stops at 0).
+    xor  a
+    ld   [$DB91], a ; subtract rupees buffer (high)
+    ld   a, $32
+    ld   [$DB92], a ; subtract rupees buffer (low)
+    ret
 
 AddMap:
     sub $2C ; Make 'A' target dungeon index
@@ -850,6 +952,26 @@ ItemSpriteTable:
     db $90, $1D        ; FACE_SHRINE_OPENED
     db $94, $1D        ; CASTLE_GATE_OPENED
     db $92, $1D        ; EAGLE_TOWER_OPENED
+    db $9E, $1D        ; KEYRING1
+    db $9E, $1D        ; KEYRING2
+    db $9E, $1D        ; KEYRING3
+    db $9E, $1D        ; KEYRING4
+    db $9E, $1D        ; KEYRING5
+    db $9E, $1D        ; KEYRING6
+    db $9E, $1D        ; KEYRING7
+    db $9E, $1D        ; KEYRING8
+    db $9E, $1D        ; KEYRING0
+    db $84, $15        ; TRAP_DAMAGE (drawn from TrapDisguises)
+    db $84, $15        ; TRAP_RUPEES
+    db $9C, $1D        ; BOSS_SOUL1 (the nightmare key, in another color)
+    db $9C, $1D        ; BOSS_SOUL2
+    db $9C, $1D        ; BOSS_SOUL3
+    db $9C, $1D        ; BOSS_SOUL4
+    db $9C, $1D        ; BOSS_SOUL5
+    db $9C, $1D        ; BOSS_SOUL6
+    db $9C, $1D        ; BOSS_SOUL7
+    db $9C, $1D        ; BOSS_SOUL8
+    db $42, $1C        ; TRIFORCE_PIECE (tiles 42-43 in VRAM bank 1, patches/bank3f.py)
 
 LargeItemSpriteTable:
     db $AC, $02, $AC, $22 ; heart piece
@@ -898,8 +1020,8 @@ ItemMessageTable:
     ; $40
     db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
     db $0F, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
-    db $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
-    db $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
+    db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
+    db $C9, $C9, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
     ; $80
     db $4F, $C8, $CA, $CB, $E2, $E3, $E4, $CC, $CD, $2A, $2B, $C9, $C9, $C9, $C9, $C9
     db $C9, $C9, $C9, $C9, $C9, $C9, $B8, $44, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
@@ -1009,6 +1131,10 @@ ItemMessageDungeonItem:
     cp   $23
     ret  c
     cp   $50
+    jr   c, .show
+    cp   $5E ; key rings, traps, boss souls and triforce pieces
+    ret  c
+    cp   $72
     ret  nc
 .show:
     jp   ItemMessage
@@ -1091,3 +1217,66 @@ GetRoomItem:
     ld   a, [hl]
     ldh  [hActiveEntitySpriteVariant], a
     ret
+
+BossSoulCheck:
+    ; EntityInitHandler (03:48B5, patches/bosssouls.py): returns l = 0 to load a boss, 1 to not load the entity,
+    ; 2 to load another entity. Bosses do not load when beaten (as the game) or without their soul; then the
+    ; dungeon is remembered ($DD7A-$DD7B) and its instrument does not load either.
+    push de
+    call BossSoulCheckMain
+    pop  de
+    ret
+
+BossSoulCheckMain:
+    ld   hl, $C430 ; wEntitiesOptions1Table
+    add  hl, bc
+    ld   a, [hl]
+    and  $80       ; ENTITY_OPT1_IS_BOSS
+    jr   z, .notBoss
+    ldh  a, [$FFF8] ; hRoomStatus
+    and  $30
+    jr   nz, .unload
+    ldh  a, [$FFEB] ; hActiveEntityType
+    ld   hl, BossSoulTypes
+    ld   e, $01
+.find:
+    cp   [hl]
+    jr   z, .found
+    inc  hl
+    sla  e
+    jr   nz, .find
+.load:
+    ld   l, $00
+    ret
+.found:
+    ld   a, [$DAFF]
+    and  e
+    jr   z, .noSoul
+    xor  a
+    ld   [$DD7A], a ; the boss is here: the instrument too
+    jr   .load
+.noSoul:
+    ld   a, $01
+    ld   [$DD7A], a
+    ldh  a, [$FFF7] ; hMapId
+    ld   [$DD7B], a
+.unload:
+    ld   l, $01
+    ret
+.notBoss:
+    ldh  a, [$FFEB] ; hActiveEntityType
+    cp   $39        ; ENTITY_INSTRUMENT_OF_THE_SIRENS
+    jr   nz, .other
+    ld   a, [$DD7A]
+    and  a
+    jr   z, .other
+    ldh  a, [$FFF7] ; hMapId
+    ld   hl, $DD7B
+    cp   [hl]
+    jr   z, .unload
+.other:
+    ld   l, $02
+    ret
+
+BossSoulTypes: ; by soul: Moldorm, Genie, Slime Eye, Angler Fish, Slime Eel, Facade, Evil Eagle, Hot Head
+    db   $59, $5C, $5B, $65, $5D, $5A, $63, $62

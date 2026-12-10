@@ -27,7 +27,7 @@ class ItemInfo:
         self.OPTIONS = self.OPTIONS.copy()
         for n in range(10):
             if options.dungeon_keys == 'keysanity':
-                self.OPTIONS += [f"KEY{n}"]
+                self.OPTIONS += [f"KEY{n}", f"KEYRING{n}"]
             if options.nightmare_keys == 'keysanity':
                 self.OPTIONS += [f"NIGHTMARE_KEY{n}"]
             if options.dungeon_beaks == 'keysanity':
@@ -39,13 +39,27 @@ class ItemInfo:
             # Add items specific to this dungeon
             d = self._location.dungeon
             if options.dungeon_keys != 'keysanity':
-                self.OPTIONS += [f"KEY{d}"]
+                self.OPTIONS += [f"KEY{d}", f"KEYRING{d}"]
             if options.nightmare_keys != 'keysanity':
                 self.OPTIONS += [f"NIGHTMARE_KEY{d}"]
             if options.dungeon_beaks != 'keysanity':
                 self.OPTIONS += [f"STONE_BEAK{d}"]
             if options.dungeon_maps != 'keysanity':
                 self.OPTIONS += [f"MAP{d}", f"COMPASS{d}"]
+
+        # Traps can go wherever junk can (not in shops)
+        if "GEL" in self.OPTIONS and type(self).__name__ != "ShopItem":
+            self.OPTIONS += ["TRAP_DAMAGE", "TRAP_RUPEES"]
+            if getattr(options, "bosssouls", False):
+                self.OPTIONS += ["BOSS_SOUL%d" % (n + 1) for n in range(8)]
+            if getattr(options, "goal", None) == "triforce":
+                self.OPTIONS += ["TRIFORCE_PIECE"]
+
+        # Chests match contents: chests that can't be colored only hold junk
+        if getattr(options, "chestcolors", False) and type(self).__name__ in ("Chest", "DungeonChest"):
+            from patches.chestcolors import UNCOLORED_CHEST_ROOMS, category
+            if self.room in UNCOLORED_CHEST_ROOMS:
+                self.OPTIONS = [item for item in self.OPTIONS if category(item) is None]
 
     def read(self, rom):
         raise NotImplementedError()

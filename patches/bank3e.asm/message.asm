@@ -10,7 +10,32 @@ BuildItemMessage:
     ld   l, a
 
     ld   de, wCustomMessage
+    call MessageCopyString
+    ldh  a, [$FFF1]
+    cp   $71 ; triforce piece: add the count, as "7 of 20"
+    ret  nz
+    ld   a, $20
+    ld   [de], a
+    inc  de
+    ld   a, [$D97E] ; triforce pieces (BCD), in the room status of room $17E (an unused D4 room)
+    ld   c, a
+    swap a
+    and  $0F
+    jr   z, .ones
+    add  a, $30
+    ld   [de], a
+    inc  de
+.ones:
+    ld   a, c
+    and  $0F
+    add  a, $30
+    ld   [de], a
+    inc  de
+    ld   hl, TriforcePiecesNeeded
     jp   MessageCopyString
+
+TriforcePiecesNeeded:
+    db   " of 20", $FF
 
 ShopItemPresentationDialogs:
     db $30 ; Item 1
@@ -218,26 +243,26 @@ ItemNamePointers:
     dw M"Face Shrine opened!" ; 0x5b
     dw M"Castle gate opened!" ; 0x5c
     dw M"Eagle tower opened!" ; 0x5d
-    dw ItemNameNone ; 0x5e
-    dw ItemNameNone ; 0x5f
-    dw ItemNameNone ; 0x60
-    dw ItemNameNone ; 0x61
-    dw ItemNameNone ; 0x62
-    dw ItemNameNone ; 0x63
-    dw ItemNameNone ; 0x64
-    dw ItemNameNone ; 0x65
-    dw ItemNameNone ; 0x66
-    dw ItemNameNone ; 0x67
-    dw ItemNameNone ; 0x68
-    dw ItemNameNone ; 0x69
-    dw ItemNameNone ; 0x6a
-    dw ItemNameNone ; 0x6b
-    dw ItemNameNone ; 0x6c
-    dw ItemNameNone ; 0x6d
-    dw ItemNameNone ; 0x6e
-    dw ItemNameNone ; 0x6f
-    dw ItemNameNone ; 0x70
-    dw ItemNameNone ; 0x71
+    dw M"Got the {KEYRING1}" ; 0x5e
+    dw M"Got the {KEYRING2}" ; 0x5f
+    dw M"Got the {KEYRING3}" ; 0x60
+    dw M"Got the {KEYRING4}" ; 0x61
+    dw M"Got the {KEYRING5}" ; 0x62
+    dw M"Got the {KEYRING6}" ; 0x63
+    dw M"Got the {KEYRING7}" ; 0x64
+    dw M"Got the {KEYRING8}" ; 0x65
+    dw M"Got the {KEYRING0}" ; 0x66
+    dw M"It's a trap!" ; 0x67
+    dw M"It's a trap!" ; 0x68
+    dw M"Got the {BOSS_SOUL1}" ; 0x69
+    dw M"Got the {BOSS_SOUL2}" ; 0x6a
+    dw M"Got the {BOSS_SOUL3}" ; 0x6b
+    dw M"Got the {BOSS_SOUL4}" ; 0x6c
+    dw M"Got the {BOSS_SOUL5}" ; 0x6d
+    dw M"Got the {BOSS_SOUL6}" ; 0x6e
+    dw M"Got the {BOSS_SOUL7}" ; 0x6f
+    dw M"Got the {BOSS_SOUL8}" ; 0x70
+    dw M"Got a {TRIFORCE_PIECE}!" ; 0x71
     dw ItemNameNone ; 0x72
     dw ItemNameNone ; 0x73
     dw ItemNameNone ; 0x74
@@ -390,26 +415,26 @@ ShopItemNamePointers:
     dw M"Face Shrine opened!" ; 0x5b
     dw M"Castle gate opened!" ; 0x5c
     dw M"Eagle tower opened!" ; 0x5d
-    dw ItemNameNone ; 0x5e
-    dw ItemNameNone ; 0x5f
-    dw ItemNameNone ; 0x60
-    dw ItemNameNone ; 0x61
-    dw ItemNameNone ; 0x62
-    dw ItemNameNone ; 0x63
-    dw ItemNameNone ; 0x64
-    dw ItemNameNone ; 0x65
-    dw ItemNameNone ; 0x66
-    dw ItemNameNone ; 0x67
-    dw ItemNameNone ; 0x68
-    dw ItemNameNone ; 0x69
-    dw ItemNameNone ; 0x6a
-    dw ItemNameNone ; 0x6b
-    dw ItemNameNone ; 0x6c
-    dw ItemNameNone ; 0x6d
-    dw ItemNameNone ; 0x6e
-    dw ItemNameNone ; 0x6f
-    dw ItemNameNone ; 0x70
-    dw ItemNameNone ; 0x71
+    dw M"{KEYRING1}" ; 0x5e
+    dw M"{KEYRING2}" ; 0x5f
+    dw M"{KEYRING3}" ; 0x60
+    dw M"{KEYRING4}" ; 0x61
+    dw M"{KEYRING5}" ; 0x62
+    dw M"{KEYRING6}" ; 0x63
+    dw M"{KEYRING7}" ; 0x64
+    dw M"{KEYRING8}" ; 0x65
+    dw M"{KEYRING0}" ; 0x66
+    dw M"Trap" ; 0x67
+    dw M"Trap" ; 0x68
+    dw M"{BOSS_SOUL1}" ; 0x69
+    dw M"{BOSS_SOUL2}" ; 0x6a
+    dw M"{BOSS_SOUL3}" ; 0x6b
+    dw M"{BOSS_SOUL4}" ; 0x6c
+    dw M"{BOSS_SOUL5}" ; 0x6d
+    dw M"{BOSS_SOUL6}" ; 0x6e
+    dw M"{BOSS_SOUL7}" ; 0x6f
+    dw M"{BOSS_SOUL8}" ; 0x70
+    dw M"{TRIFORCE_PIECE}" ; 0x71
     dw ItemNameNone ; 0x72
     dw ItemNameNone ; 0x73
     dw ItemNameNone ; 0x74

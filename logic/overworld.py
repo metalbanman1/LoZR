@@ -263,7 +263,8 @@ class World:
 
         # Richard
         richard_house = Location("Richard's Villa")
-        richard_cave = Location("Richard's Cave").connect(richard_house, COUNT(GOLD_LEAF, 5))
+        # (settings: start with 4 of the 5 golden leaves)
+        richard_cave = Location("Richard's Cave").connect(richard_house, COUNT(GOLD_LEAF, 1 if options.goldenleaves else 5))
         richard_cave.connect(richard_house, None, back=False) # can exit richard's cave even without leaves
         richard_cave_chest = Location().add(Chest(0x2C8)).connect(richard_cave, OR(FEATHER, HOOKSHOT, ROOSTER))
         richard_maze = Location("Pothole Maze")

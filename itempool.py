@@ -77,6 +77,11 @@ STATIC_DUNGEON_ITEMS = {
 }
 
 
+def startsWithGoldenLeaves(settings):
+    """The "Start with 4 golden leaves" setting (on the maps that have Richard's leaves: the normal overworld)."""
+    return settings.goldenleaves and settings.overworld in ("normal", "nodungeons")
+
+
 class ItemPool:
     def __init__(self, logic, settings, rnd, plando):
         self.__pool = {}
@@ -107,6 +112,25 @@ class ItemPool:
                 return
         raise RuntimeError("Wanted to remove more rupees from the pool then we have")
 
+    def __replaceJunk(self, settings, item, order):
+        """Put item in the place of the first junk item of order that can go. Rupees stay at 1600 or more (the shops
+        and Mamu need up to 1300, and some rupees become other items later), seashells at 20 (the mansion), and
+        heart pieces and seashells only go when they are shuffled (else their fixed spots need them)."""
+        rupees = sum(int(name[7:]) * count for name, count in self.__pool.items() if name.startswith("RUPEES_"))
+        for junk in order:
+            if self.get(junk) <= 0:
+                continue
+            if junk.startswith("RUPEES_") and rupees - int(junk[7:]) < 1600:
+                continue
+            if junk == SEASHELL and (self.get(SEASHELL) <= 20 or not settings.seashells):
+                continue
+            if junk == HEART_PIECE and not settings.heartpiece:
+                continue
+            self.remove(junk)
+            self.add(item)
+            return True
+        return False
+
     def __setup(self, logic, settings, rnd):
         default_item_pool = DEFAULT_ITEM_POOL
         if settings.overworld == "random":
@@ -117,6 +141,9 @@ class ItemPool:
             if start_item and settings.overworld == "normal" and self.get(start_item) == 0:
                 self.add(start_item)
                 self.removeRupee()  # keep as many items as spots
+        if startsWithGoldenLeaves(settings):  # 4 of the 5 leaves are given at the start: rupees in their place
+            self.remove(GOLD_LEAF, 4)
+            self.add(RUPEES_20, 4)
         lostwoods_hint = getattr(logic.world_setup, "lostwoods_hint", None) if settings.lostwoods else None
         if lostwoods_hint is not None and lostwoods_hint[0] in ('book', 'owl'):
             self.add("LOSTWOODS_HINT")
@@ -399,6 +426,34 @@ class ItemPool:
                     if item_name in self.__pool:
                         self.add(RUPEES_20, self.__pool[item_name])
                         self.remove(item_name, self.__pool[item_name])
+
+        if settings.keyrings and settings.dungeon_keys != 'removed':
+            # One key ring per dungeon holds all its small keys (extra keys of the keyup pool become rupees).
+            for n in KEYRING_SIZE:
+                item_name = f"KEY{n}"
+                count = self.get(item_name)
+                if count <= 0:
+                    continue
+                self.remove(item_name, count)
+                self.add(f"KEYRING{n}")
+                self.add(RUPEES_20, count - 1)
+
+        if settings.goal == "triforce":
+            # The goal comes first: other junk, then heart pieces, small rupees and spare seashells
+            for n in range(TRIFORCE_PIECES_PLACED):
+                if not self.__replaceJunk(settings, TRIFORCE_PIECE, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, MEDICINE, HEART_PIECE, RUPEES_20, RUPEES_50, SEASHELL)):
+                    raise RuntimeError("Not enough junk items for the 30 triforce pieces with these settings")
+
+        if settings.bosssouls:
+            # The 8 boss souls take the place of junk
+            for soul in BOSS_SOULS:
+                if not self.__replaceJunk(settings, soul, (MESSAGE, SINGLE_ARROW, ARROWS_10, GEL, RUPEES_20, RUPEES_50, SEASHELL, HEART_PIECE)):
+                    raise RuntimeError("Not enough junk items for the 8 boss souls with these settings")
+
+        trap_count = {'few': 5, 'many': 15}.get(settings.traps, 0)
+        for n in range(trap_count):  # as many as there is junk for
+            if not self.__replaceJunk(settings, TRAP_ITEMS[n % len(TRAP_ITEMS)], (MESSAGE, SINGLE_ARROW, ARROWS_10, GEL, RUPEES_20, RUPEES_50, SEASHELL)):
+                break
 
         if settings.bowwow == 'always':
             # Bowwow mode takes a sword from the pool to give as bowwow. So we need to fix that.

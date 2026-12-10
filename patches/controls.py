@@ -10,6 +10,7 @@ CONTROLS_ADDR = 0x6000
 FARCALL_ADDR = 0x3FEF
 # Bank $20: free bytes after the tables that patches.inventory adds (advancedInventorySubscreen uses $7F00+).
 HUD_STUB_ADDR = 0x7EA0
+POWER_FLASH_STUB_ADDR = 0x7EC0  # bank $20, after the HUD stub
 
 
 # Bank 2: free bytes after the code of the original game (ends at $7CA0).
@@ -23,16 +24,38 @@ def fixShieldDisplay(rom):
 
 def setConstants(settings):
     """Assembler constants for controls.asm, and for the bank $3E main loop hook (multiworld.asm)."""
-    assembler.const("ITEM_BUTTONS", 1 if settings.itembuttons else 0)
-    assembler.const("QUICK_DASH", 1 if settings.quickdash in ('dash', 'both') else 0)
+    assembler.const("ITEM_BUTTONS", 1 if settings.itembuttons or settings.dashbutton else 0)
+    # Dash button: an extra button (bit in the controller 2 layout, see wP2Raw) that runs while held
+    dash_mask = {'x': 0x10, 'y': 0x20, 'l1': 0x02, 'r1': 0x01, 'l2': 0x04, 'r2': 0x08}.get(settings.dashbutton, 0)
+    assembler.const("DASH_BUTTON", 1 if dash_mask else 0)
+    assembler.const("DASH_MASK", dash_mask)
+    assembler.const("DASH_KEEP_MASK", 0xFF ^ dash_mask)
+    assembler.const("DASH_NEEDS_BOOTS", 0 if settings.pseudoboots else 1)
+    assembler.const("START_RUN", 1 if dash_mask or settings.pseudoboots else 0)
+    # Pseudo boots run with the quick dash double tap (also without the boots)
+    assembler.const("PSEUDO_BOOTS", 1 if settings.pseudoboots else 0)
+    from patches.weapons import superWeaponItems
+    assembler.const("BOOTS_RUN_CHARGE", 0x01 if 'b' in superWeaponItems(settings) else 0x20)  # patchSuperWeapons
+    assembler.const("QUICK_DASH", 1 if settings.quickdash in ('dash', 'both') or settings.pseudoboots else 0)
     assembler.const("QUICK_JUMP", 1 if settings.quickdash in ('jump', 'both') else 0)
-    assembler.const("QUICK_DOUBLE_TAP", 1 if settings.quickdash != 'none' else 0)
+    assembler.const("QUICK_DOUBLE_TAP", 1 if settings.quickdash != 'none' or settings.pseudoboots else 0)
     assembler.const("QUICK_LIFT", 1 if settings.quicklift else 0)
     assembler.const("QUICK_RESTOCK", 1 if settings.quickrestock else 0)
     assembler.const("SEASHELL_SENSOR", 1 if settings.seashellsensor else 0)
+    from patches.freecamera import BANK as FC_BANK, CODE_ADDR as FC_ADDR
+    assembler.const("FREE_CAMERA", 1 if settings.freecamera else 0)
+    assembler.const("FREE_CAMERA_BANK", FC_BANK)
+    assembler.const("FREE_CAMERA_HI", FC_ADDR >> 8)
+    assembler.const("FREE_CAMERA_LO", FC_ADDR & 0xFF)
+    assembler.const("FREE_CAMERA_FA", FC_ADDR + 3)
+    from locations.items import TRIFORCE_PIECES_NEEDED
+    # Triforce hunt: the pieces needed to win, in BCD (0: off)
+    assembler.const("TRIFORCE_HUNT", int(str(TRIFORCE_PIECES_NEEDED), 16) if settings.goal == "triforce" else 0)
     from locations.constants import CHEST_ITEMS
     assembler.const("START_ITEM_1", CHEST_ITEMS[settings.startitem1] if settings.startitem1 else 0xFF)
     assembler.const("START_ITEM_2", CHEST_ITEMS[settings.startitem2] if settings.startitem2 else 0xFF)
+    from itempool import startsWithGoldenLeaves
+    assembler.const("START_GOLDEN_LEAVES", 4 if startsWithGoldenLeaves(settings) else 0)
     assembler.const("ENEMY_STATS_RAMP", 1 if settings.enemyhealth == 'ramp' or settings.enemydamage == 'ramp' else 0)
 
 
@@ -83,9 +106,23 @@ def addControls(rom, settings):
         # controls code. Keeps the original behaviour, including LADXR's removal of the "heavy" message.
         skip_message = rom.banks[0x02][0x32D3] == 0x18  # patches.aesthetics.removeNagMessages turned the jr nz into a jr
         rom.patch(0x02, 0x32D1, "FE20" + ("18" if skip_message else "20") + "25", ASM("call $%04X\nnop" % LIFT_STUB_ADDR))
-        rom.patch(0x02, LIFT_STUB_ADDR - 0x4000, "00" * 24, ASM("""
+        # Liftable objects (as UsePowerBracelet, 00:2139): rocks and pots ($20), pots on switches ($8E) and, outdoors,
+        # bushes ($5C)
+        rom.patch(0x02, LIFT_STUB_ADDR - 0x4000, "00" * 40, ASM("""
             cp   $20
+            jr   z, heavy
+            cp   $8E
+            jr   z, liftable
+            cp   $5C
             jr   nz, skip
+            ld   a, [$DBA5]     ; wIsIndoor
+            and  a
+            jr   nz, skip
+        liftable:
+            ld   a, $01
+            ld   [$DE36], a
+            jr   skip
+        heavy:
             ld   a, $01
             ld   [$DE36], a
             ld   a, $20
@@ -96,7 +133,7 @@ def addControls(rom, settings):
             jp   $72FA
         """ % ("jr skip" if skip_message else "ret"), LIFT_STUB_ADDR), fill_nop=True)
 
-    if not settings.itembuttons:
+    if not (settings.itembuttons or settings.dashbutton):
         return
     # DrawInventorySlots: in normal gameplay the HUD shows the items bound to Y and X instead of B and A.
     rom.patch(0x20, 0x1C9E, ASM("ld hl, $DB00\nadd hl, bc\nld a, [hl]"), ASM("call $%04X\nnop\nnop" % HUD_STUB_ADDR))
@@ -118,3 +155,26 @@ def addControls(rom, settings):
         ld   a, [hl]
         ret
     """, HUD_STUB_ADDR), fill_nop=True)
+    # The Piece of Power makes the sword's slot flash (20:635E reads B and A from $DB00): when the HUD shows the Y/X
+    # bindings instead, look for the sword there, so the flash is on the slot that shows it (or nowhere)
+    rom.patch(0x20, 0x235E, "2100DB", ASM("call $%04X" % POWER_FLASH_STUB_ADDR))
+    rom.patch(0x20, POWER_FLASH_STUB_ADDR - 0x4000, "00" * 24, ASM("""
+        ld   hl, $DB00
+        ld   a, d
+        cp   $02            ; 2: the HUD's slots (12: the pause screen's)
+        ret  nz
+        ld   a, [$DB95]
+        cp   $0B
+        ret  nz
+        ld   a, [$DE20]
+        cp   $C3
+        ret  nz
+        ld   hl, $DE2A
+        ret
+    """, POWER_FLASH_STUB_ADDR), fill_nop=True)
+
+def fasterWalking(rom):
+    """Walking speed: HorizontalIncrementForLinkPosition / VerticalIncrementForLinkPosition (02:48C5 / 02:48E5),
+    the normal walking rows (the Piece of Power rows after them stay). $10 straight, $0C diagonal -> $13, $0E."""
+    rom.patch(0x02, 0x08C5, "0010F000000CF400000CF40000000000", "0013ED00000EF200000EF20000000000")
+    rom.patch(0x02, 0x08E5, "00000000F0F4F400100C0C0000000000", "00000000EDF2F200130E0E0000000000")

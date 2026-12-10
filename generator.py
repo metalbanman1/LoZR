@@ -9,6 +9,8 @@ import assembler
 import utils
 import mapgen
 import patches.overworld
+import patches.chestcolors
+import patches.bosssouls
 import patches.dungeon
 import patches.entrances
 import patches.enemies
@@ -20,6 +22,7 @@ import patches.phone
 import patches.mapnotes
 import patches.eggpath
 import patches.signmaze
+import patches.freecamera
 import patches.lostwoods
 import patches.seashellsensor
 import patches.enemizer
@@ -69,6 +72,7 @@ import patches.alttp
 import patches.colorBook
 import hints
 import locations.keyLocation
+import locations.items
 
 
 # Function to generate a final rom, this patches the rom with all required patches
@@ -124,7 +128,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.core.removeGhost(rom)
     patches.core.fixMarinFollower(rom)
     patches.core.fixWrongWarp(rom)
-    patches.core.secretBookNeedsMagnifier(rom)  # the egg route needs the lens (the logic knows)
+    if settings.overworld in ("normal", "nodungeons"):  # the overworlds with the library and the lens
+        patches.core.secretBookNeedsMagnifier(rom)  # the egg route needs the lens (the logic knows)
     patches.core.injectMainLoop(rom)
     if settings.dungeon_keys == 'keysanity' or settings.nightmare_keys == 'keysanity':
         patches.inventory.advancedInventorySubscreen(rom)
@@ -196,7 +201,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.colorBook.fixColorBook(rom)
     patches.aesthetics.noSwordMusic(rom)
     patches.aesthetics.reduceMessageLengths(rom, rnd)
-    if settings.signmaze:
+    if settings.signmaze and settings.overworld in ("normal", "nodungeons"):  # the overworlds with the maze
         patches.signmaze.randomizeSignMaze(rom, rnd)
     if settings.eggpath:
         patches.eggpath.randomizeEggPath(rom, rnd)
@@ -206,7 +211,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         hints.addHints(rom, rnd, logic.iteminfo_list)
     # after the hints and the egg path: the route can go on an owl or into the egg book
     if settings.lostwoods and settings.overworld in ("normal", "nodungeons"):
-        patches.lostwoods.addLostWoods(rom, rnd, settings.lostwoods, settings, logic.world_setup.lostwoods_hint)
+        patches.lostwoods.addLostWoods(rom, rnd, settings, logic.world_setup.lostwoods_hint)
     patches.aesthetics.allowColorDungeonSpritesEverywhere(rom)
     if settings.overworld == "alttp" or settings.overworld == "random":
         # Only apply this to ALTTP/random right now, as it might cause issues otherwise.
@@ -303,7 +308,10 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.inventory.songSelectAfterOcarinaSelect(rom)
     patches.tunicswap.addTunicSwap(rom)
     patches.controls.fixShieldDisplay(rom)
-    if settings.itembuttons or settings.quickdash != 'none' or settings.quicklift or settings.quickrestock:
+    if settings.fastwalk:
+        patches.controls.fasterWalking(rom)
+    if settings.itembuttons or settings.dashbutton or settings.quickdash != 'none' or settings.quicklift or settings.quickrestock or settings.pseudoboots \
+            or 'b' in patches.weapons.superWeaponItems(settings):
         patches.controls.addControls(rom, settings)
     if settings.mapnotes:
         # with the bar on the map, notes show in the bar instead of a text box
@@ -324,6 +332,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.maze.patchMaze(rom, world_setup.sign_maze[0], world_setup.sign_maze[1])
     elif world_setup.goal == "seashells":
         patches.goal.setSeashellGoal(rom, 20)
+    elif world_setup.goal == "triforce":
+        patches.goal.setTriforceGoal(rom, locations.items.TRIFORCE_PIECES_NEEDED)
     elif world_setup.goal.startswith("="):
         patches.goal.setSpecificInstruments(rom, [int(c) for c in world_setup.goal[1:]])
     elif world_setup.goal == "open":
@@ -341,6 +351,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         spot.patch(rom, spot.item)
     patches.enemies.changeBosses(rom, world_setup.boss_mapping)
     patches.enemies.changeMiniBosses(rom, world_setup.miniboss_mapping)
+    if settings.bosssouls:
+        patches.bosssouls.addBossSouls(rom)
     if settings.enemies != "default":
         patches.enemizer.randomizeEnemies(rom, rnd, settings, world_setup.enemy_swaps, logic)
     if settings.enemyhealth != "normal" or settings.enemydamage != "normal":
@@ -356,8 +368,12 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings)
     patches.endscreen.updateEndScreen(rom)
     patches.aesthetics.updateSpriteData(rom)
+    if settings.chestcolors:
+        patches.chestcolors.chestColors(rom, item_list)
     if args.doubletrouble:
         patches.enemies.doubleTrouble(rom)
+    if settings.freecamera:  # last: it copies the final overworld rooms
+        patches.freecamera.addFreeCamera(rom)
     progress.report(95, "Finishing the ROM")
     for pymod in pymods:
         pymod.postPatch(rom)

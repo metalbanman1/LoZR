@@ -129,6 +129,14 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description="Start with this item. It's taken out of the item pool, and the logic counts it."),
             Setting('startitem2', 'Items', ']', 'Starting item 2', options=[('', '', 'None'), ('SWORD', 's', 'Sword'), ('SHIELD', 'h', 'Shield'), ('POWER_BRACELET', 'p', 'Power Bracelet'), ('FEATHER', 'f', "Roc's Feather"), ('PEGASUS_BOOTS', 'b', 'Pegasus Boots'), ('BOMB', 'o', 'Bombs'), ('BOW', 'w', 'Bow'), ('HOOKSHOT', 'k', 'Hookshot'), ('MAGIC_ROD', 'r', 'Magic Rod'), ('BOOMERANG', 'g', 'Boomerang'), ('SHOVEL', 'v', 'Shovel'), ('MAGIC_POWDER', 'm', 'Magic Powder'), ('FLIPPERS', 'l', 'Flippers'), ('OCARINA', 'c', 'Ocarina')], default='',
                 description="Start with this item. It's taken out of the item pool, and the logic counts it."),
+            Setting('pseudoboots', 'Items', '?', 'Pseudo boots', default=False,
+                description='Double tap a direction to run, even without the Pegasus Boots. The logic still expects the real boots.'),
+            Setting('goldenleaves', 'Items', '%', '1 golden leaf', default=False,
+                description='Only need 1 golden leaf for Richard.'),
+            Setting('traps', 'Items', '&', 'Traps', options=[('', '', 'Off'), ('few', 'f', 'Few'), ('many', 'm', 'Many')], default='',
+                description="""Some junk items become traps that look like real items. A trap takes 1 to 4 hearts (it can kill you) or 50 rupees.
+[Few] 5 traps.
+[Many] 15 traps."""),
             Setting('seashells', 'Items', 's', 'Randomize hidden seashells', default=True,
                 description='Randomizes the secret sea shells hiding in the ground/trees/mansion. (Chests are always randomized.)'),
             Setting('seashellsensor', 'Items', '~', 'Seashell sensor', default=False,
@@ -179,6 +187,12 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
 [Standard] Dungeon maps/compasses are only in their dungeon.
 [Keysanity] Dungeon maps/compasses can be anywhere.
 [Removed] No maps/compasses."""),
+            Setting('keyrings', 'Dungeon Items', '#', 'Key rings', default=False,
+                description="All of a dungeon's small keys are found as a single item."),
+            Setting('bosssouls', 'Dungeon Items', '(', 'Boss souls', default=False,
+                description="Bosses only spawn once you find their soul."),
+            Setting('chestcolors', 'Dungeon Items', '/', 'Chests match contents', default=False,
+                description='Gold chests hold important items, blue chests hold keys. Others look normal.'),
             Setting('randomstartlocation', 'Entrances', 'r', 'Random start location', default=False,
                 description='Randomize where your starting house is located'),
             Setting('dungeonshuffle', 'Entrances', 'u', 'Dungeon shuffle', default=False,
@@ -211,7 +225,8 @@ If random start location and/or dungeon shuffle is enabled, then these will be s
                                                          ('open-4', '<', 'Random short game (0-4)'), ('5-8', '>', 'Random long game (5-8)'),
                                                          ('seashells', 'S', 'Seashell hunt (20)'), ('bingo', 'b', 'Bingo!'),
                                                          ('bingo-double', 'd', 'Double Bingo!'), ('bingo-triple', 't', 'Triple Bingo!'),
-                                                         ('bingo-full', 'B', 'Bingo-25!'), ('maze', 'm', 'Sign Maze')], default='vanilla',
+                                                         ('bingo-full', 'B', 'Bingo-25!'), ('maze', 'm', 'Sign Maze'),
+                                                         ('triforce', 'T', 'Triforce hunt (20/30)')], default='vanilla',
                 description="""Changes the goal of the game.
 [Vanilla] 8 instruments required to open the egg.
 [X instruments] A number of instruments required to open the egg.
@@ -223,7 +238,8 @@ If random start location and/or dungeon shuffle is enabled, then these will be s
 [Bingo] Generate a 5x5 bingo board with various goals. Complete one row/column or diagonal to win!
 [Double/Triple Bingo] Bingo, but need to complete multiple rows/columns/diagonals to win!
 [Bingo-25] Bingo, but need to fill the whole bingo card to win!
-[Sign Maze] Go on a long trip on the overworld sign maze to open the egg."""),
+[Sign Maze] Go on a long trip on the overworld sign maze to open the egg.
+[Triforce hunt] 30 Triforce Pieces replace junk items. Finding the 20th wins the game."""),
             Setting('goalcount', 'Gameplay', 'i', 'Goal count', options=[('7', '7', '7 instruments'),
                     ('6', '6', '6 instruments'), ('5', '5', '5 instruments'), ('4', '4', '4 instruments'),
                     ('3', '3', '3 instruments'), ('2', '2', '2 instruments'), ('1', '1', '1 instrument'),
@@ -287,7 +303,7 @@ If random start location and/or dungeon shuffle is enabled, then these will be s
                 description="""Amount of dungeons in the dungeon chain.""",
                 visible_if=["overworld", "dungeonchain"]),
             Setting('signmaze', 'Special', '=', 'Random signpost maze', default=False,
-                description='The signpost maze on the way to Mamu (south of Animal Village) uses its 14 signs in a new order. Every sign still points at the next one.'),
+                description='Randomize the path to Mamu.'),
             Setting('eggpath', 'Special', '$', 'Random egg path', default=False,
                 description='The 4 routes through the Wind Fish\'s Egg get random directions and 4 to 16 steps. The book in the library (read it with the magnifying lens) shows the route like normal.'),
             Setting('hints', 'Special', '*', 'Hints', options=[('off', 'o', 'Off'), ('vague', 'v', 'Vague'), ('', '', 'Specific'), ('hero', 'h', 'Hero'), ('mixed', 'm', 'Mixed')], default='',
@@ -319,11 +335,8 @@ Turns all the phone booths into extra shops, and lowers the prices, and allows b
 [Choose] Pick which items get the upgrade.'''),
             Setting('superweaponitems', 'Special', ':', 'Super weapon items', default='',
                 description='Which items get the upgrade.', visible_if=['superweapons', 'choose']),
-            Setting('lostwoods', 'Map', '+', 'Lost Woods', options=[('', '', 'Off'), ('nohint', 'x', 'No hints'), ('audio', 'n', 'Audio cues'), ('hints', 'h', 'Hints')], default='',
-                description='''Locks the main Mysterious Woods entrance behind a Lost Woods maze and a bush clearing.
-[No hints]
-[Audio cues] Plays a sound on correct movements.
-[Hints] Partial path on a sign, or the full path from an owl statue or library book + magnifying glass.'''),
+            Setting('lostwoods', 'Map', '+', 'Lost Woods', default=True,
+                description='Add the classic lost woods puzzle to the mysterious woods entrance.'),
             Setting('warpmenu', 'Map', ',', 'Warp menu', options=[('', '', 'Off'), ('holes', 'h', 'Warp holes'), ('dungeons', 'd', 'Warp holes + dungeons')], default='',
                 description="Manbo's Mambo opens the map: pick a warp hole or dungeon you've found."),
             Setting('checksonmap', 'Map', '.', 'Checks on map', default=False,
@@ -341,10 +354,19 @@ In the editor: A types, B deletes, Start saves, Select cancels. Notes are kept p
 On the pause screen, highlight an item and press the button (or Select + button) to bind it; bindings are kept per save file. The HUD shows the items on Y and X.
 Tapping Select still opens the map; on the pause screen a Select tap toggles the status panel.''',
                 aesthetic=True),
+            Setting('dashbutton', 'User options', '{', 'Dash button', options=[('', '', 'None'), ('x', 'x', 'X'), ('y', 'y', 'Y'), ('l1', 'l', 'L1'), ('r1', 'r', 'R1'), ('l2', 'L', 'L2'), ('r2', 'R', 'R2')], default='',
+                description='Hold this button to dash right away, once you have the Pegasus Boots (or from the start with Pseudo boots). Turns on the extra item buttons; the button is not used for an item.',
+                aesthetic=True),
             Setting('quickdash', 'User options', 'J', 'Quick dash/jump', options=[('none', '', 'Disabled'), ('dash', 'd', 'Dash'), ('jump', 'j', 'Jump'), ('both', 'b', 'Dash and jump')], default='none',
                 description='''Double tap a direction to use an item without equipping it, once you own it.
 [Dash] Run with the Pegasus Boots.
 [Jump] While holding the shield, jump with Roc's Feather.''',
+                aesthetic=True),
+            Setting('fastwalk', 'User options', ')', 'Faster walking', default=False,
+                description='Link walks a little faster (about 20%). Running and the Piece of Power stay the same.',
+                aesthetic=True),
+            Setting('freecamera', 'User options', '}', 'Free camera (test)', default=False,
+                description='Test: around Mabe Village (the 9 screens around the village square) the view follows Link and shows the screens next to you.',
                 aesthetic=True),
             Setting('quicklift', 'User options', 'y', 'Quick lift', default=False,
                 description='Push against a heavy rock for a moment to lift it, once you own the Power Bracelet. No need to equip the bracelet. A or B throws it.',

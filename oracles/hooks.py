@@ -2,7 +2,8 @@
 
 Script gifts (lozrScriptSlots in lozr-oracles-disasm's code/scripting.s): items given by scripts (giveitem,
 spawnitem), found by room and original treasure. Each entry: slot name (oracles/logic/<game>_slots.yaml), room
-(group<<8 | room), original treasure constant and subid, and the setting that randomizes it.
+(group<<8 | room), original treasure constant and subid, and the setting that randomizes it (None: always, for the
+dungeon items, which the Dungeon items settings place).
 
   python3 oracles/hooks.py <lozr-oracles-disasm>   writes data/<game>/lozrScriptSlots.s there
 """
@@ -28,6 +29,53 @@ HEART_PIECES = {
     ],
 }
 
+# Pieces of heart given to Link directly (lozrGiveHere / lozrGiveMaple / lozrGiveGasha in lozr-oracles-disasm's
+# code/lozr/lozr.s): shops by room, the others by a "room" of group $fe (LOZR_GROUP_SPECIAL).
+SPECIAL_GROUP = 0xFE00
+GIVEN_HEART_PIECES = {
+    "ages": [("maple heart piece", SPECIAL_GROUP | 0x00, 0x02), ("gasha heart piece", SPECIAL_GROUP | 0x01, 0x01)],
+    "seasons": [("maple heart piece", SPECIAL_GROUP | 0x00, 0x02), ("gasha heart piece", SPECIAL_GROUP | 0x01, 0x01)],
+}
+
+# Shop items (lozrShopItemGraphics / lozrGiveHere): found by room and $80 | the shop item's subid (shop items
+# $47 in both games, Subrosia Market $81), as a shop can sell the same item twice. Each: slot name, room, shop item
+# subid, original treasure and subid (as a treasure object: the item's bytes elsewhere), setting.
+SHOP_SLOTS = {
+    "ages": [("shop, 150 rupees", 0x25e, 0x0d, "TREASURE_FLUTE", 0x01, "shops"),
+             ("secret shop heart piece", 0x27e, 0x15, "TREASURE_HEART_PIECE", 0x01, "heartpieces")],
+    "seasons": [("shop, 150 rupees", 0x3a6, 0x0d, "TREASURE_FLUTE", 0x02, "shops"),
+                ("member's shop 1", 0x3b0, 0x00, "TREASURE_SEED_SATCHEL", 0x00, "shops"),
+                ("member's shop 2", 0x3b0, 0x02, "TREASURE_GASHA_SEED", 0x01, "shops"),
+                ("member's shop 3", 0x3b0, 0x05, "TREASURE_TREASURE_MAP", 0x00, "shops"),
+                ("subrosia market, 1st item", 0x3a0, 0x00, "TREASURE_RIBBON", 0x00, "shops"),
+                ("subrosia market, 2nd item", 0x3a0, 0x04, "TREASURE_HEART_PIECE", 0x01, "heartpieces"),
+                ("subrosia market, 5th item", 0x3a0, 0x0d, "TREASURE_MEMBERS_CARD", 0x00, "shops")],
+}
+# The treasures the shop slots need (constants/treasure.s; the same in both games; build_base.py checks them)
+TREASURES = {"TREASURE_FLUTE": 0x0e, "TREASURE_SEED_SATCHEL": 0x19, "TREASURE_HEART_PIECE": 0x2b,
+             "TREASURE_GASHA_SEED": 0x34, "TREASURE_MEMBERS_CARD": 0x53, "TREASURE_RIBBON": 0x6c,
+             "TREASURE_TREASURE_MAP": 0x71}
+SHOP_ORIGINALS = {(game, name): (TREASURES[treasure], subid)
+                  for game, slots in SHOP_SLOTS.items() for name, room, shop_subid, treasure, subid, setting in slots}
+
+# Dungeon keys that are not in chests: dropped by enemies or puzzles (scripts' spawnitem, or lozrCreateTreasure in
+# the puzzles' code). Always placed again, in their own dungeon (the Dungeon items settings).
+KEY_DROPS = {
+    "ages": [("d1 ghini drop", 0x41e, "TREASURE_SMALL_KEY", 0x01), ("d2 basement drop", 0x42e, "TREASURE_SMALL_KEY", 0x01),
+             ("d2 moblin drop", 0x439, "TREASURE_SMALL_KEY", 0x01), ("d2 statue puzzle", 0x442, "TREASURE_SMALL_KEY", 0x01),
+             ("d3 moldorm drop", 0x44b, "TREASURE_SMALL_KEY", 0x01), ("d3 armos drop", 0x45e, "TREASURE_SMALL_KEY", 0x01),
+             ("d3 statue drop", 0x461, "TREASURE_SMALL_KEY", 0x01), ("d3 six-block drop", 0x464, "TREASURE_SMALL_KEY", 0x01),
+             ("d4 color tile drop", 0x47b, "TREASURE_SMALL_KEY", 0x01), ("d7 flower room", 0x54b, "TREASURE_SMALL_KEY", 0x01),
+             ("d7 diamond puzzle", 0x555, "TREASURE_SMALL_KEY", 0x01), ("d8 stalfos", 0x598, "TREASURE_SMALL_KEY", 0x00)],
+    "seasons": [("d1 stalfos drop", 0x41b, "TREASURE_SMALL_KEY", 0x01), ("d2 rope drop", 0x434, "TREASURE_SMALL_KEY", 0x01),
+                ("d4 pot puzzle", 0x47b, "TREASURE_SMALL_KEY", 0x01), ("d4 pool", 0x475, "TREASURE_SMALL_KEY", 0x01),
+                ("d4 dive spot", 0x46c, "TREASURE_BOSS_KEY", 0x02), ("d5 armos chest", 0x491, "TREASURE_SMALL_KEY", 0x03),
+                ("d5 basement", 0x68b, "TREASURE_BOSS_KEY", 0x00), ("d6 magnet ball drop", 0x4ab, "TREASURE_SMALL_KEY", 0x01),
+                ("d7 zol button", 0x545, "TREASURE_SMALL_KEY", 0x01), ("d7 armos puzzle", 0x535, "TREASURE_SMALL_KEY", 0x01),
+                ("d7 B2F drop", 0x53d, "TREASURE_SMALL_KEY", 0x01), ("d8 eye drop", 0x582, "TREASURE_SMALL_KEY", 0x01),
+                ("d8 hardhat drop", 0x575, "TREASURE_SMALL_KEY", 0x01), ("d8 ghost armos drop", 0x57f, "TREASURE_SMALL_KEY", 0x01)],
+}
+
 _BOSSES = {
     "ages": [0x413, 0x62b, 0x44a, 0x46b, 0x4bf, 0x536, 0x562, 0x578],
     "seasons": [0x412, 0x429, 0x453, 0x45f, 0x48c, 0x4d5, 0x550, 0x564],
@@ -36,6 +84,9 @@ _BOSSES = {
 SCRIPT_SLOTS = {
     "ages": [("d%d boss" % (n + 1), room, "TREASURE_HEART_CONTAINER", 0x00, "heartpieces") for n, room in enumerate(_BOSSES["ages"])] + [
         (name, room, "TREASURE_HEART_PIECE", 0x00, "heartpieces") for name, room in HEART_PIECES["ages"]] + [
+        (name, room, "TREASURE_HEART_PIECE", subid, "heartpieces") for name, room, subid in GIVEN_HEART_PIECES["ages"]] + [
+        (name, room, 0x80 | shop_subid, subid, setting) for name, room, shop_subid, treasure, subid, setting in SHOP_SLOTS["ages"]] + [
+        (name, room, treasure, subid, None) for name, room, treasure, subid in KEY_DROPS["ages"]] + [
         ("d1 basement", 0x610, "TREASURE_BRACELET", 0x00, "npcgifts"),
         ("nayru's house", 0x3ae, "TREASURE_TUNE_OF_ECHOES", 0x00, "npcgifts"),
         ("balloon guy's gift", 0x079, "TREASURE_ISLAND_CHART", 0x00, "npcgifts"),
@@ -55,6 +106,9 @@ SCRIPT_SLOTS = {
     ],
     "seasons": [("d%d boss" % (n + 1), room, "TREASURE_HEART_CONTAINER", 0x00, "heartpieces") for n, room in enumerate(_BOSSES["seasons"])] + [
         (name, room, "TREASURE_HEART_PIECE", 0x00, "heartpieces") for name, room in HEART_PIECES["seasons"]] + [
+        (name, room, "TREASURE_HEART_PIECE", subid, "heartpieces") for name, room, subid in GIVEN_HEART_PIECES["seasons"]] + [
+        (name, room, 0x80 | shop_subid, subid, setting) for name, room, shop_subid, treasure, subid, setting in SHOP_SLOTS["seasons"]] + [
+        (name, room, treasure, subid, None) for name, room, treasure, subid in KEY_DROPS["seasons"]] + [
         ("diving spot outside D4", 0x7e5, "TREASURE_PYRAMID_JEWEL", 0x00, "npcgifts"),
         ("holly's house", 0x3a3, "TREASURE_SHOVEL", 0x00, "npcgifts"),
         ("blaino prize", 0x3b4, "TREASURE_S_RICKY_GLOVES", 0x00, "npcgifts"),
@@ -66,7 +120,7 @@ SCRIPT_SLOTS = {
         ("tower of winter", 0x5f2, "TREASURE_ROD_OF_SEASONS", 0x05, "npcgifts"),
     ],
 }
-SCRIPT_SLOT_SIZE = 5  # group, room, original treasure, new treasure, new subid
+SCRIPT_SLOT_SIZE = 6  # group, room, original treasure, new treasure, new subid, graphics of the new item
 
 
 def treasureIds(disasm):
@@ -84,9 +138,11 @@ def treasureIds(disasm):
 def writeScriptSlotTables(disasm):
     for game, slots in SCRIPT_SLOTS.items():
         lines = ["; Generated by LoZR's oracles/hooks.py: the items given by scripts that the randomizer can change.",
-                 "; group, room, original treasure, new treasure ($00: keep the original), new subid"]
+                 "; group, room, original treasure, new treasure ($00: keep the original), new subid, graphics"]
         for name, room, treasure, subid, setting in slots:
-            lines.append("\t.db $%02x $%02x %s $00 $00 ; %s" % (room >> 8, room & 0xFF, treasure, name))
+            if isinstance(treasure, int):  # a shop item: $80 | its subid
+                treasure = "$%02x" % treasure
+            lines.append("\t.db $%02x $%02x %s $00 $00 $00 ; %s" % (room >> 8, room & 0xFF, treasure, name))
         path = os.path.join(disasm, "data", game, "lozrScriptSlots.s")
         with open(path, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
@@ -97,10 +153,51 @@ def scriptSlotOffset(game, index, symbols):
     return oracles_rom.romOffset(game, bank, address) + index * SCRIPT_SLOT_SIZE
 
 
+def treasureGraphics(data, game, treasure, subid, symbols):
+    """The graphics of a treasure object holding this item (subid of INTERACID_TREASURE), from treasureObjectData:
+    4 bytes per treasure, or bit 7 set and a pointer to 4 bytes per subid."""
+    bank, address = symbols[game]["treasureObjectData"]
+    entry = oracles_rom.romOffset(game, bank, address) + treasure * 4
+    if data[entry] & 0x80:
+        pointer = data[entry + 1] | (data[entry + 2] << 8)
+        entry = oracles_rom.romOffset(game, bank, pointer) + subid * 4
+    return data[entry + 3]
+
+
+# Shop texts that name the item for sale (lozr-oracles-disasm's text/<game>/text.yaml, "compress: False"): the
+# name is these 16 bytes, found once in the game's half of the ROM.
+SHOP_NAME_FIELDS = {
+    "ages": {"secret shop heart piece": b"Piece of Heart  ", "shop, 150 rupees": b"Strange Flute   "},
+    "seasons": {"subrosia market, 2nd item": b"Rare Peach Stone", "shop, 150 rupees": b"Strange Flute   ",
+                "member's shop 1": b"Seed Satchel    ", "member's shop 2": b"Gasha Seed      ",
+                "member's shop 3": b"Treasure Map    ", "subrosia market, 1st item": b"Ribbon          ",
+                "subrosia market, 5th item": b"Member's Card   "},
+}
+
+
+def shopNameOffsets(data, game):
+    """{slot: where its name field is}, found in the base game (before any name is written)."""
+    start = oracles_rom.GAME_BANK_OFFSET[game] * 0x4000
+    half = bytes(data[start:start + 0x100 * 0x4000])
+    offsets = {}
+    for slot, field in SHOP_NAME_FIELDS[game].items():
+        offset = half.find(field)
+        assert offset >= 0 and half.find(field, offset + 1) < 0, "the shop text of %s is not in the ROM once" % slot
+        offsets[slot] = start + offset
+    return offsets
+
+
+def setShopName(data, offset, name):
+    """Writes the name of the item a shop sells into the text that asks whether to buy it."""
+    from .names import NAME_LENGTH
+    data[offset:offset + NAME_LENGTH] = name.ljust(NAME_LENGTH).encode("ascii")
+
+
 def setScriptSlot(data, game, index, treasure, subid, symbols):
     offset = scriptSlotOffset(game, index, symbols)
     data[offset + 3] = treasure
     data[offset + 4] = subid
+    data[offset + 5] = treasureGraphics(data, game, treasure, subid, symbols)
 
 
 if __name__ == "__main__":

@@ -280,6 +280,10 @@ class RequirementsSettings:
             "NIGHTMARE_GANON": AND(SWORD, PEGASUS_BOOTS),
             "NIGHTMARE_LANMOLA": OR(SWORD, BOW),
         }
+        if getattr(options, "bosssouls", False):
+            # Boss souls: the boss's door only opens with its soul (by boss: boss 0, D1's Moldorm, is BOSS_SOUL1)
+            for boss in range(8):
+                self.boss_requirements[boss] = AND(self.boss_requirements[boss], "BOSS_SOUL%d" % (boss + 1))
         self.miniboss_requirements = {
             "ROLLING_BONES":     self.attack_hookshot,
             "HINOX":             self.attack_hookshot,

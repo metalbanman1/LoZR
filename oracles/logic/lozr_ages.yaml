@@ -53,3 +53,50 @@ deku forest cave heart piece: [deku forest, ember seeds]
 # the east side of cave 0x5c0 ("ridge west cave", door in present screen 0x018).
 # AP-OoA: ridge west present -> ridge west heartpiece: ooa_has_bombs.
 rolling ridge present cave heart piece: [ridge west present, bombs]
+
+
+# The pieces of heart given to Link directly (oracles/hooks.py GIVEN_HEART_PIECES); Maple and the gasha nuts
+# are LoZR's own: Maple drops it every time until Link has it, and the 2nd gasha nut always gives it.
+# Secret shop, room 0x27e (Lynna City, present): shop item $47 subid $15, piece of heart, 500 rupees
+# (_shopItemPrices $15 = RUPEEVAL_500, object_code/common/interactionCode/group2.s:1133); sold until bought
+# (_shopItemReplacementTable $15: wBoughtShopItems2 bit 6), no other condition. The same room sells the ring box
+# upgrade (300) and gasha seeds (300 then 500), which are not randomized.
+# Way in (data/ages/warpData.s): the Lynna City shop building (screen 0x068) has two doors, at $25 and $27; the
+# right one ($27) is the normal shop 0x25e; the left one ($25) leads into a separate part of 0x25e (cols 0-2,
+# walled off from the shop by col 3) with stairs ($34) to 0x25f, whose stairs ($45) lead to 0x27e. In the present
+# the left door is in a pocket closed by solid fences (rooms/ages/small/room0068.bin, tileset 0 collisions:
+# walkable (1,3) (2,3) (3,3) (3,4) (3,5), surrounded by $f7/$f6/$3f/$93); in the past (room0268.bin, tileset $0f)
+# the spot (1,3) is open ground of Lynna village's screen 0x168 (the pocket's other tiles are trees there).
+# So: stand there in the past and play the tune of currents (2 harps; the tune of ages, 3 harps, also counts).
+# AP-OoA: lynna village -> hidden shop: ooa_can_go_back_to_present (tune of currents) + ooa_has_rupees(400)
+#   (AP uses 400 for every shop and asks sword or shovel to farm).
+# Rupees: ng counts the in-logic buys cumulatively: "shop, 30 rupees" 30, "shop, 150 rupees" 180 (= 30 + 150),
+# "syrup" 480 (= 180 + the 300-rupee potion, needed for king zora). Adding this 500 gives 980.
+# NOTE: with oracles/logic.py RUPEE_VALUES the Ages "fixed rupees" pool is only 840 (10 + 20 + 7x30 + 4x50 +
+# 2x100 + 200); "rolling ridge past old man" is a parent of fixed rupees but has no value there, while in the game
+# he gives 200 (INTERACID_OLD_MAN_WITH_RUPEES subid 0, scripts/ages/scriptHelper.s:261; the check table's row
+# "Old man in Ridge Base cave (past): 200 rupees"). Until that 200 is added (840 + 200 = 1040), this slot is only
+# in logic in hard logic ([hard, shovel], ng's rupee farming). A looser 680 (= 500 + 180) would be in logic now,
+# but a player who also has to buy the potion would then be 140 rupees short.
+secret shop heart piece: [lynna village, currents, or: [count: [980, fixed rupees], [hard, shovel]]]
+
+# Maple: same mechanism and LoZR change as in Seasons (code/bank5.s, partCode.s:2793, lozrGiveMaple). In Ages she
+# can appear in the present (group 0) and the past (group 1) on the screens allowed by data/ages/mapleLocations.s
+# (present: 0x01 0x02 0x04 0x06 0x07 0x12 0x14 0x15 0x1a 0x21 0x2a-0x2c 0x32 0x3b-0x3d 0x40 0x44 0x4a-0x4d 0x59
+# 0x60 0x61 0x69 0x6d 0x7d; past: 0x102 0x104 0x110-0x112 0x114 0x118 0x11a 0x121 0x128 0x12a-0x12c 0x130 0x132
+# 0x134 0x13a 0x14d 0x159 0x160-0x162 0x164; wAnimalCompanion 0 uses the Ricky table, all 3 are the same), with
+# no companion out, after 30 kills (15 with Maple's ring). Holding the Touching Book (trade item $08) makes that
+# encounter the book trade (no drops); the next one is normal.
+# AP-OoA: ooa_can_meet_maple = ooa_can_kill_normal_enemy (used for the Maple trade).
+# Rule: kills ("kill normal") and a Maple screen: Lynna City present 0x069, the screen east of the shop screen
+# 0x068, entered from it at row 4 through a bush ($c5, TILEINDEX_OVERWORLD_BUSH_1), open ground inside.
+maple heart piece: [lynna city, break bush, kill normal]
+
+# Gasha nut: same mechanism and LoZR change as in Seasons (group6.s; the Ages soft soil tile is $d2). AP-OoA has
+# no gasha locations.
+# Rule: soil $0c in Lynna village (past), screen 0x155 (the toilet screen; its door leads to 0x23e, the Toilet
+# hand of the trade sequence), y=$28 x=$18: an uncovered $d2 tile (rooms/ages/small/room0255.bin, tileset $0f),
+# reached from the village houses of screen 0x156 over the horizontal bridge at (4,3)-(4,4) (tile $1f,
+# SPECIALCOLLISION_HORIZONTAL_BRIDGE) and the open ground of 0x155; 2 gasha seeds (ng's item count, same
+# assumption as in Seasons); the sword (kills and cutting).
+gasha heart piece: [lynna village, count: [2, gasha seed], sword]

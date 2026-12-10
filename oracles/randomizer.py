@@ -9,6 +9,9 @@ import random
 from . import chests as oracles_chests
 from . import fill as oracles_fill
 from . import hooks as oracles_hooks
+from . import logic as oracles_logic
+from . import names as oracles_names
+from . import shopprices as oracles_shopprices
 from . import slots as oracles_slots
 from .settings import OraclesSettings
 
@@ -52,27 +55,44 @@ class Place:
         self.name, self.original, self.write = name, original, write
 
 
+def inDungeon(slot):
+    """Whether an item slot is in a dungeon (Ages' d0 is the Maku Path)."""
+    return slot[:1] == "d" and slot[1:2].isdigit() or slot.startswith("maku path ")
+
+
 def placesOf(data, game, settings, slots, symbols):
     """{slot name: Place} for the slots of a game that the settings randomize. original: the (treasure, subid) of
     the item that is there in the original game."""
     places = {}
     checks = chestChecks(oracles_chests.readChests(data, symbols))
     for name, chest in chestSlots(game, checks, slots).items():
-        # the pieces of heart in chests follow the Heart containers setting, the rest the Chests setting
-        if settings.heartpieces if slots[name]["treasure"] == "piece of heart" else settings.chests:
+        # The pieces of heart in chests follow the Heart containers setting; the chests outside dungeons the Chests
+        # setting. Dungeon chests are always random: ng's key logic needs the dungeon's items to move (with a
+        # dungeon's main item where it is, its keys have no valid places), and dungeon items follow the Dungeon
+        # items settings.
+        treasure = slots[name]["treasure"]
+        if oracles_fill.dungeonOf(treasure) or inDungeon(name):
+            randomized = True
+        elif treasure == "piece of heart":
+            randomized = settings.heartpieces
+        else:
+            randomized = settings.chests
+        if randomized:
             places[name] = Place(name, chest.contents,
                                  lambda data, item, chest=chest: oracles_chests.setContents(data, chest, *item))
     for index, (name, room, treasure, subid, setting) in enumerate(oracles_hooks.SCRIPT_SLOTS[game]):
-        if not getattr(settings, setting):
+        if setting and not getattr(settings, setting):
             continue
         offset = oracles_hooks.scriptSlotOffset(game, index, symbols)
-        places[name] = Place(name, (data[offset + 2], subid),
+        original = oracles_hooks.SHOP_ORIGINALS.get((game, name), (data[offset + 2], subid))
+        places[name] = Place(name, original,
                              lambda data, item, game=game, index=index: oracles_hooks.setScriptSlot(data, game, index, item[0], item[1], symbols))
     return places
 
 
 def placeItems(data, game, rnd, settings, symbols=None):
-    """Places the items of one game's randomized slots with the logic. Returns {slot name: item name}."""
+    """Places the items of one game's randomized slots with the logic (and their shop prices).
+    Returns ({slot name: item name}, {slot: (original price, price, code)})."""
     slots = oracles_slots.loadSlots(game)
     places = placesOf(data, game, settings, slots, symbols)
     # The bytes of each item, as they are where it is in the original game
@@ -80,26 +100,39 @@ def placeItems(data, game, rnd, settings, symbols=None):
     fixed = {name: info["treasure"] for name, info in slots.items() if name not in places and not info.get("dummy")}
     open_slots = sorted(places)
     items = [slots[name]["treasure"] for name in open_slots]
+    prices = oracles_shopprices.pickPrices(data, game, rnd, settings.shopprices, places, symbols)
+    first = []  # the items that got stuck go first in the next tries
     for attempt in range(MAX_TRIES):
+        graph = oracles_logic.worldGraph(game, hard=settings.logic == "hard")
+        oracles_shopprices.adjustLogic(graph, game, prices)
         try:
-            placed = oracles_fill.fill(game, rnd, fixed, open_slots, items, nologic=settings.logic == "nologic",
-                                       hard=settings.logic == "hard")
+            placed = oracles_fill.fill(game, rnd, fixed, open_slots, items, graph=graph,
+                                       nologic=settings.logic == "nologic", first=first)
             break
-        except oracles_fill.FillError:
+        except oracles_fill.FillError as e:
+            if e.item and e.item not in first:
+                first.append(e.item)
             continue
     else:
         raise oracles_fill.FillError("could not place the %s items" % game)
+    name_offsets = oracles_hooks.shopNameOffsets(data, game)
     for name, item in placed.items():
         places[name].write(data, item_bytes[item])
-    return placed
+        if name in name_offsets:
+            oracles_hooks.setShopName(data, name_offsets[name], oracles_names.displayName(item))
+    oracles_shopprices.setPrices(data, game, prices, symbols)
+    return placed, prices
 
 
-def generate(base, seed, settings=None, symbols=None):
-    """A randomized ROM from the base game. Returns (rom, {game: {slot: item}})."""
+def generate(base, seed, settings=None, symbols=None, prices=None):
+    """A randomized ROM from the base game. Returns (rom, {game: {slot: item}}); prices, if a dict is given, gets
+    the shop prices: {game: {slot: (original price, price, code)}}."""
     settings = settings or OraclesSettings()
     rnd = random.Random(seed)
     data = bytearray(base)
     spoiler = {}
     for game in oracles_chests.GAMES:
-        spoiler[game] = placeItems(data, game, rnd, settings, symbols)
+        spoiler[game], game_prices = placeItems(data, game, rnd, settings, symbols)
+        if prices is not None:
+            prices[game] = game_prices
     return bytes(data), spoiler

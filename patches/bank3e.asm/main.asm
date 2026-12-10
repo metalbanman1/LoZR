@@ -33,6 +33,21 @@ MainJumpTable:
         dw   ShopPriceBCD                         ; 1A (patches/shop.py setShopPrices)
         dw   ShopPriceSubtract                    ; 1B
         dw   ShopDrawItem                         ; 1C
+        dw   BossSoulCheck                        ; 1D (patches/bosssouls.py)
+        dw   FreeCameraLoop                       ; 1E (patches/freecamera.py)
+
+FreeCameraLoop:
+        ; 00:39EE: the entity loop, in the free camera bank (patches/freecamera.py EntityLoop)
+#IF FREE_CAMERA
+        ld   hl, FREE_CAMERA_FA
+        ld   a, $3E
+        push af
+        ld   de, $0973      ; pop af / ld [rSelectROMBank], a / ret
+        push de
+        ld   a, FREE_CAMERA_BANK
+        jp   $3AA6          ; ld [rSelectROMBank], a / jp hl
+#ENDIF
+        ret
 
 CycleTunic:
         ; Next tunic you have: green -> red -> blue -> green (like the phone, patches/phone.py)
@@ -92,6 +107,9 @@ StartGameMarinMessage:
         ldh  [$FFF1], a
         call GiveItemFromChestNoCount
 .noStartItem2:
+        ; Golden leaves to start with (setting goldenleaves: 4)
+        ld   a, START_GOLDEN_LEAVES
+        ld   [wGoldenLeaves], a
 
         ; Show the normal message
         ld   a, $01

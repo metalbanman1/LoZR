@@ -41,9 +41,11 @@ class LogicGenerator:
             print(line)
 
         for room in the_map:
-            for location in room.locations:
+            for location in list(room.locations):
                 if self.logic_map[(room.x * 10 + location.x) + (room.y * 8 + location.y) * self.w] is None:
-                    raise RuntimeError(f"Location not mapped to logic: {room} {location.__class__.__name__} {location.x} {location.y}")
+                    # Out of reach on this map: leave it out (no item there, and none for it in the item pool)
+                    print(f"Location not mapped to logic, left out: {room} {location.__class__.__name__} {location.x} {location.y}")
+                    room.locations.remove(location)
 
         tmp = set()
         def r(n):

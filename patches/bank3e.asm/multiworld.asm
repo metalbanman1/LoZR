@@ -1,6 +1,18 @@
 ; Handle the multiworld link (mostly removed, but lolzols still use this)
 
 MainLoop:
+#IF FREE_CAMERA
+    ; Free camera (patches/freecamera.py), with the game's Farcall
+    ld   a, FREE_CAMERA_BANK
+    ld   [$DE01], a         ; wFarcallBank
+    ld   a, FREE_CAMERA_HI
+    ld   [$DE02], a
+    ld   a, FREE_CAMERA_LO
+    ld   [$DE03], a
+    ld   a, $3E
+    ld   [$DE04], a         ; wFarcallReturnBank
+    call $0BD7              ; Farcall
+#ENDIF
 #IF ITEM_BUTTONS
     ; Extra item buttons (patches/controls.asm): draw the pause screen binding markers
     ld   hl, $6003              ; ControlsAfterFrame in bank $37
@@ -40,6 +52,19 @@ MainLoop:
     ldh  a, [$FFA1]
     and  a
     ret  nz
+#IF TRIFORCE_HUNT
+    ; Triforce hunt: once enough pieces are found (BCD count in $D97E, AddTriforcePiece) and the message is
+    ; closed, the game is won: go to the credits
+    ld   a, [$D97E]
+    cp   TRIFORCE_HUNT
+    jr   c, .notWon
+    xor  a
+    ld   [$DB96], a
+    inc  a
+    ld   [$DB95], a
+    ret
+.notWon:
+#ENDIF
 
     ld   a, [wLinkSpawnDelay]
     and  a

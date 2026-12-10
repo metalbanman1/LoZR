@@ -11,11 +11,8 @@ The rooms around it ($60, $61, $70, $71, $80, $81, $82) use a player-made design
 the clearing is symmetric (the path is open at the same places on opposite sides), so looping back in
 always puts Link on the path. The design also has a sign in $80.
 
-Modes: 'nohint' - no hint and no sounds.
-       'audio'  - no hint, but the compass sound plays on every correct step.
-       'hints'  - no sounds at all; per seed one of: the book in the library (the page read with the
-                  magnifying lens, after the egg route), an overworld owl statue, or a faded sign south
-                  of the woods (room $80) that shows only some of the steps.
+The sign south of the woods (room $80) shows some of the steps, and every correct step plays a sound: a faster,
+higher copy of the compass sound, as the game's unused wave sound $1D (see addSound).
 
 The check is done where the game handles getting lost in the Mysterious Woods
 (RoomTransitionPrepareHandler, 02:7A6D); that check moved into the stub as well.
@@ -134,14 +131,11 @@ HINT_ITEM = "LOSTWOODS_HINT"  # logic: you have seen the hint
 
 
 def pickHint(rnd, settings):
-    """Where the route is told: (source, owl text id). Picked with the world setup, so the logic knows."""
-    if settings.lostwoods != 'hints':
+    """Where the route is told: (source, owl text id). Picked with the world setup, so the logic knows.
+    Always the sign south of the woods, which the logic does not need (it only shows part of the route)."""
+    if not settings.lostwoods:
         return None
-    sources = ['book', 'sign']
-    if settings.owlstatues not in ('overworld', 'both'):  # owl statues with items give no hints
-        sources.append('owl')
-    source = rnd.choice(sources)
-    return source, rnd.choice(OVERWORLD_OWL_TEXT_IDS) if source == 'owl' else None
+    return 'sign', None
 
 
 def readHint(rom):
@@ -203,11 +197,71 @@ def buildRooms(rom):
     re.store(rom)
 
 
-def addLostWoods(rom, rnd, mode, settings, hint):
-    """hint: (source, owl text id) from pickHint, picked before the logic (None without hints)."""
+SOUND = 0x1D             # WAVE_SFX_UNKNOWN_1D: the game's handlers for it do nothing
+SOUND_ADDR = 0x7E80      # bank $1F: free (between LADXR's sound code at $7C00 and $7F80)
+WAVE_SFX_TABLE1 = 0x541B  # WaveSfxHandlersTable1/2: (start, next frame) per wave sound, from sound 1
+WAVE_SFX_TABLE2 = 0x5461
+
+
+def addSound(rom):
+    """The step sound: the compass sound (wave sound $1B: 7 notes after the first, 6 frames each) an octave higher
+    and twice as fast. Uses the compass sound's own helpers in bank $1F."""
+    def note(volume, low):
+        frequency = 0x700 | low
+        higher = 2048 - (2048 - frequency) // 2  # an octave up
+        return "db $80, $EA, $%02X, $%02X, $%02X, $03" % (volume, higher & 0xFF, 0xC0 | (higher >> 8))
+    lows = [0x62, 0x74, 0x7B, 0xA7]
+    labels = {}
+    code = ASM("""
+    SoundStart:
+        call $6379
+        ld   hl, Note0
+        jp   $62F3
+    SoundNext:
+        call $7A71          ; DecrementValueAtDE
+        ret  nz
+        call $7A75          ; IncrementValueAtBC
+        cp   $08
+        jp   z, $632D
+        ld   hl, NoteTable
+        call $7A64          ; GetHandlerAddressInTable
+        jp   $7A85          ; WriteChannel3AndDE
+    NoteTable:
+        dw   Note4, Note1, Note5, Note2, Note6, Note3, Note7
+    Note0:
+        %s
+    Note1:
+        %s
+    Note2:
+        %s
+    Note3:
+        %s
+    Note4:
+        %s
+    Note5:
+        %s
+    Note6:
+        %s
+    Note7:
+        %s
+    """ % tuple([note(0x20, low) for low in lows] + [note(0x60, low) for low in lows]), SOUND_ADDR, labels)
+    code = binascii.unhexlify(code)
+    start = SOUND_ADDR - 0x4000
+    assert all(b == 0 for b in rom.banks[0x1F][start:start + len(code)]), "bank $1F space for the lost woods sound is not free"
+    rom.banks[0x1F][start:start + len(code)] = code
+    for table, label in ((WAVE_SFX_TABLE1, "SoundStart"), (WAVE_SFX_TABLE2, "SoundNext")):
+        entry = table - 0x4000 + (SOUND - 1) * 2
+        assert rom.banks[0x1F][entry + 1] == 0x60, "wave sound $%02X is in use" % SOUND
+        rom.banks[0x1F][entry] = labels[label] & 0xFF
+        rom.banks[0x1F][entry + 1] = labels[label] >> 8
+
+
+def addLostWoods(rom, rnd, settings, hint):
+    """hint: (source, owl text id) from pickHint, picked before the logic."""
     route = randomRoute(rnd)
+    addSound(rom)
     # (played at once: wCompassSfxCountdown would be cleared when the next room loads, before it plays)
-    sound = "ld a, $1B  ; WAVE_SFX_COMPASS\n        ldh [$FFF3], a  ; hWaveSfx" if mode == 'audio' else ""
+    sound = "ld a, $%02X\n        ldh [$FFF3], a  ; hWaveSfx" % SOUND
     stub = ASM("""
         ldh  a, [$FFF6]         ; hMapRoom
         cp   $%(room)02X
@@ -321,10 +375,10 @@ def spoilerLines(rom):
     route = list(stub[start:start + length])
     hint = readHint(rom)
     if hint is None:
-        audio = bytes.fromhex("3E1BE0F3") in stub  # ld a, WAVE_SFX_COMPASS; ldh [hWaveSfx], a
-        where = "none (compass sound on every correct step)" if audio else "none"
+        audio = bytes([0x3E, SOUND, 0xE0, 0xF3]) in stub  # ld a, SOUND; ldh [hWaveSfx], a
+        where = "none (a sound on every correct step)" if audio else "none"
     elif hint[0] == 'sign':
-        where = "the faded sign south of the woods ($80)"
+        where = "the faded sign south of the woods ($80); a sound on every correct step"
     elif hint[0] == 'book':
         where = "the library book (with the magnifying lens)"
     else:

@@ -272,6 +272,50 @@ var options =
   ]
  },
  {
+  "key": "pseudoboots",
+  "category": "Items",
+  "short_key": "?",
+  "label": "Pseudo boots",
+  "description": "Double tap a direction to run, even without the Pegasus Boots. The logic still expects the real boots.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
+  "key": "goldenleaves",
+  "category": "Items",
+  "short_key": "%",
+  "label": "1 golden leaf",
+  "description": "Only need 1 golden leaf for Richard.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
+  "key": "traps",
+  "category": "Items",
+  "short_key": "&",
+  "label": "Traps",
+  "description": "Some junk items become traps that look like real items. A trap takes 1 to 4 hearts (it can kill you) or 50 rupees.\n[Few] 5 traps.\n[Many] 15 traps.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "few",
+    "short": "f",
+    "label": "Few"
+   },
+   {
+    "key": "many",
+    "short": "m",
+    "label": "Many"
+   }
+  ]
+ },
+ {
   "key": "seashells",
   "category": "Items",
   "short_key": "s",
@@ -463,6 +507,33 @@ var options =
     "label": "Removed"
    }
   ]
+ },
+ {
+  "key": "keyrings",
+  "category": "Dungeon Items",
+  "short_key": "#",
+  "label": "Key rings",
+  "description": "All of a dungeon's small keys are found as a single item.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
+  "key": "bosssouls",
+  "category": "Dungeon Items",
+  "short_key": "(",
+  "label": "Boss souls",
+  "description": "Bosses only spawn once you find their soul.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
+  "key": "chestcolors",
+  "category": "Dungeon Items",
+  "short_key": "/",
+  "label": "Chests match contents",
+  "description": "Gold chests hold important items, blue chests hold keys. Others look normal.",
+  "aesthetic": false,
+  "default": false
  },
  {
   "key": "randomstartlocation",
@@ -1410,31 +1481,9 @@ var options =
   "category": "Map",
   "short_key": "+",
   "label": "Lost Woods",
-  "description": "Locks the main Mysterious Woods entrance behind a Lost Woods maze and a bush clearing.\n[No hints]\n[Audio cues] Plays a sound on correct movements.\n[Hints] Partial path on a sign, or the full path from an owl statue or library book + magnifying glass.",
+  "description": "Add the classic lost woods puzzle to the mysterious woods entrance.",
   "aesthetic": false,
-  "default": "",
-  "options": [
-   {
-    "key": "",
-    "short": "",
-    "label": "Off"
-   },
-   {
-    "key": "nohint",
-    "short": "x",
-    "label": "No hints"
-   },
-   {
-    "key": "audio",
-    "short": "n",
-    "label": "Audio cues"
-   },
-   {
-    "key": "hints",
-    "short": "h",
-    "label": "Hints"
-   }
-  ]
+  "default": true
  },
  {
   "key": "warpmenu",
@@ -1516,6 +1565,52 @@ var options =
   "default": false
  },
  {
+  "key": "dashbutton",
+  "category": "User options",
+  "short_key": "{",
+  "label": "Dash button",
+  "description": "Hold this button to dash right away, once you have the Pegasus Boots (or from the start with Pseudo boots). Turns on the extra item buttons; the button is not used for an item.",
+  "aesthetic": true,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "None"
+   },
+   {
+    "key": "x",
+    "short": "x",
+    "label": "X"
+   },
+   {
+    "key": "y",
+    "short": "y",
+    "label": "Y"
+   },
+   {
+    "key": "l1",
+    "short": "l",
+    "label": "L1"
+   },
+   {
+    "key": "r1",
+    "short": "r",
+    "label": "R1"
+   },
+   {
+    "key": "l2",
+    "short": "L",
+    "label": "L2"
+   },
+   {
+    "key": "r2",
+    "short": "R",
+    "label": "R2"
+   }
+  ]
+ },
+ {
   "key": "quickdash",
   "category": "User options",
   "short_key": "J",
@@ -1545,6 +1640,15 @@ var options =
     "label": "Dash and jump"
    }
   ]
+ },
+ {
+  "key": "fastwalk",
+  "category": "User options",
+  "short_key": ")",
+  "label": "Faster walking",
+  "description": "Link walks a little faster (about 20%). Running and the Piece of Power stay the same.",
+  "aesthetic": true,
+  "default": false
  },
  {
   "key": "quicklift",
