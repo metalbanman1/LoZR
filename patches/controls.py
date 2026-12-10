@@ -42,6 +42,12 @@ def setConstants(settings):
     assembler.const("QUICK_LIFT", 1 if settings.quicklift else 0)
     assembler.const("QUICK_RESTOCK", 1 if settings.quickrestock else 0)
     assembler.const("SEASHELL_SENSOR", 1 if settings.seashellsensor else 0)
+    from patches.freecamera import BANK as FC_BANK, CODE_ADDR as FC_ADDR
+    assembler.const("FREE_CAMERA", 1 if settings.freecamera else 0)
+    assembler.const("FREE_CAMERA_BANK", FC_BANK)
+    assembler.const("FREE_CAMERA_HI", FC_ADDR >> 8)
+    assembler.const("FREE_CAMERA_LO", FC_ADDR & 0xFF)
+    assembler.const("FREE_CAMERA_FA", FC_ADDR + 3)
     from locations.items import TRIFORCE_PIECES_NEEDED
     # Triforce hunt: the pieces needed to win, in BCD (0: off)
     assembler.const("TRIFORCE_HUNT", int(str(TRIFORCE_PIECES_NEEDED), 16) if settings.goal == "triforce" else 0)

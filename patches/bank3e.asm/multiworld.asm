@@ -1,6 +1,18 @@
 ; Handle the multiworld link (mostly removed, but lolzols still use this)
 
 MainLoop:
+#IF FREE_CAMERA
+    ; Free camera (patches/freecamera.py), with the game's Farcall
+    ld   a, FREE_CAMERA_BANK
+    ld   [$DE01], a         ; wFarcallBank
+    ld   a, FREE_CAMERA_HI
+    ld   [$DE02], a
+    ld   a, FREE_CAMERA_LO
+    ld   [$DE03], a
+    ld   a, $3E
+    ld   [$DE04], a         ; wFarcallReturnBank
+    call $0BD7              ; Farcall
+#ENDIF
 #IF ITEM_BUTTONS
     ; Extra item buttons (patches/controls.asm): draw the pause screen binding markers
     ld   hl, $6003              ; ControlsAfterFrame in bank $37

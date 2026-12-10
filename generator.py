@@ -22,6 +22,7 @@ import patches.phone
 import patches.mapnotes
 import patches.eggpath
 import patches.signmaze
+import patches.freecamera
 import patches.lostwoods
 import patches.seashellsensor
 import patches.enemizer
@@ -371,6 +372,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.chestcolors.chestColors(rom, item_list)
     if args.doubletrouble:
         patches.enemies.doubleTrouble(rom)
+    if settings.freecamera:  # last: it copies the final overworld rooms
+        patches.freecamera.addFreeCamera(rom)
     progress.report(95, "Finishing the ROM")
     for pymod in pymods:
         pymod.postPatch(rom)

@@ -1,8 +1,58 @@
+diff --git a/Core/display.c b/Core/display.c
+index 47887d9..72f975f 100644
+--- a/Core/display.c
++++ b/Core/display.c
+@@ -1641,6 +1641,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+         GB_STATE(gb, display, 41);
+         GB_STATE(gb, display, 42);
+         GB_STATE(gb, display, 43);
++        GB_STATE(gb, display, 44);
+     }
+     
+     gb->wy_check_modulo = cycles;
+@@ -2170,6 +2171,14 @@ skip_slow_mode_3:
+             GB_SLEEP(gb, display, 24, 1);
+ 
+             if (gb->current_line == LINES) {
++                /* LoZR overclock: the game is still busy with its frame. Let the CPU finish it before VBlank,
++                   with everything else waiting (GB_advance_cycles). */
++                if (GB_overclock_factor(gb) > 1 && !gb->halted && !gb->stopped) {
++                    gb->overclock_left = (GB_overclock_factor(gb) - 1) * (gb->cgb_double_speed? 140448 : 70224);
++                    while (gb->overclock_left) {
++                        GB_SLEEP(gb, display, 44, 1);
++                    }
++                }
+                 /* Entering VBlank state triggers the OAM interrupt */
+                 gb->io_registers[GB_IO_STAT] &= ~3;
+                 gb->io_registers[GB_IO_STAT] |= 1;
 diff --git a/Core/gb.c b/Core/gb.c
-index e6d6c12..3d06774 100644
+index e6d6c12..8d1eb63 100644
 --- a/Core/gb.c
 +++ b/Core/gb.c
-@@ -1765,6 +1765,8 @@ static void GB_reset_internal(GB_gameboy_t *gb, bool quick)
+@@ -1683,8 +1683,22 @@ static void request_boot_rom(GB_gameboy_t *gb)
+     }
+ }
+ 
++void GB_set_overclock(GB_gameboy_t *gb, uint8_t setting)
++{
++    gb->overclock_setting = setting;
++}
++
++uint8_t GB_overclock_factor(GB_gameboy_t *gb)
++{
++    if (gb->overclock_setting == 1) return 0;
++    if (gb->overclock_setting >= 2) return gb->overclock_setting;
++    return gb->overclock_requested;
++}
++
+ static void GB_reset_internal(GB_gameboy_t *gb, bool quick)
+ {
++    gb->overclock_requested = 0;
++    gb->overclock_left = 0;
+     struct {
+         uint8_t hram[sizeof(gb->hram)];
+         uint8_t background_palettes_data[sizeof(gb->background_palettes_data)];
+@@ -1765,6 +1779,8 @@ static void GB_reset_internal(GB_gameboy_t *gb, bool quick)
          }
      }
      
@@ -12,10 +62,10 @@ index e6d6c12..3d06774 100644
      /* TODO: AGS-101 is inverted in comparison to AGS-001 and AGB */
      gb->is_odd_frame = gb->model > GB_MODEL_CGB_E;
 diff --git a/Core/gb.h b/Core/gb.h
-index 8773702..eed38c5 100644
+index 8773702..5d1a5dc 100644
 --- a/Core/gb.h
 +++ b/Core/gb.h
-@@ -696,6 +696,17 @@ struct GB_gameboy_internal_s {
+@@ -696,6 +696,22 @@ struct GB_gameboy_internal_s {
          bool background_disabled;
          bool joyp_accessed;
          bool illegal_inputs_allowed;
@@ -30,9 +80,26 @@ index 8773702..eed38c5 100644
 +            uint8_t player_count;
 +            uint8_t current_player;
 +        } cgb_mlt;
++        /* Engine extensions for LoZR ROMs (Core/memory.c lozr_command): extra CPU time each frame, and helper
++           commands a game calls through FF7E (reads LOZR_MAGIC) and FF7F (write a command) */
++        uint8_t overclock_setting;   /* 0: when the game asks, 1: never, 2-4: always, that factor */
++        uint8_t overclock_requested; /* the factor the game asked for (0: none) */
++        uint32_t overclock_left;     /* CPU cycles left in the current freeze */
          bool no_bouncing_emulation;
          bool joypad_is_stable;
          bool inputs_changed;
+@@ -910,6 +926,11 @@ bool GB_is_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2
+ bool GB_is_hle_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2 and the SFC/SNES side is HLE'd
+ GB_model_t GB_get_model(GB_gameboy_t *gb);
+ void GB_reset(GB_gameboy_t *gb);
++/* LoZR engine extensions: setting 0 = overclock when the game asks for it, 1 = never, 2-4 = always that factor.
++   When the game has not finished its frame at VBlank, the CPU gets up to (factor - 1) frames more while the
++   picture, sound and timers wait. */
++void GB_set_overclock(GB_gameboy_t *gb, uint8_t setting);
++uint8_t GB_overclock_factor(GB_gameboy_t *gb);
+ void GB_quick_reset(GB_gameboy_t *gb); // Similar to the cart reset line
+ void GB_switch_model_and_reset(GB_gameboy_t *gb, GB_model_t model);
+ 
 diff --git a/Core/joypad.c b/Core/joypad.c
 index a947d92..d63dda7 100644
 --- a/Core/joypad.c
@@ -93,6 +160,144 @@ index 160f5f8..a6a56be 100644
  void GB_set_emulate_joypad_bouncing(GB_gameboy_t *gb, bool emulate);
  void GB_set_update_input_hint_callback(GB_gameboy_t *gb, GB_update_input_hint_callback_t callback);
  void GB_set_use_faux_analog_inputs(GB_gameboy_t *gb, unsigned player, bool use);
+diff --git a/Core/memory.c b/Core/memory.c
+index 876a717..ad455b7 100644
+--- a/Core/memory.c
++++ b/Core/memory.c
+@@ -537,6 +537,9 @@ internal uint8_t GB_read_oam(GB_gameboy_t *gb, uint8_t addr)
+     unreachable();
+ }
+ 
++#define LOZR_MAGIC 0x5A   /* FF7E, LoZR engine extensions (lozr_command) */
++#define LOZR_PARAMS 0xDDB0
++
+ static uint8_t read_high_memory(GB_gameboy_t *gb, uint16_t addr)
+ {
+     if (addr < 0xFE00) {
+@@ -741,6 +744,9 @@ static uint8_t read_high_memory(GB_gameboy_t *gb, uint16_t addr)
+                 if ((addr & 0xFF) >= GB_IO_NR10 && (addr & 0xFF) <= GB_IO_WAV_END) {
+                     return GB_apu_read(gb, addr & 0xFF);
+                 }
++                if ((addr & 0xFF) == 0x7E) {
++                    return LOZR_MAGIC;
++                }
+                 return 0xFF;
+         }
+         unreachable();
+@@ -1362,6 +1368,102 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
+     }
+ }
+ 
++/* LoZR engine extensions. A game checks that FF7E reads LOZR_MAGIC (other emulators and the hardware read $FF),
++   puts the parameters at LOZR_PARAMS and writes the command to FF7F. Each command is done at once. */
++
++static uint8_t lozr_read(GB_gameboy_t *gb, uint16_t addr, uint8_t bank)
++{
++    if (addr >= 0xC000 && addr < 0xD000) return gb->ram[addr & 0xFFF];
++    if (addr >= 0xD000 && addr < 0xE000) {
++        if (!bank) bank = gb->cgb_ram_bank;
++        return gb->ram[(bank * 0x1000 + (addr & 0xFFF)) & (gb->ram_size - 1)];
++    }
++    return GB_read_memory(gb, addr);
++}
++
++static void lozr_write(GB_gameboy_t *gb, uint16_t addr, uint8_t bank, uint8_t value)
++{
++    if (addr >= 0xC000 && addr < 0xD000) {
++        gb->ram[addr & 0xFFF] = value;
++    }
++    else if (addr >= 0xD000 && addr < 0xE000) {
++        if (!bank) bank = gb->cgb_ram_bank;
++        gb->ram[(bank * 0x1000 + (addr & 0xFFF)) & (gb->ram_size - 1)] = value;
++    }
++    else {
++        GB_write_memory(gb, addr, value);
++    }
++}
++
++static uint8_t lozr_param(GB_gameboy_t *gb, unsigned i)
++{
++    return lozr_read(gb, LOZR_PARAMS + i, 0);
++}
++
++static void lozr_command(GB_gameboy_t *gb, uint8_t command)
++{
++    switch (command) {
++        case 1: /* Overclock: param 0 = factor (0: none, 2-4) */
++            gb->overclock_requested = lozr_param(gb, 0) > 4? 4 : lozr_param(gb, 0);
++            break;
++        case 2: { /* Copy rows: src (2), dst (2), row length, rows, src stride, dst stride, src WRAM bank, dst WRAM
++                     bank (for D000-DFFF, 0: the current one) */
++            uint16_t src = lozr_param(gb, 0) | lozr_param(gb, 1) << 8;
++            uint16_t dst = lozr_param(gb, 2) | lozr_param(gb, 3) << 8;
++            uint8_t length = lozr_param(gb, 4), rows = lozr_param(gb, 5);
++            uint8_t src_stride = lozr_param(gb, 6), dst_stride = lozr_param(gb, 7);
++            uint8_t src_bank = lozr_param(gb, 8), dst_bank = lozr_param(gb, 9);
++            for (unsigned row = 0; row < rows; row++) {
++                for (unsigned i = 0; i < length; i++) {
++                    lozr_write(gb, dst + i, dst_bank, lozr_read(gb, src + i, src_bank));
++                }
++                src += src_stride;
++                dst += dst_stride;
++            }
++            break;
++        }
++        case 3: { /* Camera sprites: param 0 = camera X, 1 = camera Y (signed), 2-3 = room code table. Moves the 40
++                     sprites of C000 by the camera, hiding those off screen. The 24 sprites from C030 can belong to
++                     another room (code 1 + (dx + 1) * 4 + (dy + 1)): moved by that room's offset too. The table is
++                     cleared. */
++            int camera_x = (int8_t)lozr_param(gb, 0), camera_y = (int8_t)lozr_param(gb, 1);
++            uint16_t codes = lozr_param(gb, 2) | lozr_param(gb, 3) << 8;
++            uint8_t *oam = gb->ram;  /* C000 */
++            for (unsigned i = 0; i < 40; i++, oam += 4) {
++                uint8_t code = 0;
++                if (i >= 12 && i < 36) {
++                    code = lozr_read(gb, codes + i - 12, 0);
++                    if (code) lozr_write(gb, codes + i - 12, 0, 0);
++                }
++                int y = oam[0], x = oam[1];
++                if (code) {
++                    if (!y) continue;
++                    y += (((code - 1) & 3) - 1) * 128 - camera_y;
++                    x += ((((code - 1) >> 2) & 3) - 1) * 160 - camera_x;
++                }
++                else {
++                    if (!y || y >= 160) continue;
++                    if (!x || x >= 168) {
++                        oam[0] = 0;
++                        continue;
++                    }
++                    y -= camera_y;
++                    x -= camera_x;
++                }
++                if (y <= 0 || y >= 144 || x <= 0 || x >= 168) {
++                    oam[0] = 0;
++                    continue;
++                }
++                oam[0] = y;
++                oam[1] = x;
++            }
++            break;
++        }
++        default:
++            break;
++    }
++}
++
+ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+ {
+     if (addr < 0xFE00) {
+@@ -1782,6 +1884,10 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+                     GB_apu_write(gb, addr & 0xFF, value);
+                     return;
+                 }
++                if ((addr & 0xFF) == 0x7F) {
++                    lozr_command(gb, value);
++                    return;
++                }
+                 GB_log(gb, "Wrote %02x to %04x (HW Register)\n", value, addr);
+                 return;
+         }
 diff --git a/Core/sgb.c b/Core/sgb.c
 index 1acc7b4..dce5610 100644
 --- a/Core/sgb.c
@@ -174,8 +379,31 @@ index 1acc7b4..dce5610 100644
      if (!GB_is_hle_sgb(gb)) {
          /* Notify via callback */
          return;
+diff --git a/Core/timing.c b/Core/timing.c
+index 752311c..69ed1cf 100644
+--- a/Core/timing.c
++++ b/Core/timing.c
+@@ -471,6 +471,18 @@ static void camera_run(GB_gameboy_t *gb, uint8_t cycles)
+ 
+ void GB_advance_cycles(GB_gameboy_t *gb, uint8_t cycles)
+ {
++    if (unlikely(gb->overclock_left)) {
++        /* LoZR overclock: only the CPU (and OAM DMA) runs; the display waits at the start of VBlank. Ends when
++           the game halts (its frame is done) or the extra time is used up. */
++        gb->dma_cycles = cycles;
++        if (gb->halted || gb->stopped || gb->overclock_left <= cycles) {
++            gb->overclock_left = 0;
++        }
++        else {
++            gb->overclock_left -= cycles;
++        }
++        return;
++    }
+     if (unlikely(gb->speed_switch_countdown)) {
+         if (gb->speed_switch_countdown == cycles) {
+             gb->cgb_double_speed ^= true;
 diff --git a/libretro/libretro.c b/libretro/libretro.c
-index 2cb699e..89388d0 100644
+index 2cb699e..c45c120 100644
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
 @@ -92,6 +92,9 @@ static retro_input_state_t input_state_cb;
@@ -219,17 +447,18 @@ index 2cb699e..89388d0 100644
  static void rumble_callback(GB_gameboy_t *gb, double amplitude)
  {
      if (!rumble.set_rumble_state) return;
-@@ -412,7 +439,8 @@ static void set_variable_visibility(void)
+@@ -412,7 +439,9 @@ static void set_variable_visibility(void)
              (strcmp(key, "sameboy_border")                  == 0) ||
              (strcmp(key, "sameboy_high_pass_filter_mode")   == 0) ||
              (strcmp(key, "sameboy_audio_interference")      == 0) ||
 -            (strcmp(key, "sameboy_rumble")                  == 0)) {
 +            (strcmp(key, "sameboy_rumble")                  == 0) ||
-+            (strcmp(key, "sameboy_extra_buttons")           == 0)) {
++            (strcmp(key, "sameboy_extra_buttons")           == 0) ||
++            (strcmp(key, "sameboy_overclock")               == 0)) {
              option_display_singlecart.key = key;
              environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display_singlecart);
          }
-@@ -726,6 +754,7 @@ static void init_for_current_model(unsigned id)
+@@ -726,6 +755,7 @@ static void init_for_current_model(unsigned id)
      }
      GB_set_log_callback(&gameboy[i], gb_log_callback);
      geometry_updated = true;
@@ -237,7 +466,7 @@ index 2cb699e..89388d0 100644
  
      GB_set_boot_rom_load_callback(&gameboy[i], boot_rom_load);
  
-@@ -959,6 +988,14 @@ static void check_variables()
+@@ -959,6 +989,21 @@ static void check_variables()
              GB_set_interference_volume(&gameboy[0], atoi(var.value) / 100.0);
          }
  
@@ -249,10 +478,17 @@ index 2cb699e..89388d0 100644
 +        }
 +        GB_set_allow_cgb_multiplayer(&gameboy[0], extra_buttons_enabled);
 +
++        var.key = "sameboy_overclock";
++        var.value = NULL;
++        if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
++            GB_set_overclock(&gameboy[0], strcmp(var.value, "disabled") == 0? 1 :
++                                          strcmp(var.value, "auto") == 0? 0 : atoi(var.value));
++        }
++
          var.key = "sameboy_rumble";
          var.value = NULL;
          if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
-@@ -1346,7 +1383,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
+@@ -1346,7 +1391,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
  void retro_get_system_info(struct retro_system_info *info)
  {
      memset(info, 0, sizeof(*info));
@@ -261,7 +497,7 @@ index 2cb699e..89388d0 100644
  #ifdef GIT_VERSION
      info->library_version  = GB_VERSION GIT_VERSION;
  #else
-@@ -1471,6 +1508,10 @@ void retro_run(void)
+@@ -1471,6 +1516,10 @@ void retro_run(void)
          GB_update_keys_status(&gameboy[0], 0);
          GB_update_keys_status(&gameboy[1], 1);
      }
@@ -273,10 +509,10 @@ index 2cb699e..89388d0 100644
          for (unsigned i = 0; i < 4; i++) {
              GB_update_keys_status(&gameboy[0], i);
 diff --git a/libretro/libretro_core_options.inc b/libretro/libretro_core_options.inc
-index 1c40e94..d0ed6f6 100644
+index 1c40e94..12232a4 100644
 --- a/libretro/libretro_core_options.inc
 +++ b/libretro/libretro_core_options.inc
-@@ -261,6 +261,20 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+@@ -261,6 +261,37 @@ struct retro_core_option_v2_definition option_defs_us[] = {
          },
          "rumble-enabled games"
      },
@@ -293,6 +529,23 @@ index 1c40e94..d0ed6f6 100644
 +            { NULL, NULL },
 +        },
 +        "enabled"
++    },
++    {
++        "sameboy_overclock",
++        "System - CPU Overclock",
++        "CPU Overclock",
++        "When a game has not finished its frame in time, gives it more CPU time before the next frame, with picture and sound waiting, so it does not slow down. Automatic: only for games that ask for it (LoZR's free camera).",
++        NULL,
++        "system",
++        {
++            { "auto",     "Automatic" },
++            { "disabled", "Off"       },
++            { "2x",       "2x"        },
++            { "3x",       "3x"        },
++            { "4x",       "4x"        },
++            { NULL, NULL },
++        },
++        "auto"
 +    },
  
      /* Core options used in dual cart mode */
