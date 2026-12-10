@@ -37,15 +37,17 @@ def chestSlots(game, checks, slots):
     for name, info in slots.items():
         if "room" in info:
             by_room.setdefault(info["room"], []).append(name)
-    result = {}
+    result, used = {}, set()
     for chest in checks:
-        if chest.game != game or chest.roomId not in by_room:
+        if chest.game != game or chest.roomId not in by_room or chest.offset in used:
             continue
         names = [n for n in by_room[chest.roomId] if n not in result]
         if len(names) > 1:
             # the slot whose original item is this chest's: rupees by amount, other items by being in a chest
             names = [n for n in names if slots[n]["treasure"].startswith("rupees") == (chest.treasure == 0x28)] or names
-        result[names[0]] = chest
+        if names:
+            result[names[0]] = chest
+            used.add(chest.offset)
     return result
 
 

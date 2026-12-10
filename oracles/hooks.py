@@ -76,6 +76,24 @@ KEY_DROPS = {
                 ("d8 hardhat drop", 0x575, "TREASURE_SMALL_KEY", 0x01), ("d8 ghost armos drop", 0x57f, "TREASURE_SMALL_KEY", 0x01)],
 }
 
+# Items that lie on the ground or fall from somewhere (Seasons: interaction $6b's _misc1_spawnTreasureBC; Ages: the
+# dungeon scripts' spawnitem), and the green joy ring, which is TREASURE_RING $11 in LoZR's base game (a treasure
+# for it alone). The dungeon ones are always random (the Dungeon items settings).
+STANDING = {
+    "ages": [("maku path basement", 0x605, "TREASURE_RUPEES", 0x0c, None),
+             ("d2 thwomp shelf", 0x627, "TREASURE_RUPEES", 0x0c, None),
+             ("d2 thwomp tunnel", 0x628, "TREASURE_FEATHER", 0x00, None),
+             ("cheval's test", 0x5bf, "TREASURE_FLIPPERS", 0x00, "standing"),
+             ("cheval's invention", 0x5b6, "TREASURE_CHEVAL_ROPE", 0x00, "standing"),
+             ("grave under tree", 0x5ed, "TREASURE_GRAVEYARD_KEY", 0x00, "standing")],
+    "seasons": [("floodgate keeper's house", 0x3b5, "TREASURE_FLOODGATE_KEY", 0x00, "standing"),
+                ("goron mountain, across pits", 0x01a, "TREASURE_DRAGON_KEY", 0x00, "standing"),
+                ("samasa desert pit", 0x5d2, "TREASURE_PIRATES_BELL", 0x00, "standing"),
+                ("spring banana tree", 0x00f, "TREASURE_SPRING_BANANA", 0x00, "standing"),
+                ("mt. cucco, platform cave", 0x5bb, "TREASURE_RING", 0x11, "standing"),
+                ("d1 basement", 0x609, "TREASURE_SEED_SATCHEL", 0x00, None)],
+}
+
 _BOSSES = {
     "ages": [0x413, 0x62b, 0x44a, 0x46b, 0x4bf, 0x536, 0x562, 0x578],
     "seasons": [0x412, 0x429, 0x453, 0x45f, 0x48c, 0x4d5, 0x550, 0x564],
@@ -103,7 +121,8 @@ SCRIPT_SLOTS = {
         ("symmetry city brother", 0x36e, "TREASURE_TUNI_NUT", 0x00, "npcgifts"),
         ("tokkey's composition", 0x38f, "TREASURE_TUNE_OF_CURRENTS", 0x00, "npcgifts"),
         ("library past", 0x5e4, "TREASURE_FAIRY_POWDER", 0x00, "npcgifts"),
-    ],
+        ("hidden tokay cave", 0x5e9, "TREASURE_SHIELD", 0x01, "npcgifts"),
+    ] + STANDING["ages"],
     "seasons": [("d%d boss" % (n + 1), room, "TREASURE_HEART_CONTAINER", 0x00, "heartpieces") for n, room in enumerate(_BOSSES["seasons"])] + [
         (name, room, "TREASURE_HEART_PIECE", 0x00, "heartpieces") for name, room in HEART_PIECES["seasons"]] + [
         (name, room, "TREASURE_HEART_PIECE", subid, "heartpieces") for name, room, subid in GIVEN_HEART_PIECES["seasons"]] + [
@@ -118,7 +137,11 @@ SCRIPT_SLOTS = {
         ("tower of summer", 0x5f8, "TREASURE_ROD_OF_SEASONS", 0x03, "npcgifts"),
         ("tower of autumn", 0x5fb, "TREASURE_ROD_OF_SEASONS", 0x04, "npcgifts"),
         ("tower of winter", 0x5f2, "TREASURE_ROD_OF_SEASONS", 0x05, "npcgifts"),
-    ],
+        ("great furnace", 0x38e, "TREASURE_HARD_ORE", 0x00, "npcgifts"),
+        ("lost woods", 0x0c9, "TREASURE_SWORD", 0x01, "npcgifts"),
+        ("subrosian dance hall", 0x395, "TREASURE_BOOMERANG", 0x00, "npcgifts"),
+        ("subrosian smithy", 0x397, "TREASURE_SHIELD", 0x01, "npcgifts"),
+    ] + STANDING["seasons"],
 }
 SCRIPT_SLOT_SIZE = 6  # group, room, original treasure, new treasure, new subid, graphics of the new item
 
