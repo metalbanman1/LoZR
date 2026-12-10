@@ -1,2 +1,12 @@
-**New in v0.5.2**
-- Fixed: Lost Woods audio cues now play on every correct step.
+**New in v0.6**
+- Free camera (test): the view follows Link smoothly across rooms on the overworld, in caves and in Kanalet Castle. Best with the new SameBoy core below.
+- New goals: Sign Maze, Triforce hunt, and fewer instruments needed.
+- Random signpost maze.
+- Key rings, Traps, Chests match contents, Boss souls, Pseudo boots, 1 golden leaf.
+- Dash button and Faster walking.
+- Lost Woods is on by default; its sign always shows part of the path.
+- Quick Lift works from stairs and on bushes.
+- Map pages keep the music playing; Left/Right flip between dungeon maps.
+- King Moblin as a miniboss stays beaten.
+- Fixed: Random overworld and Dungeon dive seeds.
+- Oracles (in progress): shops, shop prices, pieces of heart and dungeon chests.
