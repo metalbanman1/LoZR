@@ -52,11 +52,14 @@ SHOP_SLOTS = {
                 ("subrosia market, 5th item", 0x3a0, 0x0d, "TREASURE_MEMBERS_CARD", 0x00, "shops")],
 }
 # The treasures the shop slots need (constants/treasure.s; the same in both games; build_base.py checks them)
-TREASURES = {"TREASURE_FLUTE": 0x0e, "TREASURE_SEED_SATCHEL": 0x19, "TREASURE_HEART_PIECE": 0x2b,
+TREASURES = {"TREASURE_FLUTE": 0x0e, "TREASURE_FOOLS_ORE": 0x1e, "TREASURE_SEED_SATCHEL": 0x19, "TREASURE_HEART_PIECE": 0x2b,
              "TREASURE_GASHA_SEED": 0x34, "TREASURE_MEMBERS_CARD": 0x53, "TREASURE_RIBBON": 0x6c,
              "TREASURE_TREASURE_MAP": 0x71}
 SHOP_ORIGINALS = {(game, name): (TREASURES[treasure], subid)
                   for game, slots in SHOP_SLOTS.items() for name, room, shop_subid, treasure, subid, setting in slots}
+# The Temple of Seasons gives the Rod of Seasons, which comes with the seasons in the randomizer (as in
+# oracles-randomizer-ng): its item there is fool's ore
+SHOP_ORIGINALS[("seasons", "temple of seasons")] = (TREASURES["TREASURE_FOOLS_ORE"], 0x00)
 
 # Dungeon keys that are not in chests: dropped by enemies or puzzles (scripts' spawnitem, or lozrCreateTreasure in
 # the puzzles' code). Always placed again, in their own dungeon (the Dungeon items settings).
@@ -143,6 +146,7 @@ SCRIPT_SLOTS = {
         ("library past", 0x5e4, "TREASURE_FAIRY_POWDER", 0x00, "npcgifts"),
         ("hidden tokay cave", 0x5e9, "TREASURE_SHIELD", 0x01, "npcgifts"),
         ("maku tree", 0x038, "TREASURE_SEED_SATCHEL", 0x02, "npcgifts"),
+        ("south shore dirt", 0x098, "TREASURE_RICKY_GLOVES", 0x00, "dig"),
     ] + MINIGAMES_AND_TRADES["ages"] + STANDING["ages"],
     "seasons": [("d%d boss" % (n + 1), room, "TREASURE_HEART_CONTAINER", 0x00, "heartpieces") for n, room in enumerate(_BOSSES["seasons"])] + [
         (name, room, "TREASURE_HEART_PIECE", 0x00, "heartpieces") for name, room in HEART_PIECES["seasons"]] + [
@@ -163,6 +167,7 @@ SCRIPT_SLOTS = {
         ("subrosian dance hall", 0x395, "TREASURE_BOOMERANG", 0x00, "npcgifts"),
         ("subrosian smithy", 0x397, "TREASURE_SHIELD", 0x01, "npcgifts"),
         ("subrosia seaside", 0x166, "TREASURE_STAR_ORE", 0x00, "dig"),
+        ("temple of seasons", 0x3ac, "TREASURE_ROD_OF_SEASONS", 0x07, "npcgifts"),
     ] + [("maku tree", room, "TREASURE_GNARLED_KEY", 0x00, "npcgifts") for room in MAKU_TREE_ROOMS["seasons"]] + [
     ] + STANDING["seasons"],
 }
