@@ -82,13 +82,21 @@ def placesOf(data, game, settings, slots, symbols):
         if randomized:
             places[name] = Place(name, chest.contents,
                                  lambda data, item, chest=chest: oracles_chests.setContents(data, chest, *item))
+    # A slot can have more than one entry (the same gift in more than one room): the item goes in each
+    entries = {}
     for index, (name, room, treasure, subid, setting) in enumerate(oracles_hooks.SCRIPT_SLOTS[game]):
         if setting and not getattr(settings, setting):
             continue
+        entries.setdefault(name, []).append((index, subid))
+    for name, indices in entries.items():
+        index, subid = indices[0]
         offset = oracles_hooks.scriptSlotOffset(game, index, symbols)
         original = oracles_hooks.SHOP_ORIGINALS.get((game, name), (data[offset + 2], subid))
-        places[name] = Place(name, original,
-                             lambda data, item, game=game, index=index: oracles_hooks.setScriptSlot(data, game, index, item[0], item[1], symbols))
+
+        def write(data, item, game=game, indices=indices):
+            for index, subid in indices:
+                oracles_hooks.setScriptSlot(data, game, index, item[0], item[1], symbols)
+        places[name] = Place(name, original, write)
     return places
 
 
