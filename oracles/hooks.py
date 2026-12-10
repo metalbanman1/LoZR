@@ -142,6 +142,7 @@ SCRIPT_SLOTS = {
         ("tokkey's composition", 0x38f, "TREASURE_TUNE_OF_CURRENTS", 0x00, "npcgifts"),
         ("library past", 0x5e4, "TREASURE_FAIRY_POWDER", 0x00, "npcgifts"),
         ("hidden tokay cave", 0x5e9, "TREASURE_SHIELD", 0x01, "npcgifts"),
+        ("maku tree", 0x038, "TREASURE_SEED_SATCHEL", 0x02, "npcgifts"),
     ] + MINIGAMES_AND_TRADES["ages"] + STANDING["ages"],
     "seasons": [("d%d boss" % (n + 1), room, "TREASURE_HEART_CONTAINER", 0x00, "heartpieces") for n, room in enumerate(_BOSSES["seasons"])] + [
         (name, room, "TREASURE_HEART_PIECE", 0x00, "heartpieces") for name, room in HEART_PIECES["seasons"]] + [
