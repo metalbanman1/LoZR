@@ -134,6 +134,18 @@ DIG_SPOTS = {
     "ages": [],
 }
 
+# The essences on their pedestals (lozr-oracles-disasm: interactionCode7f, lozr.lozrEssencePedestal): slot name,
+# room, item name (for the logic and the spoiler), which essence. With the Essences setting, the essences are
+# items like the others and the pedestals hold random items.
+ESSENCES = {
+    "seasons": [("d%d essence" % (n + 1), room, item, n) for n, (room, item) in enumerate([
+        (0x413, "fertile soil"), (0x42c, "gift of time"), (0x440, "bright sun"), (0x460, "soothing rain"),
+        (0x488, "nurturing warmth"), (0x398, "blowing wind"), (0x54f, "seed of life"), (0x55f, "changing seasons")])],
+    "ages": [("d%d essence" % (n + 1), room, item, n) for n, (room, item) in enumerate([
+        (0x411, "eternal spirit"), (0x438, "ancient wood"), (0x449, "echoing howl"), (0x469, "burning flame"),
+        (0x4b8, "sacred soil"), (0x537, "lonely peak"), (0x561, "rolling sea"), (0x577, "falling star")])],
+}
+
 MAKU_TREE_ROOMS = {"seasons": [0x20b, 0x20c, 0x22b, 0x22c, 0x22d, 0x25b, 0x25c, 0x25d, 0x27b]}
 
 _BOSSES = {
@@ -166,7 +178,8 @@ SCRIPT_SLOTS = {
         ("hidden tokay cave", 0x5e9, "TREASURE_SHIELD", 0x01, "npcgifts"),
         ("maku tree", 0x038, "TREASURE_SEED_SATCHEL", 0x02, "npcgifts"),
         ("south shore dirt", 0x098, "TREASURE_RICKY_GLOVES", 0x00, "dig"),
-    ] + MINIGAMES_AND_TRADES["ages"] + STANDING["ages"],
+    ] + MINIGAMES_AND_TRADES["ages"] + STANDING["ages"] + [
+        (name, room, "TREASURE_ESSENCE", n, "essences") for name, room, item, n in ESSENCES["ages"]],
     "seasons": [("d%d boss" % (n + 1), room, "TREASURE_HEART_CONTAINER", 0x00, "heartpieces") for n, room in enumerate(_BOSSES["seasons"])] + [
         (name, room, "TREASURE_HEART_PIECE", 0x00, "heartpieces") for name, room in HEART_PIECES["seasons"]] + [
         (name, room, "TREASURE_HEART_PIECE", subid, "heartpieces") for name, room, subid in GIVEN_HEART_PIECES["seasons"]] + [
@@ -189,7 +202,8 @@ SCRIPT_SLOTS = {
     ] + [(name, room, treasure, subid, "dig") for name, room, item, treasure, subid in DIG_SPOTS["seasons"]] + [
         ("temple of seasons", 0x3ac, "TREASURE_ROD_OF_SEASONS", 0x07, "npcgifts"),
     ] + [("maku tree", room, "TREASURE_GNARLED_KEY", 0x00, "npcgifts") for room in MAKU_TREE_ROOMS["seasons"]] + [
-    ] + STANDING["seasons"],
+    ] + STANDING["seasons"] + [
+        (name, room, "TREASURE_ESSENCE", n, "essences") for name, room, item, n in ESSENCES["seasons"]],
 }
 SCRIPT_SLOT_SIZE = 6  # group, room, original treasure, new treasure, new subid, graphics of the new item
 

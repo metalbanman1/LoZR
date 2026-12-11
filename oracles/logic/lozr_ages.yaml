@@ -100,3 +100,13 @@ maple heart piece: [lynna city, break bush, kill normal]
 # SPECIALCOLLISION_HORIZONTAL_BRIDGE) and the open ground of 0x155; 2 gasha seeds (ng's item count, same
 # assumption as in Seasons); the sword (kills and cutting).
 gasha heart piece: [lynna village, count: [2, gasha seed], sword]
+
+# The essence pedestals (oracles/hooks.py ESSENCES): in the room after each boss
+d1 essence: [d1 boss]
+d2 essence: [d2 boss]
+d3 essence: [d3 boss]
+d4 essence: [d4 boss]
+d5 essence: [d5 boss]
+d6 essence: [d6 boss]
+d7 essence: [d7 boss]
+d8 essence: [d8 boss]

@@ -136,3 +136,13 @@ spool swamp dig spot: [north swamp, shovel, or: [spool swamp default summer, [sp
 # AP-OoS: subrosian_wilds_chest -> subrosian_wilds_digging_spot (room 0x140):
 #         And(Or(oos_can_jump_3_wide_pit() [cape; feather + pegasus], magnet gloves), feather, shovel).
 subrosian wilds dig spot: [subrosian wilds chest, feather, shovel, or: [jump 3, magnet gloves]]
+
+# The essence pedestals (oracles/hooks.py ESSENCES): in the room after each boss
+d1 essence: [d1 boss]
+d2 essence: [d2 boss]
+d3 essence: [d3 boss]
+d4 essence: [d4 boss]
+d5 essence: [d5 boss]
+d6 essence: [d6 boss]
+d7 essence: [d7 boss]
+d8 essence: [d8 boss]

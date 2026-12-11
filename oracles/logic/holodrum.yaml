@@ -292,8 +292,9 @@ temple remains lower stump: {or: [
     [blaino's gym, jump 3]]}
 
 # northern peak
-maku seed: [sword, d1 boss, d2 boss, d3 boss, d4 boss, d5 boss, d6 boss,
-    d7 boss, d8 boss]
+# LoZR: the 8 essences (they can be anywhere: Essences setting), in place of the 8 bosses
+maku seed: [sword, fertile soil, gift of time, bright sun, soothing rain, nurturing warmth, blowing wind,
+    seed of life, changing seasons]
 d9 entrance: [blaino's gym, maku seed]
 
 # old men
