@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Optional, List, Dict, Tuple
 
 import explorer
+from logic.requirements import rupeeCost
 import locations.itemInfo
 import logic.main
 from locations.items import *
@@ -125,7 +126,31 @@ class Randomizer:
             if remove:
                 item_pool[item] -= remove
                 need_to_remove -= remove
+        self.__ensureRupees(item_pool)
         return item_pool
+
+    def __ensureRupees(self, item_pool: Dict[str, int]) -> None:
+        """Enough rupees in the pool for every purchase of the logic (its BUY requirements), so a seed never needs
+        rupee farming: smaller rupees become bigger ones, then junk becomes 500 rupees (LoZR)."""
+        needed = 100 + sum(rupeeCost(req) for location in self.__logic.location_list for target, req in location.connections)
+        steps = [RUPEES_20, RUPEES_50, RUPEES_100, RUPEES_200, RUPEES_500]
+
+        def total() -> int:
+            return sum(int(item[7:]) * count for item, count in item_pool.items() if item.startswith("RUPEES_") and count > 0)
+        while total() < needed:
+            for small, big in zip(steps, steps[1:]):
+                if item_pool.get(small, 0) > 0:
+                    item_pool[small] -= 1
+                    item_pool[big] = item_pool.get(big, 0) + 1
+                    break
+            else:
+                for junk in (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10):
+                    if item_pool.get(junk, 0) > 0:
+                        item_pool[junk] -= 1
+                        item_pool[RUPEES_500] = item_pool.get(RUPEES_500, 0) + 1
+                        break
+                else:
+                    return  # (no junk left: the logic will find the purchases it cannot afford)
 
 
 class ItemPlacer:

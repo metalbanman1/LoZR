@@ -1,5 +1,5 @@
 from locations.items import KEYRING_SIZE
-from logic.requirements import AND, OR, COUNT, FOUND
+from logic.requirements import AND, OR, COUNT, FOUND, rupeeCost
 from checkMetadata import checkMetadataTable
 
 
@@ -37,7 +37,8 @@ class Explorer:
 
         for target, requirements in location.connections:
             if target not in self.__visited:
-                if self.testRequirements(requirements):
+                # Purchases wait in the todo list, where they spend their rupees (_process)
+                if not rupeeCost(requirements) and self.testRequirements(requirements):
                     self._visit(target)
                 else:
                     self.__todo.append((target, requirements))
@@ -46,6 +47,9 @@ class Explorer:
         self.__todo = list(filter(lambda n: n[0] not in self.__visited, self.__todo))
         for target, req in self.__todo:
             if target not in self.__visited and self.testRequirements(req):
+                cost = rupeeCost(req)
+                if cost:
+                    self.__inventory["RUPEES_SPENT"] = self.__inventory.get("RUPEES_SPENT", 0) + cost
                 self._visit(target)
                 return True
         return False

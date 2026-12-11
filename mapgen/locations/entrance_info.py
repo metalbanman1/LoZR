@@ -234,7 +234,7 @@ INFO = {
     "boomerang_cave": EntranceInfo(),  # TODO boomerang gift
     "trendy_shop": EntranceInfo(
         items={None: 1},
-        logic=lambda c, w, r: Location().connect(Location().add(TradeSequenceItem(0x2A0, TRADING_ITEM_YOSHI_DOLL)), FOUND("RUPEES", 50))
+        logic=lambda c, w, r: Location().connect(Location().add(TradeSequenceItem(0x2A0, TRADING_ITEM_YOSHI_DOLL)), BUY(50), back=None)
     ),
     "moblin_cave": EntranceInfo(
         items={None: 1},
@@ -258,7 +258,7 @@ INFO = {
     ),
     "mamu": EntranceInfo(
         items={None: 1},
-        logic=lambda c, w, r: Location().connect(Location().add(Song(0x2FB)), AND(OCARINA, COUNT("RUPEES", 300)))
+        logic=lambda c, w, r: Location().connect(Location().add(Song(0x2FB)), AND(OCARINA, BUY(300)), back=None)
     ),
     "armos_temple": EntranceInfo(
         items={None: 1},
@@ -293,7 +293,7 @@ INFO = {
     ),
     "shop": EntranceInfo(
         items={None: 2},
-        logic=lambda c, w, r: Location().connect(Location().add(ShopItem(0)), COUNT("RUPEES", 200)).connect(Location().add(ShopItem(1)), COUNT("RUPEES", 980))
+        logic=lambda c, w, r: Location().connect(Location().add(ShopItem(0)), BUY(200), back=None).connect(Location().add(ShopItem(1)), BUY(980), back=None)
     ),
     "ghost_house": EntranceInfo(
         items={None: 1},
@@ -313,7 +313,7 @@ INFO = {
     ),
     "crazy_tracy": EntranceInfo(
         items={"MEDICINE2": 1},
-        logic=lambda c, w, r: Location().connect(Location().add(KeyLocation("MEDICINE2")), FOUND("RUPEES", 50))
+        logic=lambda c, w, r: Location().connect(Location().add(KeyLocation("MEDICINE2")), BUY(42), back=None)
     ),
     "rooster_grave": EntranceInfo(
         items={SONG3: 1},

@@ -23,6 +23,9 @@ class OR:
     def __repr__(self) -> str:
         return "or%s" % (self.__items+self.__children)
 
+    def _children(self):
+        return self.__children
+
     def remove(self, item) -> None:
         if item in self.__items:
             self.__items.remove(item)
@@ -76,6 +79,9 @@ class AND:
 
     def __repr__(self) -> str:
         return "and%s" % (self.__items+self.__children)
+
+    def _children(self):
+        return self.__children
 
     def remove(self, item) -> None:
         if item in self.__items:
@@ -180,6 +186,38 @@ class FOUND:
 
     def copyWithModifiedItemNames(self, f) -> "FOUND":
         return FOUND(f(self.__item), self.__amount)
+
+
+class BUY:
+    """A purchase of this many rupees (LoZR): it needs that many of the rupees found and not spent yet (RUPEES_SPENT:
+    the purchases the explorer made), so the logic never expects rupee farming."""
+    __slots__ = ('amount',)
+
+    def __init__(self, amount: int) -> None:
+        self.amount = amount
+
+    def __repr__(self) -> str:
+        return "{buy %d}" % (self.amount)
+
+    def test(self, inventory) -> bool:
+        return inventory.get("RUPEES", 0) - inventory.get("RUPEES_SPENT", 0) >= self.amount
+
+    def getItems(self, inventory, target_set) -> None:
+        if self.test(inventory):
+            return
+        target_set.add("RUPEES")
+
+    def copyWithModifiedItemNames(self, f) -> "BUY":
+        return self
+
+
+def rupeeCost(req) -> int:
+    """The rupees a requirement spends (its BUY parts)."""
+    if isinstance(req, BUY):
+        return req.amount
+    if isinstance(req, (AND, OR)):
+        return sum(rupeeCost(child) for child in req._children())
+    return 0
 
 
 class RequirementsSettings:
