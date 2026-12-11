@@ -48,7 +48,7 @@ class World:
         start_house = Location("Start House").add(StartItem())
         for start_item in (options.startitem1, options.startitem2):  # settings: starting items
             if start_item:
-                Location("Starting Item").add(KeyLocation(start_item)).connect(start_house, None, back=False)
+                Location("Starting Item").add(KeyLocation(start_item)).connect(start_house, False, back=None)  # reached from the start house
         self._addEntrance("start_house", mabe_village, start_house, None)
 
         shop = Location("Shop")

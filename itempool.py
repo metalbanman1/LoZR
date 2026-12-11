@@ -138,9 +138,11 @@ class ItemPool:
         for item, count in default_item_pool.items():
             self.add(item, count)
         for start_item in (settings.startitem1, settings.startitem2):  # taken from the pool by their fixed spots
-            if start_item and settings.overworld == "normal" and self.get(start_item) == 0:
-                self.add(start_item)
-                self.removeRupee()  # keep as many items as spots
+            if start_item and settings.overworld == "normal":
+                if self.get(start_item) == 0:
+                    self.add(start_item)  # for its spot
+                else:
+                    self.add(RUPEES_20)  # one of them goes to its spot: keep as many items as spots
         if startsWithGoldenLeaves(settings):  # 4 of the 5 leaves are given at the start: rupees in their place
             self.remove(GOLD_LEAF, 4)
             self.add(RUPEES_20, 4)
