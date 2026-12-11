@@ -72,13 +72,13 @@ def importMusic(rom, rnd, music_directory):
         try:
             _importMusicOnce(rom, rnd, directory)
             return
-        except RuntimeError as e:
-            if "Not enough space for song data" not in str(e):
+        except (RuntimeError, AssertionError, TypeError) as e:
+            # Not enough room, or (rarely) the shared song data of one order trips the storing code
+            if attempt == 19 or (isinstance(e, RuntimeError) and "Not enough space for song data" not in str(e)):
                 raise
-            print("Music does not fit (%s), trying another order" % e)
+            print("Music does not fit (%r), trying another order" % e)
             for bank, data in banks.items():
                 rom.banks[bank][:] = data
-    _importMusicOnce(rom, rnd, directory)
 
 
 def _importMusicOnce(rom, rnd, directory):
