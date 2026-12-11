@@ -5,7 +5,7 @@ from assembler import ASM, Assembler
 # Bank and address of the extra item buttons code (patches/controls.asm).
 # Bank $37 only holds photo album code up to $5CE3 in the original game.
 CONTROLS_BANK = 0x37
-CONTROLS_ADDR = 0x6000
+CONTROLS_ADDR = 0x5D00  # bank $37: free from $5CE3 in the original game, up to the map bar code at $6800
 # Bank 0: free bytes at the end, used for a trampoline into the controls bank.
 FARCALL_ADDR = 0x3FEF
 # Bank $20: free bytes after the tables that patches.inventory adds (advancedInventorySubscreen uses $7F00+).
@@ -25,6 +25,7 @@ def fixShieldDisplay(rom):
 def setConstants(settings):
     """Assembler constants for controls.asm, and for the bank $3E main loop hook (multiworld.asm)."""
     assembler.const("ITEM_BUTTONS", 1 if settings.itembuttons or settings.dashbutton else 0)
+    assembler.const("CONTROLS_AFTER_FRAME", CONTROLS_ADDR + 3)  # ControlsAfterFrame (controls.asm's 2nd jump)
     # Dash button: an extra button (bit in the controller 2 layout, see wP2Raw) that runs while held
     dash_mask = {'x': 0x10, 'y': 0x20, 'l1': 0x02, 'r1': 0x01, 'l2': 0x04, 'r2': 0x08}.get(settings.dashbutton, 0)
     assembler.const("DASH_BUTTON", 1 if dash_mask else 0)
@@ -86,7 +87,8 @@ def addControls(rom, settings):
     sections = list(asm.getSections())
     assert len(sections) == 1
     code = sections[0].data
-    assert len(code) < 0x2000, "controls code too large: %d bytes" % len(code)
+    from patches.mapbar import COMPASS_ADDR
+    assert CONTROLS_ADDR + len(code) <= COMPASS_ADDR, "controls code too large: %d bytes" % len(code)
     bank = rom.banks[CONTROLS_BANK]
     start = CONTROLS_ADDR - 0x4000
     assert all(b == 0 for b in bank[start:start + len(code)]), "bank $37 space is not free"

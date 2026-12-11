@@ -580,6 +580,13 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Whether the phone is in dark mode (for the page's "Theme: System"). */
+        @JavascriptInterface
+        public boolean isSystemDark() {
+            int night = getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+            return night == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        }
+
         /** The randomizer settings (short settings string), kept across app restarts. */
         @JavascriptInterface
         public String loadSettings() {

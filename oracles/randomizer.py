@@ -37,15 +37,17 @@ def chestSlots(game, checks, slots):
     for name, info in slots.items():
         if "room" in info:
             by_room.setdefault(info["room"], []).append(name)
-    result = {}
+    result, used = {}, set()
     for chest in checks:
-        if chest.game != game or chest.roomId not in by_room:
+        if chest.game != game or chest.roomId not in by_room or chest.offset in used:
             continue
         names = [n for n in by_room[chest.roomId] if n not in result]
         if len(names) > 1:
             # the slot whose original item is this chest's: rupees by amount, other items by being in a chest
             names = [n for n in names if slots[n]["treasure"].startswith("rupees") == (chest.treasure == 0x28)] or names
-        result[names[0]] = chest
+        if names:
+            result[names[0]] = chest
+            used.add(chest.offset)
     return result
 
 
@@ -80,13 +82,21 @@ def placesOf(data, game, settings, slots, symbols):
         if randomized:
             places[name] = Place(name, chest.contents,
                                  lambda data, item, chest=chest: oracles_chests.setContents(data, chest, *item))
+    # A slot can have more than one entry (the same gift in more than one room): the item goes in each
+    entries = {}
     for index, (name, room, treasure, subid, setting) in enumerate(oracles_hooks.SCRIPT_SLOTS[game]):
         if setting and not getattr(settings, setting):
             continue
+        entries.setdefault(name, []).append((index, subid))
+    for name, indices in entries.items():
+        index, subid = indices[0]
         offset = oracles_hooks.scriptSlotOffset(game, index, symbols)
         original = oracles_hooks.SHOP_ORIGINALS.get((game, name), (data[offset + 2], subid))
-        places[name] = Place(name, original,
-                             lambda data, item, game=game, index=index: oracles_hooks.setScriptSlot(data, game, index, item[0], item[1], symbols))
+
+        def write(data, item, game=game, indices=indices):
+            for index, subid in indices:
+                oracles_hooks.setScriptSlot(data, game, index, item[0], item[1], symbols)
+        places[name] = Place(name, original, write)
     return places
 
 

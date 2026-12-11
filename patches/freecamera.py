@@ -4397,7 +4397,8 @@ ApplyForeignSprite:
 
 # Bank 2 CheckPositionForMapTransition: where Link's position starts a room change. Towards a room of the block
 # the bottom and right edges are 9 pixels further, so a room change keeps Link where he is (see QuickRoomChange).
-BOUNDS_ADDR = 0x7D00  # bank 2, free
+# Bank 2 is free from $7CA1: $7D00 quick lift stub (patches/controls.py, 40 bytes), $7E00 egg path, $7F00 lost woods
+BOUNDS_ADDR = 0x7D30  # bank 2, free (after the quick lift stub)
 HOOK_ADDR = 0x7D80    # bank 2, free
 BOUNDS_CODE = """
 FreeCameraBounds:

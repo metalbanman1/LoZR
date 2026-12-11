@@ -131,7 +131,7 @@ function viewSpoilers()
 {
     var data = parseSpoilers(spoilerContent || "");
     var overlay = document.createElement("div");
-    overlay.style.cssText = "position:fixed;inset:0;z-index:100000;background:#fff;overflow:auto;padding:12px;box-sizing:border-box;font-size:16px";
+    overlay.style.cssText = "position:fixed;inset:0;z-index:100000;background:var(--back-color);color:var(--fore-color);overflow:auto;padding:12px;box-sizing:border-box;font-size:16px";
     var title = document.createElement("div");
     title.style.cssText = "display:flex;align-items:center;justify-content:space-between;margin-bottom:8px";
     var heading = document.createElement("h3");
@@ -289,7 +289,7 @@ function updateGfxModImage() {
 
 function updateSettingsString(filter_function) {
     var sss = generateSettingsString(filter_function);
-    document.location.hash = sss;
+    document.location.hash = sss.replace(/%/g, "%25"); // (decodeSettingsHash reads it back)
     return sss;
 }
 
@@ -317,8 +317,14 @@ function generateSettingsString(filter_function) {
     return sss;
 }
 
+// The settings string in the page address (#...). A setting's short key can be "%" (1 golden leaf), which
+// decodeURI rejects unless it starts an escape: a lone "%" is kept as it is.
+function decodeSettingsHash(hash) {
+    return decodeURI(hash.replace(/%(?![0-9A-Fa-f]{2})/g, "%25"));
+}
+
 function loadSettingsString() {
-    var sss = decodeURI(document.location.hash);
+    var sss = decodeSettingsHash(document.location.hash);
     if (!sss.startsWith("#")) return;
     loadShortSettingsString(sss.substr(1));
 }

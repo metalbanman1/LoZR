@@ -43,13 +43,9 @@ def readChests(data, symbols=None):
                 position, room, treasure, subid = data[offset:offset + 4]
                 chests.append(Chest(game, group, room, position, treasure, subid, offset))
                 offset += 4
-            # Groups can share their list (Ages groups 6 and 7): keep each chest once
-    seen, unique = set(), []
-    for chest in chests:
-        if chest.offset not in seen:
-            seen.add(chest.offset)
-            unique.append(chest)
-    return unique
+            # Groups can share their list (Seasons groups 2 and 3, Ages groups 6 and 7): its chests are listed
+            # for each group, as either can be the room's real group (one offset, two Chest objects)
+    return chests
 
 
 def setContents(data, chest, treasure, subid):

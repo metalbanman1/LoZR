@@ -2,6 +2,11 @@
 // Injected into every page of the Android build by prepare_assets.py.
 // WebView cannot handle <a download> links, so hand downloads to the native app instead.
 (function () {
+    // The settings string in an address (#...): a lone "%" (a setting's short key) is kept as it is,
+    // where decodeURI would throw.
+    function decodeSettings(text) {
+        return decodeURI(text.replace(/%(?![0-9A-Fa-f]{2})/g, "%25"));
+    }
     if (!window.LADXRAndroid) {
         // In a browser (desktop/lozr.py): keep the settings (the page's #...) in the browser's storage instead.
         if (!/(^|\/)(index\.html)?$/.test(location.pathname) || !window.localStorage) return;
@@ -12,7 +17,7 @@
             }
         } catch (e) {}
         window.addEventListener("hashchange", function () {
-            try { localStorage.setItem("lozrSettings", decodeURI(location.hash.replace(/^#/, ""))); } catch (e) {}
+            try { localStorage.setItem("lozrSettings", decodeSettings(location.hash.replace(/^#/, ""))); } catch (e) {}
         });
         return;
     }
@@ -30,7 +35,7 @@
             console.log("Restoring settings failed: " + e);
         }
         window.addEventListener("hashchange", function () {
-            window.LADXRAndroid.saveSettings(decodeURI(location.hash.replace(/^#/, "")));
+            window.LADXRAndroid.saveSettings(decodeSettings(location.hash.replace(/^#/, "")));
         });
     }
 
@@ -110,7 +115,7 @@
         if (!window.LADXRAndroid.getSaveFolderName || document.getElementById("androidSaveFolder")) return;
         var bar = document.createElement("div");
         bar.id = "androidSaveFolder";
-        bar.style.cssText = "font-size: 0.85em; padding: 4px 8px; margin: 0 0 4px 0; background: #eef5ee; border-bottom: 1px solid #cdc; display: flex; gap: 8px; align-items: center; flex-wrap: wrap";
+        bar.style.cssText = "font-size: 0.85em; padding: 4px 8px; margin: 0 0 4px 0; background: var(--lozr-bar-back); border-bottom: 1px solid var(--lozr-bar-border); display: flex; gap: 8px; align-items: center; flex-wrap: wrap";
         var text = document.createElement("span");
         var choose = document.createElement("button");
         var clear = document.createElement("button");
@@ -145,6 +150,7 @@
             }
             bar.appendChild(share);
             bar.appendChild(enter);
+            if (window.lozrTheme) bar.appendChild(window.lozrTheme.button());
         }
         document.body.insertBefore(bar, document.body.firstChild);
         window.ladxrRefreshSaveFolder = function () {
@@ -162,7 +168,7 @@
         var overlay = document.createElement("div");
         overlay.style.cssText = "position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 16px";
         var box = document.createElement("div");
-        box.style.cssText = "background: #fff; color: #111; border-radius: 8px; padding: 16px; width: 100%; max-width: 560px; max-height: 85vh; overflow: auto; box-shadow: 0 4px 16px rgba(0,0,0,0.3)";
+        box.style.cssText = "background: var(--back-color); color: var(--fore-color); border-radius: 8px; padding: 16px; width: 100%; max-width: 560px; max-height: 85vh; overflow: auto; box-shadow: 0 4px 16px rgba(0,0,0,0.3)";
         var row = document.createElement("div");
         row.style.cssText = "display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px";
         function close() { overlay.remove(); }
@@ -185,7 +191,7 @@
 
     // --- Share settings: a short code (the #... settings string, including the seed if one is typed) ---
     function currentSettingsCode() {
-        return decodeURI(location.hash.replace(/^#/, ""));
+        return decodeSettings(location.hash.replace(/^#/, ""));
     }
     function copyText(text) {
         if (window.LADXRAndroid.copyText) window.LADXRAndroid.copyText(text);
@@ -201,7 +207,7 @@
         codeBox.style.cssText = "width: 100%; box-sizing: border-box; font-family: monospace; margin: 0";
         codeBox.onclick = function () { codeBox.select(); };
         var note = document.createElement("p");
-        note.style.cssText = "font-size: 0.85em; color: #555; margin: 8px 0 0 0";
+        note.style.cssText = "font-size: 0.85em; color: var(--lozr-muted); margin: 8px 0 0 0";
         note.textContent = "Load it with \"Enter code\" in the LADXR app, or add it after # in the web randomizer's address.";
         content.appendChild(heading);
         content.appendChild(codeBox);
@@ -221,7 +227,7 @@
         input.placeholder = "Paste the code here";
         input.style.cssText = "width: 100%; box-sizing: border-box; font-family: monospace; margin: 0";
         var error = document.createElement("p");
-        error.style.cssText = "color: #b00; font-size: 0.85em; margin: 6px 0 0 0";
+        error.style.cssText = "color: var(--lozr-error); font-size: 0.85em; margin: 6px 0 0 0";
         content.appendChild(heading);
         content.appendChild(input);
         content.appendChild(error);
@@ -253,7 +259,7 @@
         var original = window.getShareLink;
         window.getShareLink = function (data) {
             var link = original(data);
-            return decodeURI(link.substring(link.indexOf("#") + 1));
+            return decodeSettings(link.substring(link.indexOf("#") + 1));
         };
         window.getShareLink.androidFixed = true;
         var button = document.getElementById("shareseedbutton");
@@ -320,7 +326,7 @@
         var overlay = document.createElement("div");
         overlay.style.cssText = "position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 16px";
         var box = document.createElement("div");
-        box.style.cssText = "background: #fff; color: #111; border-radius: 8px; padding: 16px; max-width: 520px; max-height: 80vh; overflow: auto; box-shadow: 0 4px 16px rgba(0,0,0,0.3)";
+        box.style.cssText = "background: var(--back-color); color: var(--fore-color); border-radius: 8px; padding: 16px; max-width: 520px; max-height: 80vh; overflow: auto; box-shadow: 0 4px 16px rgba(0,0,0,0.3)";
         var body = document.createElement("div");
         body.style.cssText = "white-space: pre-line; margin-bottom: 12px";
         body.textContent = text;

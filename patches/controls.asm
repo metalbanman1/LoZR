@@ -21,7 +21,7 @@
 ; together with the file's name so a new file in the same slot starts without bindings.
 ; During gameplay the HUD's "B" and "A" labels are redrawn as "Y" and "X".
 ;
-; Lives in bank $37 at $6000 (unused in the original game). Entered once per frame from
+; Lives in bank $37 at $5D00 (unused in the original game; patches/controls.py CONTROLS_ADDR). Entered once per frame from
 ; ReadJoypadState through the FarCall37 trampoline in bank 0.
 
 wCtlInit        := $DE20  ; CTL_MAGIC1 when initialized
@@ -77,8 +77,8 @@ wSlotB          := $DB00
 wSlotA          := $DB01
 
 ControlsEntry:
-    jp   ControlsReadJoypad     ; $6000: from ReadJoypadState
-    jp   ControlsAfterFrame     ; $6003: from the LADXR main loop hook (bank $3E), after the frame is drawn
+    jp   ControlsReadJoypad     ; +0: from ReadJoypadState
+    jp   ControlsAfterFrame     ; +3: from the LADXR main loop hook (bank $3E), after the frame is drawn
 
 ; Called instead of the joypad reading part of ReadJoypadState (00:2852).
 ControlsReadJoypad:

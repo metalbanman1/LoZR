@@ -202,6 +202,37 @@ class ItemPlacer:
                     done = True
                     break
             if not done:
+                # The greedy pass above can miss a fit that exists (spots that take only a few kinds of items, like
+                # shopsanity's important-items shops with keysanity keys): check exactly before giving up.
+                return self.__canFitExactly()
+        return True
+
+    def __canFitExactly(self) -> bool:
+        """Whether every spot can get an item of the pool (a matching of spots to items, with each item's count)."""
+        count = dict(self._item_pool)
+        spot_options = [[item for item in spot.getOptions() if count.get(item, 0) > 0] for spot in self._spots]
+        holders: Dict[str, List[int]] = {item: [] for item in count}  # spots given each item
+
+        def assign(index: int, current: Optional[str], visited: set) -> bool:
+            # Give spot `index` an item other than `current`: a free one, or one held by a spot that can switch
+            for item in spot_options[index]:
+                if item != current and len(holders[item]) < count[item]:
+                    holders[item].append(index)
+                    return True
+            for item in spot_options[index]:
+                if item == current or item in visited:
+                    continue
+                visited.add(item)
+                for other in holders[item]:
+                    if assign(other, item, visited):
+                        holders[item].remove(other)
+                        holders[item].append(index)
+                        return True
+            return False
+
+        # Spots with the fewest options first: most of them then fit without searching
+        for index in sorted(range(len(spot_options)), key=lambda i: len(spot_options[i])):
+            if not assign(index, None, set()):
                 return False
         return True
 

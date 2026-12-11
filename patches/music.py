@@ -64,8 +64,25 @@ def shiftedMusic(rom):
         rom.banks[0x1E][0x09C0 + n * 2] = (freq >> 8) & 0xFF
 
 def importMusic(rom, rnd, music_directory):
+    """Puts the songs of a music directory in random spots of their kind. Song sizes differ, so an order can need more
+    room than a bank has: then another order is tried (LoZR)."""
     directory = os.path.join(os.path.dirname(__file__), "..", "music", music_directory)
-    song_files = os.listdir(directory)
+    banks = {bank: bytes(rom.banks[bank]) for bank in (0x1B, 0x1E)}
+    for attempt in range(20):
+        try:
+            _importMusicOnce(rom, rnd, directory)
+            return
+        except RuntimeError as e:
+            if "Not enough space for song data" not in str(e):
+                raise
+            print("Music does not fit (%s), trying another order" % e)
+            for bank, data in banks.items():
+                rom.banks[bank][:] = data
+    _importMusicOnce(rom, rnd, directory)
+
+
+def _importMusicOnce(rom, rnd, directory):
+    song_files = sorted(os.listdir(directory))
     rnd.shuffle(song_files)
     songs_a = musicData.MusicData(rom, 0x1B, 0x0077, 0x30)
     songs_b = musicData.MusicData(rom, 0x1E, 0x007F, 0x40)

@@ -52,11 +52,14 @@ SHOP_SLOTS = {
                 ("subrosia market, 5th item", 0x3a0, 0x0d, "TREASURE_MEMBERS_CARD", 0x00, "shops")],
 }
 # The treasures the shop slots need (constants/treasure.s; the same in both games; build_base.py checks them)
-TREASURES = {"TREASURE_FLUTE": 0x0e, "TREASURE_SEED_SATCHEL": 0x19, "TREASURE_HEART_PIECE": 0x2b,
+TREASURES = {"TREASURE_FLUTE": 0x0e, "TREASURE_FOOLS_ORE": 0x1e, "TREASURE_SEED_SATCHEL": 0x19, "TREASURE_HEART_PIECE": 0x2b,
              "TREASURE_GASHA_SEED": 0x34, "TREASURE_MEMBERS_CARD": 0x53, "TREASURE_RIBBON": 0x6c,
              "TREASURE_TREASURE_MAP": 0x71}
 SHOP_ORIGINALS = {(game, name): (TREASURES[treasure], subid)
                   for game, slots in SHOP_SLOTS.items() for name, room, shop_subid, treasure, subid, setting in slots}
+# The Temple of Seasons gives the Rod of Seasons, which comes with the seasons in the randomizer (as in
+# oracles-randomizer-ng): its item there is fool's ore
+SHOP_ORIGINALS[("seasons", "temple of seasons")] = (TREASURES["TREASURE_FOOLS_ORE"], 0x00)
 
 # Dungeon keys that are not in chests: dropped by enemies or puzzles (scripts' spawnitem, or lozrCreateTreasure in
 # the puzzles' code). Always placed again, in their own dungeon (the Dungeon items settings).
@@ -75,6 +78,44 @@ KEY_DROPS = {
                 ("d7 B2F drop", 0x53d, "TREASURE_SMALL_KEY", 0x01), ("d8 eye drop", 0x582, "TREASURE_SMALL_KEY", 0x01),
                 ("d8 hardhat drop", 0x575, "TREASURE_SMALL_KEY", 0x01), ("d8 ghost armos drop", 0x57f, "TREASURE_SMALL_KEY", 0x01)],
 }
+
+# Items that lie on the ground or fall from somewhere (Seasons: interaction $6b's _misc1_spawnTreasureBC; Ages: the
+# dungeon scripts' spawnitem), and the green joy ring, which is TREASURE_RING $11 in LoZR's base game (a treasure
+# for it alone). The dungeon ones are always random (the Dungeon items settings).
+STANDING = {
+    "ages": [("maku path basement", 0x605, "TREASURE_RUPEES", 0x0c, None),
+             ("d2 thwomp shelf", 0x627, "TREASURE_RUPEES", 0x0c, None),
+             ("d2 thwomp tunnel", 0x628, "TREASURE_FEATHER", 0x00, None),
+             ("cheval's test", 0x5bf, "TREASURE_FLIPPERS", 0x00, "standing"),
+             ("cheval's invention", 0x5b6, "TREASURE_CHEVAL_ROPE", 0x00, "standing"),
+             ("grave under tree", 0x5ed, "TREASURE_GRAVEYARD_KEY", 0x00, "standing")],
+    "seasons": [("floodgate keeper's house", 0x3b5, "TREASURE_FLOODGATE_KEY", 0x00, "standing"),
+                ("goron mountain, across pits", 0x01a, "TREASURE_DRAGON_KEY", 0x00, "standing"),
+                ("samasa desert pit", 0x5d2, "TREASURE_PIRATES_BELL", 0x00, "standing"),
+                ("spring banana tree", 0x00f, "TREASURE_SPRING_BANANA", 0x00, "standing"),
+                ("mt. cucco, platform cave", 0x5bb, "TREASURE_RING", 0x11, "standing"),
+                ("d1 basement", 0x609, "TREASURE_SEED_SATCHEL", 0x00, None)],
+}
+
+# Ages' minigame prizes and the goron trades (lozr-oracles-disasm: the goron dance and the target carts remember
+# their prizes with GLOBALFLAG_LOZR_ flags; the lava juice trade does not wait for the mermaid key). The first goron
+# dance can be danced in both eras: two entries, one slot.
+MINIGAMES_AND_TRADES = {
+    "ages": [("first goron dance", 0x2ed, "TREASURE_BROTHER_EMBLEM", 0x00, "minigames"),
+             ("first goron dance", 0x2ef, "TREASURE_BROTHER_EMBLEM", 0x00, "minigames"),
+             ("goron dance, with letter", 0x2ef, "TREASURE_OLD_MERMAID_KEY", 0x00, "minigames"),
+             ("target carts 1", 0x5d8, "TREASURE_ROCK_BRISKET", 0x00, "minigames"),
+             ("target carts 2", 0x5d8, "TREASURE_BOOMERANG", 0x02, "minigames"),
+             ("big bang game", 0x33e, "TREASURE_MERMAID_KEY", 0x00, "minigames"),
+             ("goron shooting gallery", 0x3e7, "TREASURE_LAVA_JUICE", 0x00, "minigames"),
+             ("wild tokay game", 0x2de, "TREASURE_SCENT_SEEDLING", 0x00, "minigames"),
+             ("trade rock brisket", 0x2fd, "TREASURE_GORON_VASE", 0x00, "trading"),
+             ("trade goron vase", 0x2ff, "TREASURE_GORONADE", 0x00, "trading"),
+             ("trade lava juice", 0x31f, "TREASURE_GORON_LETTER", 0x00, "trading")],
+}
+
+# The Maku Tree's rooms (one per stage; lozr-oracles-disasm keeps it at its first stage until its item is picked up)
+MAKU_TREE_ROOMS = {"seasons": [0x20b, 0x20c, 0x22b, 0x22c, 0x22d, 0x25b, 0x25c, 0x25d, 0x27b]}
 
 _BOSSES = {
     "ages": [0x413, 0x62b, 0x44a, 0x46b, 0x4bf, 0x536, 0x562, 0x578],
@@ -103,7 +144,10 @@ SCRIPT_SLOTS = {
         ("symmetry city brother", 0x36e, "TREASURE_TUNI_NUT", 0x00, "npcgifts"),
         ("tokkey's composition", 0x38f, "TREASURE_TUNE_OF_CURRENTS", 0x00, "npcgifts"),
         ("library past", 0x5e4, "TREASURE_FAIRY_POWDER", 0x00, "npcgifts"),
-    ],
+        ("hidden tokay cave", 0x5e9, "TREASURE_SHIELD", 0x01, "npcgifts"),
+        ("maku tree", 0x038, "TREASURE_SEED_SATCHEL", 0x02, "npcgifts"),
+        ("south shore dirt", 0x098, "TREASURE_RICKY_GLOVES", 0x00, "dig"),
+    ] + MINIGAMES_AND_TRADES["ages"] + STANDING["ages"],
     "seasons": [("d%d boss" % (n + 1), room, "TREASURE_HEART_CONTAINER", 0x00, "heartpieces") for n, room in enumerate(_BOSSES["seasons"])] + [
         (name, room, "TREASURE_HEART_PIECE", 0x00, "heartpieces") for name, room in HEART_PIECES["seasons"]] + [
         (name, room, "TREASURE_HEART_PIECE", subid, "heartpieces") for name, room, subid in GIVEN_HEART_PIECES["seasons"]] + [
@@ -118,7 +162,14 @@ SCRIPT_SLOTS = {
         ("tower of summer", 0x5f8, "TREASURE_ROD_OF_SEASONS", 0x03, "npcgifts"),
         ("tower of autumn", 0x5fb, "TREASURE_ROD_OF_SEASONS", 0x04, "npcgifts"),
         ("tower of winter", 0x5f2, "TREASURE_ROD_OF_SEASONS", 0x05, "npcgifts"),
-    ],
+        ("great furnace", 0x38e, "TREASURE_HARD_ORE", 0x00, "npcgifts"),
+        ("lost woods", 0x0c9, "TREASURE_SWORD", 0x01, "npcgifts"),
+        ("subrosian dance hall", 0x395, "TREASURE_BOOMERANG", 0x00, "npcgifts"),
+        ("subrosian smithy", 0x397, "TREASURE_SHIELD", 0x01, "npcgifts"),
+        ("subrosia seaside", 0x166, "TREASURE_STAR_ORE", 0x00, "dig"),
+        ("temple of seasons", 0x3ac, "TREASURE_ROD_OF_SEASONS", 0x07, "npcgifts"),
+    ] + [("maku tree", room, "TREASURE_GNARLED_KEY", 0x00, "npcgifts") for room in MAKU_TREE_ROOMS["seasons"]] + [
+    ] + STANDING["seasons"],
 }
 SCRIPT_SLOT_SIZE = 6  # group, room, original treasure, new treasure, new subid, graphics of the new item
 
