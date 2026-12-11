@@ -11,6 +11,7 @@ from . import fill as oracles_fill
 from . import hooks as oracles_hooks
 from . import logic as oracles_logic
 from . import names as oracles_names
+from . import rom as oracles_rom
 from . import shopprices as oracles_shopprices
 from . import slots as oracles_slots
 from .settings import OraclesSettings
@@ -100,11 +101,33 @@ def placesOf(data, game, settings, slots, symbols):
     return places
 
 
-def placeItems(data, game, rnd, settings, symbols=None):
+COMPANIONS = ["ricky", "dimitri", "moosh"]
+COMPANION_IDS = {"ricky": 0x0b, "dimitri": 0x0c, "moosh": 0x0d}  # SPECIALOBJECTID_X
+FLUTE_SLOT = "shop, 150 rupees"  # the Strange Flute: here the flute of the seed's companion
+
+
+def setCompanion(data, game, companion, slots, places, symbols):
+    """The seed's animal companion: Link starts with it (lozr-oracles-disasm: lozrStartCompanion; the natzu or
+    nuun region is laid out for it), and the flute the shop sells is its flute (TREASURE_FLUTE, subid 0-2; picking
+    up a flute makes its animal the companion), wherever the randomizer puts that flute."""
+    bank, address = symbols[game]["lozrStartCompanion"]
+    data[oracles_rom.romOffset(game, bank, address)] = COMPANION_IDS[companion]
+    flute = (oracles_hooks.TREASURES["TREASURE_FLUTE"], COMPANIONS.index(companion))
+    slots[FLUTE_SLOT] = dict(slots[FLUTE_SLOT], treasure="%s's flute" % companion)
+    if FLUTE_SLOT in places:
+        places[FLUTE_SLOT].original = flute
+    else:
+        # not randomized: the shop still sells the companion's flute
+        index = [n for n, *_ in oracles_hooks.SCRIPT_SLOTS[game]].index(FLUTE_SLOT)
+        oracles_hooks.setScriptSlot(data, game, index, flute[0], flute[1], symbols)
+
+
+def placeItems(data, game, rnd, settings, symbols=None, companion="ricky"):
     """Places the items of one game's randomized slots with the logic (and their shop prices).
     Returns ({slot name: item name}, {slot: (original price, price, code)})."""
     slots = oracles_slots.loadSlots(game)
     places = placesOf(data, game, settings, slots, symbols)
+    setCompanion(data, game, companion, slots, places, symbols)
     # The bytes of each item, as they are where it is in the original game
     item_bytes = {slots[name]["treasure"]: place.original for name, place in places.items()}
     fixed = {name: info["treasure"] for name, info in slots.items() if name not in places and not info.get("dummy")}
@@ -113,7 +136,7 @@ def placeItems(data, game, rnd, settings, symbols=None):
     prices = oracles_shopprices.pickPrices(data, game, rnd, settings.shopprices, places, symbols)
     first = []  # the items that got stuck go first in the next tries
     for attempt in range(MAX_TRIES):
-        graph = oracles_logic.worldGraph(game, hard=settings.logic == "hard")
+        graph = oracles_logic.worldGraph(game, companion=companion, hard=settings.logic == "hard")
         oracles_shopprices.adjustLogic(graph, game, prices)
         try:
             placed = oracles_fill.fill(game, rnd, fixed, open_slots, items, graph=graph,
@@ -134,15 +157,19 @@ def placeItems(data, game, rnd, settings, symbols=None):
     return placed, prices
 
 
-def generate(base, seed, settings=None, symbols=None, prices=None):
+def generate(base, seed, settings=None, symbols=None, prices=None, world=None):
     """A randomized ROM from the base game. Returns (rom, {game: {slot: item}}); prices, if a dict is given, gets
-    the shop prices: {game: {slot: (original price, price, code)}}."""
+    the shop prices: {game: {slot: (original price, price, code)}}; world, if a dict is given, gets how the world
+    is set up: {game: {"companion": name}}."""
     settings = settings or OraclesSettings()
     rnd = random.Random(seed)
     data = bytearray(base)
     spoiler = {}
     for game in oracles_chests.GAMES:
-        spoiler[game], game_prices = placeItems(data, game, rnd, settings, symbols)
+        companion = settings.companion or rnd.choice(COMPANIONS)
+        spoiler[game], game_prices = placeItems(data, game, rnd, settings, symbols, companion)
+        if world is not None:
+            world[game] = {"companion": companion}
         if prices is not None:
             prices[game] = game_prices
     return bytes(data), spoiler
