@@ -153,3 +153,22 @@ maple gasha seed drop: [maple heart piece]
 maple ring drop: [maple heart piece]
 maple rare ring drop: [maple heart piece]
 maple potion drop: [maple heart piece]
+
+# The gasha nuts (oracles/hooks.py GASHA_NUTS): the Nth nut harvested, in any spot. A spot can be planted again
+# once its nut is harvested (interactionCodeb6 unsets its bit of wGashaSpotsPlantedBitset), so as for the gasha
+# heart piece (the 2nd nut): the same soil, N gasha seeds, the sword.
+gasha nut 1: [horon village, count: [1, gasha seed], sword]
+gasha nut 3: [horon village, count: [3, gasha seed], sword]
+gasha nut 4: [horon village, count: [4, gasha seed], sword]
+gasha nut 5: [horon village, count: [5, gasha seed], sword]
+gasha nut 6: [horon village, count: [6, gasha seed], sword]
+gasha nut 7: [horon village, count: [7, gasha seed], sword]
+gasha nut 8: [horon village, count: [8, gasha seed], sword]
+gasha nut 9: [horon village, count: [9, gasha seed], sword]
+gasha nut 10: [horon village, count: [10, gasha seed], sword]
+gasha nut 11: [horon village, count: [11, gasha seed], sword]
+gasha nut 12: [horon village, count: [12, gasha seed], sword]
+gasha nut 13: [horon village, count: [13, gasha seed], sword]
+gasha nut 14: [horon village, count: [14, gasha seed], sword]
+gasha nut 15: [horon village, count: [15, gasha seed], sword]
+gasha nut 16: [horon village, count: [16, gasha seed], sword]

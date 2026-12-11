@@ -154,12 +154,36 @@ MAPLE_DROPS = [("maple gasha seed drop", SPECIAL_GROUP | 0x11, "gasha seed", "TR
                ("maple rare ring drop", SPECIAL_GROUP | 0x13, "maple's ring", "TREASURE_RING", 0x0f),
                ("maple potion drop", SPECIAL_GROUP | 0x14, "potion", "TREASURE_POTION", 0x00)]
 
+# The gasha nuts (lozr-oracles-disasm: lozr.lozrGashaNut): the 1st to 16th nut harvested, in any spot, but the
+# 2nd (the "gasha heart piece" slot). The prizes are random in the original game (the 1st a tier-3 ring): here a
+# ring of its own stands for each.
+GASHA_NUT_RINGS = {
+    "seasons": ["blue holy ring", "power ring L-2", "power ring L-3", "armor ring L-1", "armor ring L-3", "red ring",
+                "blue ring", "green ring", "expert's ring", "pegasus ring", "toss ring", "heart ring L-1",
+                "swimmer's ring", "charge ring", "light ring L-1"],
+    "ages": ["blue holy ring", "power ring L-3", "armor ring L-2", "armor ring L-3", "red ring", "green ring",
+             "expert's ring", "blast ring", "rang ring L-1", "steadfast ring", "heart ring L-1", "swimmer's ring",
+             "charge ring", "light ring L-2", "bomber's ring"],
+}
+
+
+def _ringId(name):
+    import yaml
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "logic", "ring_list.yaml"), encoding="utf-8") as f:
+        return yaml.safe_load(f).index(name)
+
+
+GASHA_NUTS = {game: [("gasha nut %d" % n, SPECIAL_GROUP | (0x20 + n), ring, "TREASURE_RING", _ringId(ring))
+                     for n, ring in zip([1] + list(range(3, 17)), rings)]
+              for game, rings in GASHA_NUT_RINGS.items()}
+
 # The slots LoZR adds that hold an item named here: name, room, item name (for the logic and the spoiler),
 # original treasure, subid, setting
 EXTRA_SLOTS = {
     game: [(name, room, item, treasure, subid, "dig") for name, room, item, treasure, subid in DIG_SPOTS[game]] +
           [(name, room, item, "TREASURE_ESSENCE", n, "essences") for name, room, item, n in ESSENCES[game]] +
-          [(name, room, item, treasure, subid, "maple") for name, room, item, treasure, subid in MAPLE_DROPS]
+          [(name, room, item, treasure, subid, "maple") for name, room, item, treasure, subid in MAPLE_DROPS] +
+          [(name, room, item, treasure, subid, "gasha") for name, room, item, treasure, subid in GASHA_NUTS[game]]
     for game in ("ages", "seasons")
 }
 

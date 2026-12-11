@@ -117,3 +117,22 @@ maple gasha seed drop: [maple heart piece]
 maple ring drop: [maple heart piece]
 maple rare ring drop: [maple heart piece]
 maple potion drop: [maple heart piece]
+
+# The gasha nuts (oracles/hooks.py GASHA_NUTS): the Nth nut harvested, in any spot. A spot can be planted again
+# once its nut is harvested (interactionCodeb6 unsets its bit of wGashaSpotsPlantedBitset), so as for the gasha
+# heart piece (the 2nd nut): the same soil, N gasha seeds, the sword.
+gasha nut 1: [lynna village, count: [1, gasha seed], sword]
+gasha nut 3: [lynna village, count: [3, gasha seed], sword]
+gasha nut 4: [lynna village, count: [4, gasha seed], sword]
+gasha nut 5: [lynna village, count: [5, gasha seed], sword]
+gasha nut 6: [lynna village, count: [6, gasha seed], sword]
+gasha nut 7: [lynna village, count: [7, gasha seed], sword]
+gasha nut 8: [lynna village, count: [8, gasha seed], sword]
+gasha nut 9: [lynna village, count: [9, gasha seed], sword]
+gasha nut 10: [lynna village, count: [10, gasha seed], sword]
+gasha nut 11: [lynna village, count: [11, gasha seed], sword]
+gasha nut 12: [lynna village, count: [12, gasha seed], sword]
+gasha nut 13: [lynna village, count: [13, gasha seed], sword]
+gasha nut 14: [lynna village, count: [14, gasha seed], sword]
+gasha nut 15: [lynna village, count: [15, gasha seed], sword]
+gasha nut 16: [lynna village, count: [16, gasha seed], sword]
