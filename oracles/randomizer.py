@@ -122,6 +122,37 @@ def setCompanion(data, game, companion, slots, places, symbols):
         oracles_hooks.setScriptSlot(data, game, index, flute[0], flute[1], symbols)
 
 
+SEED_TYPES = ["ember", "scent", "pegasus", "gale", "mystery"]  # the seed type numbers of the games
+# The seed trees (the logic's tree slots): the index of each in lozrSeedTreeTypes (lozr-oracles-disasm:
+# enemyCode5a). Ages' South Lynna and Zora Village trees are also in the past (indexes $0c, $0e): kept the same.
+SEED_TREES = {
+    "seasons": {"horon village tree": [0], "woods of winter tree": [1], "north horon tree": [2],
+                "spool swamp tree": [3], "sunken city tree": [4], "tarm ruins tree": [5]},
+    "ages": {"symmetry city tree": [0x5], "south lynna tree": [0x6, 0xc], "crescent island tree": [0x7],
+             "zora village tree": [0x8, 0xe], "rolling ridge west tree": [0x9], "ambi's palace tree": [0xa],
+             "rolling ridge east tree": [0xb], "deku forest tree": [0xd]},
+}
+
+
+def shuffleSeedTrees(game, rnd, slots):
+    """Seed trees setting: each tree grows a random kind of seed, each kind on at least one tree (in slots)."""
+    trees = sorted(SEED_TREES[game])
+    kinds = list(SEED_TYPES) + [rnd.choice(SEED_TYPES) for _ in range(len(trees) - len(SEED_TYPES))]
+    rnd.shuffle(kinds)
+    for tree, kind in zip(trees, kinds):
+        slots[tree] = dict(slots[tree], treasure="%s tree seeds" % kind)
+
+
+def writeSeedTrees(data, game, slots, symbols):
+    """Writes the trees' kinds of seeds (lozr-oracles-disasm: lozrSeedTreeTypes)."""
+    bank, address = symbols[game]["lozrSeedTreeTypes"]
+    table = oracles_rom.romOffset(game, bank, address)
+    for tree, indexes in SEED_TREES[game].items():
+        kind = SEED_TYPES.index(slots[tree]["treasure"].split()[0])
+        for index in indexes:
+            data[table + (index * 3 if game == "seasons" else index)] = kind
+
+
 def placeItems(data, game, rnd, settings, symbols=None, companion="ricky"):
     """Places the items of one game's randomized slots with the logic (and their shop prices).
     Returns ({slot name: item name}, {slot: (original price, price, code)})."""
@@ -130,12 +161,17 @@ def placeItems(data, game, rnd, settings, symbols=None, companion="ricky"):
     setCompanion(data, game, companion, slots, places, symbols)
     # The bytes of each item, as they are where it is in the original game
     item_bytes = {slots[name]["treasure"]: place.original for name, place in places.items()}
-    fixed = {name: info["treasure"] for name, info in slots.items() if name not in places and not info.get("dummy")}
     open_slots = sorted(places)
     items = [slots[name]["treasure"] for name in open_slots]
     prices = oracles_shopprices.pickPrices(data, game, rnd, settings.shopprices, places, symbols)
     first = []  # the items that got stuck go first in the next tries
     for attempt in range(MAX_TRIES):
+        if settings.seedtrees == "shuffled":
+            shuffleSeedTrees(game, rnd, slots)  # (again on each try: some layouts can't be finished)
+        # (Ages' seed trees are "dummy" slots in ng's list, as they can't be set like item slots: they still give
+        # their seeds to the logic)
+        fixed = {name: info["treasure"] for name, info in slots.items()
+                 if name not in places and (not info.get("dummy") or name in SEED_TREES[game])}
         graph = oracles_logic.worldGraph(game, companion=companion, hard=settings.logic == "hard")
         oracles_shopprices.adjustLogic(graph, game, prices)
         try:
@@ -154,6 +190,7 @@ def placeItems(data, game, rnd, settings, symbols=None, companion="ricky"):
         if name in name_offsets:
             oracles_hooks.setShopName(data, name_offsets[name], oracles_names.displayName(item))
     oracles_shopprices.setPrices(data, game, prices, symbols)
+    writeSeedTrees(data, game, slots, symbols)
     return placed, prices
 
 
