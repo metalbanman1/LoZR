@@ -23,6 +23,9 @@ class OR:
     def __repr__(self) -> str:
         return "or%s" % (self.__items+self.__children)
 
+    def _children(self):
+        return self.__children
+
     def remove(self, item) -> None:
         if item in self.__items:
             self.__items.remove(item)
@@ -76,6 +79,9 @@ class AND:
 
     def __repr__(self) -> str:
         return "and%s" % (self.__items+self.__children)
+
+    def _children(self):
+        return self.__children
 
     def remove(self, item) -> None:
         if item in self.__items:
@@ -182,8 +188,64 @@ class FOUND:
         return FOUND(f(self.__item), self.__amount)
 
 
+def walletCap(inventory) -> int:
+    """The rupees the wallets found so far hold (with the wallets setting; On starts with the small wallet)"""
+    return WALLET_CAPS[min(inventory.get(WALLET, 0) + BUY.start_wallet, len(WALLET_CAPS) - 1)]
+
+
+class BUY:
+    """A purchase of this many rupees (LoZR). It needs that many of the rupees found and not spent yet (RUPEES_SPENT:
+    the purchases the explorer made). With normal logic and harder, farming rupees from monsters and grass also
+    pays, once there is something to defeat monsters with. With wallets, the wallet has to hold the price."""
+    __slots__ = ('amount',)
+    farming = False
+    wallets = False
+    start_wallet = 0
+    FARM_ITEMS = (SWORD, BOMB, BOW, MAGIC_ROD, BOOMERANG)
+
+    @classmethod
+    def configure(cls, options) -> None:
+        cls.farming = getattr(options, "logic", "") != "casual"
+        cls.wallets = bool(getattr(options, "wallets", False))
+        cls.start_wallet = 1 if getattr(options, "wallets", False) == "on" else 0
+
+    def __init__(self, amount: int) -> None:
+        self.amount = amount
+
+    def __repr__(self) -> str:
+        return "{buy %d}" % (self.amount)
+
+    def test(self, inventory) -> bool:
+        if BUY.wallets and walletCap(inventory) < self.amount:
+            return False
+        if inventory.get("RUPEES", 0) - inventory.get("RUPEES_SPENT", 0) >= self.amount:
+            return True
+        return BUY.farming and any(item in inventory for item in BUY.FARM_ITEMS)
+
+    def getItems(self, inventory, target_set) -> None:
+        if self.test(inventory):
+            return
+        if BUY.wallets and walletCap(inventory) < self.amount:
+            target_set.add(WALLET)
+        else:
+            target_set.add("RUPEES")
+
+    def copyWithModifiedItemNames(self, f) -> "BUY":
+        return self
+
+
+def rupeeCost(req) -> int:
+    """The rupees a requirement spends (its BUY parts)."""
+    if isinstance(req, BUY):
+        return req.amount
+    if isinstance(req, (AND, OR)):
+        return sum(rupeeCost(child) for child in req._children())
+    return 0
+
+
 class RequirementsSettings:
     def __init__(self, options):
+        BUY.configure(options)
         self.bush = OR(SWORD, MAGIC_POWDER, MAGIC_ROD, POWER_BRACELET, BOOMERANG)
         self.pit_bush = OR(SWORD, MAGIC_POWDER, MAGIC_ROD, BOOMERANG, BOMB) # unique
         self.attack = OR(SWORD, BOMB, BOW, MAGIC_ROD, BOOMERANG)

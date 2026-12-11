@@ -137,6 +137,10 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description="""Some junk items become traps that look like real items. A trap takes 1 to 4 hearts (it can kill you) or 50 rupees.
 [Few] 5 traps.
 [Many] 15 traps."""),
+            Setting('wallets', 'Items', '0', 'Wallets', options=[('', '', 'Off'), ('on', 'o', 'On'), ('nowallet', 'n', 'Start without wallet')], default='',
+                description="""Changes how Link carries rupees. Adds the small, large and tycoon wallets to the game and to the logic, and new rupee counts as drops and chest rewards.
+[On] Start with the small wallet (99 rupees).
+[Start without wallet] Link can't carry rupees until the first wallet is found. (Potential for unbeatable seeds in No logic with honest mode.)"""),
             Setting('seashells', 'Items', 's', 'Randomize hidden seashells', default=True,
                 description='Randomizes the secret sea shells hiding in the ground/trees/mansion. (Chests are always randomized.)'),
             Setting('seashellsensor', 'Items', '~', 'Seashell sensor', default=False,
@@ -265,7 +269,7 @@ If random start location and/or dungeon shuffle is enabled, then these will be s
 [One hit KO] You die on a single hit, always."""),
             Setting('steal', 'Gameplay', 't', 'Stealing from the shop',
                     options=[('always', 'a', 'Always'), ('never', 'n', 'Never'), ('default', '', 'Normal'),
-                             ('ggs', 'g', 'GGS')], default='default',
+                             ('ggs', 'g', 'GGS'), ('nosteal', 'h', 'No stealing')], default='default',
                     description="""Effects when you can steal from the shop. Stealing is bad and never in logic.
 [Normal] Requires the sword before you can steal.
 [Always] You can always steal from the shop.

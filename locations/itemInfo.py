@@ -47,6 +47,10 @@ class ItemInfo:
             if options.dungeon_maps != 'keysanity':
                 self.OPTIONS += [f"MAP{d}", f"COMPASS{d}"]
 
+        # Wallets and the new rupees go wherever rupees can
+        if getattr(options, "wallets", False) and "RUPEES_500" in self.OPTIONS:
+            self.OPTIONS += ["WALLET", "RUPEES_1", "RUPEES_5", "MAX_RUPEES"]
+
         # Traps can go wherever junk can (not in shops)
         if "GEL" in self.OPTIONS and type(self).__name__ != "ShopItem":
             self.OPTIONS += ["TRAP_DAMAGE", "TRAP_RUPEES"]

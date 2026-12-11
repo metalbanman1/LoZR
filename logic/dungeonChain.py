@@ -30,8 +30,8 @@ class Shop:
         self.entrance = Location()
         self.final_room = self.entrance
 
-        Location().add(ShopItem(0, price=200)).connect(self.entrance, FOUND("RUPEES", 250))
-        Location().add(ShopItem(1, price=500)).connect(self.entrance, FOUND("RUPEES", 750))
+        Location().add(ShopItem(0, price=200)).connect(self.entrance, None, back=BUY(200))
+        Location().add(ShopItem(1, price=500)).connect(self.entrance, None, back=BUY(500))
 
 
 class Mamu:
@@ -39,7 +39,7 @@ class Mamu:
         self.entrance = Location()
         self.final_room = self.entrance
 
-        Location().add(Song(0x2FB)).connect(self.entrance, AND(OCARINA, FOUND("RUPEES", 300)))
+        Location().add(Song(0x2FB)).connect(self.entrance, None, back=AND(OCARINA, BUY(300)))
 
 
 class Trendy:
@@ -47,7 +47,7 @@ class Trendy:
         self.entrance = Location()
         self.final_room = self.entrance
 
-        Location().add(TradeSequenceItem(0x2A0, TRADING_ITEM_YOSHI_DOLL)).connect(self.entrance, FOUND("RUPEES", 50))
+        Location().add(TradeSequenceItem(0x2A0, TRADING_ITEM_YOSHI_DOLL)).connect(self.entrance, None, back=BUY(50))
 
 
 class DreamShrine:

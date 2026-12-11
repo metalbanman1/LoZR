@@ -39,6 +39,10 @@ _NAMES = {
     RUPEES_100: "100 Rupees",
     RUPEES_200: "200 Rupees",
     RUPEES_500: "500 Rupees",
+    RUPEES_1: "1 Rupee",
+    RUPEES_5: "5 Rupees",
+    MAX_RUPEES: "Max Rupees",
+    WALLET: "Wallet",
     SEASHELL: "Secret Seashell",
 
     KEY: "Small Key",

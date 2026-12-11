@@ -47,11 +47,17 @@ def addBank3E(rom, seed, settings):
     my_path = os.path.dirname(__file__)
     asm = Assembler()
     asm.processFile(os.path.join(my_path, "bank3e.asm"), "main.asm", base_address=0x4000, bank=0x3E)
+    # 3E:3000-32FF (between the seed and settings at 2F00 and the multiworld flags at 3300): wallets
+    asm.processFile(os.path.join(my_path, "bank3e.asm"), "wallet.asm", base_address=0x7000, bank=0x3E)
     asm.link()
     for section in asm.getSections():
         assert section.bank == 0x3E
+        if section.base_address == 0x7000:
+            assert len(section.data) <= 0x300, hex(len(section.data))
+            rom.banks[section.bank][0x3000:0x3000 + len(section.data)] = section.data
+            continue
         assert section.base_address == 0x4000
-        assert len(section.data) < 0x2F00
+        assert len(section.data) < 0x2F00, hex(len(section.data))
         rom.banks[section.bank][0:len(section.data)] = section.data
     # Setup 0x13 entity handler
     addr, bank = asm.getLabel("NightmareMinibossHandler")

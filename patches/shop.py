@@ -208,7 +208,9 @@ def changeShopPrices(rom, price1, price2):
     rom.texts[0x02C] = rom.texts[0x02C].replace(b"980", f"{price2:3d}".encode("ascii"))
 
 
-def preventShopSaveAndQuitTheft(rom):
+def preventShopSaveAndQuitTheft(rom, punish=True):
+    """Save & quit during a purchase (while the rupees count down) pays the rest before saving. punish: and the
+    shopkeeper kills Link for trying (GGS)."""
     rom.patch(0x01, 0x1DFA, ASM("call $2802"), ASM("call $7E80"))
     rom.patch(0x01, 0x3E80, "00" * 0x180, ASM(
     """
@@ -217,8 +219,10 @@ def preventShopSaveAndQuitTheft(rom):
         ld   a, [hl+]
         or   [hl]
         ret  z ; No subtract rupee count
+    """ + ("""
         ld   a, 1
         ld   [wHasStolenFromShop], a ; Have the shopkeeper kill you for your transgression
+    """ if punish else "") + """
 
 loop:
         ld   hl, wSubstractRupeeBufferHigh

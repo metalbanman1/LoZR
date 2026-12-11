@@ -138,9 +138,11 @@ class ItemPool:
         for item, count in default_item_pool.items():
             self.add(item, count)
         for start_item in (settings.startitem1, settings.startitem2):  # taken from the pool by their fixed spots
-            if start_item and settings.overworld == "normal" and self.get(start_item) == 0:
-                self.add(start_item)
-                self.removeRupee()  # keep as many items as spots
+            if start_item and settings.overworld == "normal":
+                if self.get(start_item) == 0:
+                    self.add(start_item)  # for its spot
+                else:
+                    self.add(RUPEES_20)  # one of them goes to its spot: keep as many items as spots
         if startsWithGoldenLeaves(settings):  # 4 of the 5 leaves are given at the start: rupees in their place
             self.remove(GOLD_LEAF, 4)
             self.add(RUPEES_20, 4)
@@ -449,6 +451,19 @@ class ItemPool:
             for soul in BOSS_SOULS:
                 if not self.__replaceJunk(settings, soul, (MESSAGE, SINGLE_ARROW, ARROWS_10, GEL, RUPEES_20, RUPEES_50, SEASHELL, HEART_PIECE)):
                     raise RuntimeError("Not enough junk items for the 8 boss souls with these settings")
+
+        if settings.wallets:
+            # The progressive wallets (On starts with the small one) in the place of junk, and some small rupees become
+            # 1, 5 and max rupees
+            for n in range(2 if settings.wallets == 'on' else 3):
+                if not self.__replaceJunk(settings, WALLET, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, SEASHELL, RUPEES_20, RUPEES_50, HEART_PIECE)):
+                    raise RuntimeError("Not enough junk items for the 3 wallets with these settings")
+            for new_item, count in ((RUPEES_1, 2), (RUPEES_5, 2)):
+                for n in range(count):
+                    if self.get(RUPEES_20) > 0:
+                        self.remove(RUPEES_20)
+                        self.add(new_item)
+            self.__replaceJunk(settings, MAX_RUPEES, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, SEASHELL))
 
         trap_count = {'few': 5, 'many': 15}.get(settings.traps, 0)
         for n in range(trap_count):  # as many as there is junk for

@@ -14,7 +14,7 @@ class World:
 
         mabe_village = Location("Mabe Village")
         Location().add(HeartPiece(0x2A4)).connect(mabe_village, r.bush)  # well
-        Location().add(FishingMinigame()).connect(mabe_village, AND(r.bush, FOUND("RUPEES", 50)))  # fishing game, heart piece is directly done by the minigame.
+        Location().add(FishingMinigame()).connect(mabe_village, r.bush, back=AND(r.bush, BUY(50)))  # fishing game, heart piece is directly done by the minigame.
         Location().add(Seashell(0x0A3)).connect(mabe_village, r.bush)  # bushes below the shop
         Location().add(Seashell(0x0D2)).connect(mabe_village, PEGASUS_BOOTS)  # smash into tree next to lv1
         marin_song = Location().add(Song(0x092))
@@ -28,7 +28,7 @@ class World:
         papahl_house.connect(mamasha_trade, TRADING_ITEM_YOSHI_DOLL)
 
         trendy_shop = Location("Trendy Shop")
-        trendy_shop.connect(Location().add(TradeSequenceItem(0x2A0, TRADING_ITEM_YOSHI_DOLL)), FOUND("RUPEES", 50))
+        trendy_shop.connect(Location().add(TradeSequenceItem(0x2A0, TRADING_ITEM_YOSHI_DOLL)), BUY(50), back=None)
         outside_trendy = Location()
         outside_trendy.connect(mabe_village, r.bush)
 
@@ -48,21 +48,20 @@ class World:
         start_house = Location("Start House").add(StartItem())
         for start_item in (options.startitem1, options.startitem2):  # settings: starting items
             if start_item:
-                Location("Starting Item").add(KeyLocation(start_item)).connect(start_house, None, back=False)
+                Location("Starting Item").add(KeyLocation(start_item)).connect(start_house, False, back=None)  # reached from the start house
         self._addEntrance("start_house", mabe_village, start_house, None)
 
         shop = Location("Shop")
+        # Purchases spend their price (BUY): the logic counts only the rupees found, never farming. Without
+        # shopsanity the 2nd item only shows once the 1st is bought.
         if self._shop_prices:
-            # Shop prices setting: without shopsanity the 2nd item only shows once the 1st is bought
             price1, price2 = self._shop_prices[0x2A1]
-            Location().add(ShopItem(0, price=price1)).connect(shop, FOUND("RUPEES", price1 + 50))
-            Location().add(ShopItem(1, price=price2)).connect(shop, FOUND("RUPEES", price2 + 50 + (price1 if options.shopsanity == '' else 0)))
         elif options.shopsanity == '':
-            Location().add(ShopItem(0)).connect(shop, FOUND("RUPEES", 250))
-            Location().add(ShopItem(1)).connect(shop, FOUND("RUPEES", 1000+250))
+            price1, price2 = 200, 980
         else:
-            Location().add(ShopItem(0)).connect(shop, FOUND("RUPEES", 100))
-            Location().add(ShopItem(1)).connect(shop, FOUND("RUPEES", 200))
+            price1, price2 = 100, 200
+        item1 = Location().add(ShopItem(0, price=price1) if self._shop_prices else ShopItem(0)).connect(shop, None, back=BUY(price1))
+        Location().add(ShopItem(1, price=price2) if self._shop_prices else ShopItem(1)).connect(item1 if options.shopsanity == '' else shop, None, back=BUY(price2))
         self._addEntrance("shop", mabe_village, shop, None)
 
         dream_hut = Location("Dream Hut")
@@ -114,7 +113,7 @@ class World:
         self._addEntrance("witch", forest, witch_hut, None)
         crazy_tracy_hut = Location("Outside Crazy Tracy's House").connect(forest, POWER_BRACELET)
         crazy_tracy_hut_inside = Location("Crazy Tracy's House")
-        Location("Medicine Purchase").add(KeyLocation("MEDICINE2")).connect(crazy_tracy_hut_inside, FOUND("RUPEES", 50))
+        Location("Medicine Purchase").add(KeyLocation("MEDICINE2")).connect(crazy_tracy_hut_inside, None, back=BUY(42))
         self._addEntrance("crazy_tracy", crazy_tracy_hut, crazy_tracy_hut_inside, None)
         start_house.connect(crazy_tracy_hut, AND(OCARINA, SONG2), back=False) # Manbo's Mambo into the pond outside Tracy
 
@@ -196,7 +195,7 @@ class World:
         self._addEntrance("prairie_left_cave2", ukuku_prairie, prairie_left_cave2, BOMB)
         self._addEntranceRequirementExit("prairie_left_cave2", None) # if exiting, you do not need bombs
 
-        mamu = Location("Mamu").connect(Location().add(Song(0x2FB)), AND(OCARINA, FOUND("RUPEES", 1300)))
+        mamu = Location("Mamu").connect(Location().add(Song(0x2FB)), AND(OCARINA, BUY(300)), back=None)
         self._addEntrance("mamu", ukuku_prairie, mamu, AND(OR(AND(FEATHER, PEGASUS_BOOTS), ROOSTER), OR(HOOKSHOT, ROOSTER), POWER_BRACELET))
 
         dungeon3_entrance = Location("Outside D3").connect(ukuku_prairie, OR(FEATHER, ROOSTER, FLIPPERS))
@@ -427,7 +426,7 @@ class World:
 
         # Raft game.
         raft_house = Location("Raft House")
-        Location("Raft Purchase").add(KeyLocation("RAFT")).connect(raft_house, FOUND("RUPEES", 500))
+        Location("Raft Purchase").add(KeyLocation("RAFT")).connect(raft_house, None, back=BUY(100))
         raft_return_upper = Location("Raft Return North")
         raft_return_lower = Location("Raft Return South").connect(raft_return_upper, None, back=False)
         outside_raft_house = Location("Outside Raft House").connect(below_right_taltal, HOOKSHOT).connect(below_right_taltal, FLIPPERS, back=False)
@@ -764,11 +763,11 @@ class World:
         shop = Location(f"Shop_{room:03X}")
         if self._shop_prices:
             price1, price2 = self._shop_prices[room]
-            Location().add(ShopItem(0, room=room, price=price1)).connect(shop, FOUND("RUPEES", price1 + 50))
-            Location().add(ShopItem(1, room=room, price=price2)).connect(shop, FOUND("RUPEES", price2 + 50))
+            Location().add(ShopItem(0, room=room, price=price1)).connect(shop, None, back=BUY(price1))
+            Location().add(ShopItem(1, room=room, price=price2)).connect(shop, None, back=BUY(price2))
             return shop
-        Location().add(ShopItem(0, room=room)).connect(shop, FOUND("RUPEES", 100 + 100 * index))
-        Location().add(ShopItem(1, room=room)).connect(shop, FOUND("RUPEES", 150 + 100 * index))
+        Location().add(ShopItem(0, room=room)).connect(shop, None, back=BUY(100))
+        Location().add(ShopItem(1, room=room)).connect(shop, None, back=BUY(200))
         return shop
 
 
@@ -777,8 +776,8 @@ class DungeonDiveOverworld:
         self.entrances = {}
 
         start_house = Location().add(StartItem())
-        Location().add(ShopItem(0)).connect(start_house, FOUND("RUPEES", 250))
-        Location().add(ShopItem(1)).connect(start_house, FOUND("RUPEES", 1000 + 250))
+        item1 = Location().add(ShopItem(0)).connect(start_house, None, back=BUY(200))
+        Location().add(ShopItem(1)).connect(item1, None, back=BUY(980))
         Location().add(Song(0x0B1)).connect(start_house, OCARINA)  # Marins song
         start_house.add(DroppedKey(0xB2))  # Sword on the beach
         egg = Location().connect(start_house, AND(r.bush, BOMB))
@@ -890,11 +889,11 @@ class ALttP:
         self._addEntrance("papahl_house_left", maze_entrance, papahl_house, None)
         self._addEntrance("papahl_house_right", start_area, papahl_house, None)
         trendy_shop = Location()
-        trendy_shop.connect(Location().add(TradeSequenceItem(0x2A0, TRADING_ITEM_YOSHI_DOLL)), FOUND("RUPEES", 50))
+        trendy_shop.connect(Location().add(TradeSequenceItem(0x2A0, TRADING_ITEM_YOSHI_DOLL)), BUY(50), back=None)
         self._addEntrance("trendy_shop", start_area, trendy_shop, r.bush)
         shop = Location()
-        Location().add(ShopItem(0)).connect(shop, FOUND("RUPEES", 250))
-        Location().add(ShopItem(1)).connect(shop, FOUND("RUPEES", 1250))
+        item1 = Location().add(ShopItem(0)).connect(shop, None, back=BUY(200))
+        Location().add(ShopItem(1)).connect(item1, None, back=BUY(980))
         self._addEntrance("shop", start_area, shop, None)
         writes_house = Location()
         writes_house.connect(Location().add(TradeSequenceItem(0x2a8, TRADING_ITEM_BROOM)), TRADING_ITEM_LETTER)
@@ -998,7 +997,7 @@ class ALttP:
         self._addEntrance("prairie_left_cave2", mountain_left, prairie_left_cave2, None)
         self._addEntrance("castle_jump_cave", mountain_left, Location().add(Chest(0x1FD)), None)
 
-        mamu = Location().connect(Location().add(Song(0x2FB)), AND(OCARINA, FOUND("RUPEES", 1300)))
+        mamu = Location().connect(Location().add(Song(0x2FB)), AND(OCARINA, BUY(300)), back=None)
         self._addEntrance("mamu", mountain_left, mamu, None)
 
         mountain_right = Location().connect(mountain_left, OR(HOOKSHOT, AND(FEATHER, PEGASUS_BOOTS)))
