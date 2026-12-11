@@ -5,6 +5,11 @@ RenderChestItem:
 
     ld   de, ItemSpriteTable
     ldh  a, [$FFF1]
+    push bc
+    call ChestSpriteOverride ; wallet.asm
+    pop  bc
+    jr   c, .render
+    ldh  a, [$FFF1]
     cp   $67 ; traps look like a different item in each room
     jr   c, .render
     cp   $69
@@ -188,10 +193,10 @@ GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     dw AddBossSoul ; $6F
     dw AddBossSoul ; $70 BOSS_SOUL8
     dw AddTriforcePiece ; $71
-    dw NoItem ; $72
-    dw NoItem ; $73
-    dw NoItem ; $74
-    dw NoItem ; $75
+    dw AddWallet ; $72 WALLET (wallet.asm)
+    dw AddRupees1 ; $73 RUPEES_1
+    dw AddRupees5 ; $74 RUPEES_5
+    dw MaxRupees ; $75 MAX_RUPEES
     dw NoItem ; $76
     dw NoItem ; $77
     dw NoItem ; $78
@@ -885,11 +890,19 @@ ItemSpriteTable:
     db $9A, $1C        ; CHEST_STONE_BEAK
     db $9C, $1C        ; CHEST_NIGHTMARE_KEY
     db $9E, $1F        ; CHEST_SMALL_KEY
+#IF WALLETS
+    db $A6, $17        ; CHEST_RUPEES_50 (purple)
+    db $46, $19        ; CHEST_RUPEES_20 (orange)
+    db $30, $1B        ; CHEST_RUPEES_100 (pale)
+    db $A6, $14        ; CHEST_RUPEES_200 (gold)
+    db $48, $1C        ; CHEST_RUPEES_500 (black)
+#ELSE
     db $A6, $15        ; CHEST_RUPEES_50 (normal blue)
     db $30, $19        ; CHEST_RUPEES_20 (red)
     db $30, $18        ; CHEST_RUPEES_100 (green)
     db $30, $1A        ; CHEST_RUPEES_200 (yellow)
     db $30, $1A        ; CHEST_RUPEES_500 (yellow)
+#ENDIF
     db $9E, $14        ; CHEST_SEASHELL
     db $FF, $18        ; CHEST_MESSAGE
     db $FF, $18        ; CHEST_GEL
@@ -939,9 +952,15 @@ ItemSpriteTable:
     db $9C, $1C        ; NIGHTMARE_KEY8
     db $9C, $1C        ; NIGHTMARE_KEY0
     db $86, $1C        ; Toadstool
+#IF WALLETS
+    db $A6, $17 ; $51 ; Rupees50 disguise
+    db $46, $19 ; $52 ; Rupees20 disguise
+    db $30, $1B ; $53 ; Rupees100 disguise
+#ELSE
     db $A6, $15 ; $51 ; Rupees50 disguise
     db $30, $19 ; $52 ; Rupees20 disguise
     db $30, $18 ; $53 ; Rupees100 disguise
+#ENDIF
     db $9E, $14 ; $54 ; Seashell disguise
     db $A0, $14 ; $55 ; Medicine disguise
     db $80, $15 ; $56 ; Bomb disguise
@@ -972,6 +991,10 @@ ItemSpriteTable:
     db $9C, $1D        ; BOSS_SOUL7
     db $9C, $1D        ; BOSS_SOUL8
     db $42, $1C        ; TRIFORCE_PIECE (tiles 42-43 in VRAM bank 1, patches/bank3f.py)
+    db $44, $19        ; WALLET (drawn from WalletSprites, wallet.asm)
+    db $A6, $15        ; RUPEES_1 (blue)
+    db $46, $1A        ; RUPEES_5 (red, tiles 46-47 in VRAM bank 1, patches/wallets.py)
+    db $A6, $15        ; MAX_RUPEES (drawn from RainbowRupeeSprites)
 
 LargeItemSpriteTable:
     db $AC, $02, $AC, $22 ; heart piece
@@ -1014,14 +1037,18 @@ LargeItemSpriteTable:
 
 ItemMessageTable:
     db $90, $3D, $89, $93, $94, $95, $96, $97, $98, $99, $9A, $9B, $9C, $9D, $D9, $A2
+#IF WALLETS
+    db $A0, $A1, $A3, $A4, $A5, $E8, $A6, $A7, $A8, $A9, $AA, $C9, $C9, $C9, $C9, $C9 ; rupees: wallets.asm
+#ELSE
     db $A0, $A1, $A3, $A4, $A5, $E8, $A6, $A7, $A8, $A9, $AA, $AC, $AB, $AD, $AE, $C9
+#ENDIF
     db $EF, $BE, $00, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
     db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
     ; $40
     db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
     db $0F, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
     db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
-    db $C9, $C9, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
+    db $C9, $C9, $C9, $C9, $C9, $C9, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
     ; $80
     db $4F, $C8, $CA, $CB, $E2, $E3, $E4, $CC, $CD, $2A, $2B, $C9, $C9, $C9, $C9, $C9
     db $C9, $C9, $C9, $C9, $C9, $C9, $B8, $44, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9

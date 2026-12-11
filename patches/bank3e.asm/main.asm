@@ -35,6 +35,11 @@ MainJumpTable:
         dw   ShopDrawItem                         ; 1C
         dw   BossSoulCheck                        ; 1D (patches/bosssouls.py)
         dw   FreeCameraLoop                       ; 1E (patches/freecamera.py)
+        dw   RupeesDigitsFar                      ; 1F (patches/wallets.py, wallet.asm)
+        dw   RupeeCapFar                          ; 20
+        dw   RupeeTickFar                         ; 21
+        dw   DroppedRupeeRenderFar                ; 22
+        dw   DroppedRupeePickFar                  ; 23
 
 FreeCameraLoop:
         ; 00:39EE: the entity loop, in the free camera bank (patches/freecamera.py EntityLoop)
@@ -107,6 +112,9 @@ StartGameMarinMessage:
         ldh  [$FFF1], a
         call GiveItemFromChestNoCount
 .noStartItem2:
+        ; The wallet to start with (setting wallets: on, patches/wallets.py)
+        ld   a, START_WALLET
+        ld   [$DB59], a
         ; Golden leaves to start with (setting goldenleaves: 4)
         ld   a, START_GOLDEN_LEAVES
         ld   [wGoldenLeaves], a

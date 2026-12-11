@@ -1,5 +1,5 @@
 from locations.items import KEYRING_SIZE
-from logic.requirements import AND, OR, COUNT, FOUND, rupeeCost
+from logic.requirements import AND, OR, COUNT, FOUND, BUY, rupeeCost, walletCap
 from checkMetadata import checkMetadataTable
 
 
@@ -33,7 +33,7 @@ class Explorer:
         assert location not in self.__visited
         self.__visited.add(location)
         for ii in location.items:
-            self.addItem(ii.item)
+            self.addItem(ii.item, pickup=True)
 
         for target, requirements in location.connections:
             if target not in self.__visited:
@@ -54,11 +54,18 @@ class Explorer:
                 return True
         return False
 
-    def addItem(self, item, count=1):
+    def addItem(self, item, count=1, pickup=False):
         if item is None:
             return
-        if item.startswith("RUPEES_"):
-            self.__inventory["RUPEES"] = self.__inventory.get("RUPEES", 0) + int(item[7:]) * count
+        if item.startswith("RUPEES_") or item == "MAX_RUPEES":
+            if BUY.wallets and pickup:
+                # Rupees found while exploring that the wallet can't hold are lost: count them as if the wallet was
+                # empty (max rupees fill it)
+                cap = walletCap(self.__inventory)
+                value = cap if item == "MAX_RUPEES" else min(int(item[7:]), cap)
+            else:
+                value = 0 if item == "MAX_RUPEES" else int(item[7:])
+            self.__inventory["RUPEES"] = self.__inventory.get("RUPEES", 0) + value * count
         elif item.startswith("KEYRING"):
             # A key ring is all the small keys of its dungeon
             key = "KEY" + item[7:]

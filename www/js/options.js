@@ -316,6 +316,32 @@ var options =
   ]
  },
  {
+  "key": "wallets",
+  "category": "Items",
+  "short_key": "0",
+  "label": "Wallets",
+  "description": "Changes how Link carries rupees. Adds the small, large and tycoon wallets to the game and to the logic, and new rupee counts as drops and chest rewards.\n[On] Start with the small wallet (99 rupees).\n[Start without wallet] Link can't carry rupees until the first wallet is found. (Potential for unbeatable seeds in No logic with honest mode.)",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "on",
+    "short": "o",
+    "label": "On"
+   },
+   {
+    "key": "nowallet",
+    "short": "n",
+    "label": "Start without wallet"
+   }
+  ]
+ },
+ {
   "key": "seashells",
   "category": "Items",
   "short_key": "s",
@@ -718,7 +744,7 @@ var options =
   "category": "Gameplay",
   "short_key": "G",
   "label": "Goal",
-  "description": "Changes the goal of the game.\n[Vanilla] 8 instruments required to open the egg.\n[X instruments] A number of instruments required to open the egg.\n[X specific instruments] A number of specific instruments required to open the egg. The sign at Mt. Tamaranch will tell you what they are.\n[Egg already open] The egg is already open, just head for it once you have the items needed to defeat the boss.\n[Randomized instrument count] A random number of instruments required to open the egg, between 0 and 8.\n[Random short/long game] A random number of instruments required to open the egg, chosen between 0-4 and 5-8 respectively.\n[Seashell hunt] The egg will open once you collected 20 seashells. Instruments are replaced by seashells and shuffled.\n[Bingo] Generate a 5x5 bingo board with various goals. Complete one row/column or diagonal to win!\n[Double/Triple Bingo] Bingo, but need to complete multiple rows/columns/diagonals to win!\n[Bingo-25] Bingo, but need to fill the whole bingo card to win!\n[Sign Maze] Go on a long trip on the overworld sign maze to open the egg.",
+  "description": "Changes the goal of the game.\n[Vanilla] 8 instruments required to open the egg.\n[X instruments] A number of instruments required to open the egg.\n[X specific instruments] A number of specific instruments required to open the egg. The sign at Mt. Tamaranch will tell you what they are.\n[Egg already open] The egg is already open, just head for it once you have the items needed to defeat the boss.\n[Randomized instrument count] A random number of instruments required to open the egg, between 0 and 8.\n[Random short/long game] A random number of instruments required to open the egg, chosen between 0-4 and 5-8 respectively.\n[Seashell hunt] The egg will open once you collected 20 seashells. Instruments are replaced by seashells and shuffled.\n[Bingo] Generate a 5x5 bingo board with various goals. Complete one row/column or diagonal to win!\n[Double/Triple Bingo] Bingo, but need to complete multiple rows/columns/diagonals to win!\n[Bingo-25] Bingo, but need to fill the whole bingo card to win!\n[Sign Maze] Go on a long trip on the overworld sign maze to open the egg.\n[Triforce hunt] 30 Triforce Pieces replace junk items. Finding the 20th wins the game.",
   "aesthetic": false,
   "default": "vanilla",
   "options": [
@@ -781,6 +807,11 @@ var options =
     "key": "maze",
     "short": "m",
     "label": "Sign Maze"
+   },
+   {
+    "key": "triforce",
+    "short": "T",
+    "label": "Triforce hunt (20/30)"
    }
   ]
  },
@@ -971,6 +1002,11 @@ var options =
     "key": "ggs",
     "short": "g",
     "label": "GGS"
+   },
+   {
+    "key": "nosteal",
+    "short": "h",
+    "label": "No stealing"
    }
   ]
  },
@@ -1281,7 +1317,7 @@ var options =
   "category": "Special",
   "short_key": "=",
   "label": "Random signpost maze",
-  "description": "The signpost maze on the way to Mamu (south of Animal Village) uses its 14 signs in a new order. Every sign still points at the next one.",
+  "description": "Randomize the path to Mamu.",
   "aesthetic": false,
   "default": false
  },
@@ -1647,6 +1683,15 @@ var options =
   "short_key": ")",
   "label": "Faster walking",
   "description": "Link walks a little faster (about 20%). Running and the Piece of Power stay the same.",
+  "aesthetic": true,
+  "default": false
+ },
+ {
+  "key": "freecamera",
+  "category": "User options",
+  "short_key": "}",
+  "label": "Free camera (test)",
+  "description": "Test: around Mabe Village (the 9 screens around the village square) the view follows Link and shows the screens next to you.",
   "aesthetic": true,
   "default": false
  },

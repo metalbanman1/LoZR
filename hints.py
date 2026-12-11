@@ -71,7 +71,7 @@ def addHints(rom, rnd, spots):
 # --- Hint styles (settings.hints): '' specific (addHints above), 'off', 'vague', 'hero', 'mixed' ---
 
 JUNK_ITEMS = {SEASHELL, HEART_PIECE, HEART_CONTAINER, BAD_HEART_CONTAINER, MEDICINE, RED_TUNIC, BLUE_TUNIC,
-              ARROWS_10, SINGLE_ARROW, MAX_ARROWS_UPGRADE, MAX_BOMBS_UPGRADE, MAX_POWDER_UPGRADE}
+              ARROWS_10, SINGLE_ARROW, MAX_ARROWS_UPGRADE, MAX_BOMBS_UPGRADE, MAX_POWDER_UPGRADE, MAX_RUPEES}
 JUNK_PREFIXES = ("RUPEES_", "MAP", "COMPASS", "STONE_BEAK", "TRAP_")
 OWL_HINT_COUNT = 30  # hint_text_ids: 30 owl statues first, then the 7 library books
 

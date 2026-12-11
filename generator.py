@@ -34,6 +34,7 @@ import patches.photographer
 import patches.owl
 import patches.bank3e
 import patches.bank3f
+import patches.wallets
 import patches.inventory
 import patches.controls
 import patches.witch
@@ -97,6 +98,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     assembler.resetConsts()
     assembler.const("INV_SIZE", 16)
     patches.controls.setConstants(settings)
+    patches.wallets.setConstants(settings)
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
     assembler.const("DUNGEON_CHAIN", 1 if settings.overworld == 'dungeonchain' else 0)
@@ -125,6 +127,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.enemies.enemyQoL(rom)
     patches.bank3e.addBank3E(rom, seed, settings)
     patches.bank3f.addBank3F(rom)
+    if settings.wallets:
+        patches.wallets.addWallets(rom)
     patches.core.removeGhost(rom)
     patches.core.fixMarinFollower(rom)
     patches.core.fixWrongWarp(rom)

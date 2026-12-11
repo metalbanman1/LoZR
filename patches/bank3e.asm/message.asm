@@ -8,6 +8,19 @@ BuildItemMessage:
     ldi  a, [hl]
     ld   h, [hl]
     ld   l, a
+    ldh  a, [$FFF1]
+    cp   $72 ; wallets.asm: the wallet says what it holds
+    jr   c, .notWallet
+    cp   $76
+    jp   c, WalletItemMessageFar
+.notWallet:
+#IF WALLETS
+    cp   $1B ; the rupees say how many, in the same words
+    jr   c, .notRupees
+    cp   $20
+    jp   c, WalletItemMessageFar
+.notRupees:
+#ENDIF
 
     ld   de, wCustomMessage
     call MessageCopyString
@@ -263,7 +276,7 @@ ItemNamePointers:
     dw M"Got the {BOSS_SOUL7}" ; 0x6f
     dw M"Got the {BOSS_SOUL8}" ; 0x70
     dw M"Got a {TRIFORCE_PIECE}!" ; 0x71
-    dw ItemNameNone ; 0x72
+    dw ItemNameNone ; 0x72 (0x72-0x75: patches/wallets.asm WalletItemMessage)
     dw ItemNameNone ; 0x73
     dw ItemNameNone ; 0x74
     dw ItemNameNone ; 0x75
@@ -435,10 +448,10 @@ ShopItemNamePointers:
     dw M"{BOSS_SOUL7}" ; 0x6f
     dw M"{BOSS_SOUL8}" ; 0x70
     dw M"{TRIFORCE_PIECE}" ; 0x71
-    dw ItemNameNone ; 0x72
-    dw ItemNameNone ; 0x73
-    dw ItemNameNone ; 0x74
-    dw ItemNameNone ; 0x75
+    dw M"Wallet" ; 0x72
+    dw M"1 {RUPEES}" ; 0x73
+    dw M"5 {RUPEES}" ; 0x74
+    dw M"Max {RUPEES}" ; 0x75
     dw ItemNameNone ; 0x76
     dw ItemNameNone ; 0x77
     dw ItemNameNone ; 0x78
