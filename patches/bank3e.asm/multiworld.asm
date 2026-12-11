@@ -15,7 +15,7 @@ MainLoop:
 #ENDIF
 #IF ITEM_BUTTONS
     ; Extra item buttons (patches/controls.asm): draw the pause screen binding markers
-    ld   hl, $6003              ; ControlsAfterFrame in bank $37
+    ld   hl, CONTROLS_AFTER_FRAME  ; ControlsAfterFrame in bank $37
     call $3FEF                  ; FarCall37
 #ENDIF
     ; Check if the gameplay is world
