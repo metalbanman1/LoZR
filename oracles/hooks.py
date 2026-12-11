@@ -115,6 +115,25 @@ MINIGAMES_AND_TRADES = {
 }
 
 # The Maku Tree's rooms (one per stage; lozr-oracles-disasm keeps it at its first stage until its item is picked up)
+# Fixed dig spots that LoZR adds (lozr-oracles-disasm: interactionCode6b's ore chunk and ring dig spots; the item
+# comes out when the spot is dug): slot name, room, item name (for the logic and the spoiler), original treasure,
+# subid. The ring spots give a random ring in the original game: here a fixed one stands for it, as in the
+# Archipelago world for Seasons.
+DIG_SPOTS = {
+    "seasons": [
+        ("subrosia temple dig spot", 0x13a, "ore chunks, 50", "TREASURE_ORE_CHUNKS", 0x00),
+        ("subrosia northern volcanoes dig spot", 0x107, "ore chunks, 50", "TREASURE_ORE_CHUNKS", 0x00),
+        ("subrosia hot bath dig spot", 0x106, "ore chunks, 50", "TREASURE_ORE_CHUNKS", 0x00),
+        ("subrosia market portal dig spot", 0x157, "ore chunks, 50", "TREASURE_ORE_CHUNKS", 0x00),
+        ("subrosia hard-working subrosian dig spot", 0x147, "ore chunks, 50", "TREASURE_ORE_CHUNKS", 0x00),
+        ("subrosia d8 portal dig spot", 0x120, "ore chunks, 50", "TREASURE_ORE_CHUNKS", 0x00),
+        ("subrosia western volcanoes dig spot", 0x142, "ore chunks, 50", "TREASURE_ORE_CHUNKS", 0x00),
+        ("spool swamp dig spot", 0x082, "armor ring L-2", "TREASURE_RING", 0x0b),
+        ("subrosian wilds dig spot", 0x140, "power ring L-1", "TREASURE_RING", 0x0e),
+    ],
+    "ages": [],
+}
+
 MAKU_TREE_ROOMS = {"seasons": [0x20b, 0x20c, 0x22b, 0x22c, 0x22d, 0x25b, 0x25c, 0x25d, 0x27b]}
 
 _BOSSES = {
@@ -167,6 +186,7 @@ SCRIPT_SLOTS = {
         ("subrosian dance hall", 0x395, "TREASURE_BOOMERANG", 0x00, "npcgifts"),
         ("subrosian smithy", 0x397, "TREASURE_SHIELD", 0x01, "npcgifts"),
         ("subrosia seaside", 0x166, "TREASURE_STAR_ORE", 0x00, "dig"),
+    ] + [(name, room, treasure, subid, "dig") for name, room, item, treasure, subid in DIG_SPOTS["seasons"]] + [
         ("temple of seasons", 0x3ac, "TREASURE_ROD_OF_SEASONS", 0x07, "npcgifts"),
     ] + [("maku tree", room, "TREASURE_GNARLED_KEY", 0x00, "npcgifts") for room in MAKU_TREE_ROOMS["seasons"]] + [
     ] + STANDING["seasons"],

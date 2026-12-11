@@ -112,3 +112,27 @@ maple heart piece: [horon village, kill normal]
 # room00c8.bin, in the open part of the village), 2 gasha seeds, the sword (kills and cutting; AP's fool's ore
 # left out: its collision type is not checked here).
 gasha heart piece: [horon village, count: [2, gasha seed], sword]
+
+# The fixed dig spots (oracles/hooks.py DIG_SPOTS; lozr-oracles-disasm interactionCode6b: _oreChunkDigSpot and
+# _randomRingDigSpot). The item comes out when the spot is dug. From the Archipelago world for Seasons
+# (subrosia_logic.py / overworld_logic.py), with its Subrosia sectors as ng's areas (temple, beach = market
+# sector, bridge).
+# AP-OoS: subrosia_temple_sector -> subrosia_temple_digging_spot (rooms 0x13a, 0x107): oos_has_shovel().
+subrosia temple dig spot: [temple, shovel]
+subrosia northern volcanoes dig spot: [temple, shovel]
+# AP-OoS: subrosia_temple_sector -> subrosia_bath_digging_spot (room 0x106): And(oos_can_jump_1_wide_pit(False)
+#         [feather], Or(oos_can_jump_3_wide_liquid(True) [cape; hard: feather, pegasus, bombs], magnet gloves),
+#         shovel). ng's bomb jump 3 is [cape or hard + feather, pegasus satchel, bombs].
+subrosia hot bath dig spot: [temple, shovel, feather, or: [bomb jump 3, magnet gloves]]
+# AP-OoS: subrosia_market_sector -> subrosia_market_digging_spot (rooms 0x157, 0x147): oos_has_shovel().
+subrosia market portal dig spot: [beach, shovel]
+subrosia hard-working subrosian dig spot: [beach, shovel]
+# AP-OoS: subrosia_bridge_sector -> subrosia_bridge_digging_spot (rooms 0x120, 0x142): oos_has_shovel().
+subrosia d8 portal dig spot: [bridge, shovel]
+subrosia western volcanoes dig spot: [bridge, shovel]
+# AP-OoS: spool_swamp_north -> spool_swamp_digging_spot (room 0x082, by Vasu's sign):
+#         And(oos_season_in_spool_swamp(SUMMER) [default summer, or the stump and summer], shovel).
+spool swamp dig spot: [north swamp, shovel, or: [spool swamp default summer, [spool stump, summer]]]
+# AP-OoS: subrosian_wilds_chest -> subrosian_wilds_digging_spot (room 0x140):
+#         And(Or(oos_can_jump_3_wide_pit() [cape; feather + pegasus], magnet gloves), feather, shovel).
+subrosian wilds dig spot: [subrosian wilds chest, feather, shovel, or: [jump 3, magnet gloves]]
