@@ -1,6 +1,69 @@
+:root {
+    --lozr-card-back: #fff;
+    --lozr-field-back: #ddd;
+    --lozr-field-border: #ccc;
+    --lozr-select-border: #aaa;
+    --lozr-muted: #555;
+    --lozr-error: #b00;
+    --lozr-bar-back: #eef5ee;
+    --lozr-bar-border: #cdc;
+}
+/* Dark theme (html.dark: www/js/theme.js) */
+html.dark {
+    color-scheme: dark;
+    --lozr-card-back: #1e1e1e;
+    --lozr-field-back: #2c2c2c;
+    --lozr-field-border: #444;
+    --lozr-select-border: #555;
+    --lozr-muted: #aaa;
+    --lozr-error: #f77;
+    --lozr-bar-back: #1d2a1d;
+    --lozr-bar-border: #354a35;
+    --fore-color: #e6e6e6;
+    --secondary-fore-color: #bbb;
+    --back-color: #121212;
+    --secondary-back-color: #1e1e1e;
+    --border-color: #555;
+    --secondary-border-color: #444;
+    --generic-border-color: rgba(255,255,255,0.25);
+    --form-back-color: #1e1e1e;
+    --form-fore-color: #e6e6e6;
+    --form-border-color: #444;
+    --input-back-color: #2c2c2c;
+    --input-fore-color: #e6e6e6;
+    --input-border-color: #555;
+    --input-focus-color: #64b5f6;
+    --button-back-color: #333;
+    --button-hover-back-color: #444;
+    --button-fore-color: #e6e6e6;
+    --button-border-color: rgba(0,0,0,0);
+    --button-hover-border-color: rgba(0,0,0,0);
+    --header-back-color: #1e1e1e;
+    --header-fore-color: #ddd;
+    --header-border-color: #444;
+    --header-hover-back-color: #2a2a2a;
+    --a-link-color: #64b5f6;
+    --a-visited-color: #90caf9;
+    --card-back-color: #1e1e1e;
+    --card-fore-color: #e6e6e6;
+    --card-border-color: #444;
+    --collapse-label-back-color: #2a2a2a;
+    --collapse-label-fore-color: #e6e6e6;
+    --collapse-content-back-color: #1e1e1e;
+    --collapse-border-color: #444;
+    --pre-color: #90caf9;
+    --progress-back-color: #333;
+}
+html.dark select option {
+    background: #2c2c2c;
+    color: #e6e6e6;
+}
+html.dark img.pixelart, html.dark canvas {
+    background: transparent;
+}
 .container {
     max-width: 1100px;
-    background: #FFF;
+    background: var(--lozr-card-back);
     border: solid 1px #666;
     border-radius: 10px;
     margin-top: 20px;
@@ -11,7 +74,7 @@
     display: flex;
     box-sizing: border-box;
     align-items: center;
-    border: solid 1px #CCC;
+    border: solid 1px var(--lozr-field-border);
     border-radius: 5px;
     width: 100%;
     height: 100%;
@@ -22,8 +85,9 @@
 }
 .inputcontainer > :last-child {
     flex: 1 1 auto;
-    background: #DDD;
-    border: solid 1px #AAA;
+    background: var(--lozr-field-back);
+    color: var(--fore-color);
+    border: solid 1px var(--lozr-select-border);
 }
 .inputcontainerparent {
     padding: 1px 5px;
@@ -42,7 +106,7 @@ h1 {
 form {
     background: initial;
     border: initial;
-    color: initial;
+    color: inherit;
     margin: initial;
     padding: initial;
 }
