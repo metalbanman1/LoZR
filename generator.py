@@ -270,6 +270,12 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     elif settings.steal == 'ggs':
         rom.patch(4, 0x36F9, "FA4EDB", "3E0000")
         patches.shop.preventShopSaveAndQuitTheft(rom)
+    elif settings.steal == 'nosteal':
+        # The shopkeeper always watches, Link stops at the door with his own thought, and save & quit during a
+        # purchase still pays for it
+        rom.patch(4, 0x36F9, "FA4EDB", "3E0000")
+        patches.shop.preventShopSaveAndQuitTheft(rom, punish=False)
+        rom.texts[0x2F] = utils.formatText("You can't bring yourself to do it...")
 
     if settings.shopsanity != '':
         patches.shop.changeShopPrices(rom, 100, 200)

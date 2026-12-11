@@ -265,7 +265,7 @@ If random start location and/or dungeon shuffle is enabled, then these will be s
 [One hit KO] You die on a single hit, always."""),
             Setting('steal', 'Gameplay', 't', 'Stealing from the shop',
                     options=[('always', 'a', 'Always'), ('never', 'n', 'Never'), ('default', '', 'Normal'),
-                             ('ggs', 'g', 'GGS')], default='default',
+                             ('ggs', 'g', 'GGS'), ('nosteal', 'h', 'No stealing')], default='default',
                     description="""Effects when you can steal from the shop. Stealing is bad and never in logic.
 [Normal] Requires the sword before you can steal.
 [Always] You can always steal from the shop.
