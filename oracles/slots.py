@@ -10,14 +10,12 @@ from .logic import LOGIC_DIR
 def loadSlots(game):
     """{slot name: {"treasure": item name, "room": group<<8|room, ...}}: ng's slots, and LoZR's own (the pieces of
     heart on the ground, the dig spots: oracles/hooks.py; their logic is in oracles/logic/lozr_<game>.yaml)."""
-    from .hooks import HEART_PIECES, GIVEN_HEART_PIECES, SHOP_SLOTS, DIG_SPOTS, ESSENCES
+    from .hooks import HEART_PIECES, GIVEN_HEART_PIECES, SHOP_SLOTS, EXTRA_SLOTS
     with open(os.path.join(LOGIC_DIR, "%s_slots.yaml" % game), encoding="utf-8") as f:
         slots = yaml.safe_load(f)
     for name, room in HEART_PIECES[game]:
         slots[name] = {"treasure": "piece of heart", "room": room}
-    for name, room, item, treasure, subid in DIG_SPOTS[game]:
-        slots[name] = {"treasure": item, "room": room}
-    for name, room, item, n in ESSENCES[game]:
+    for name, room, item, treasure, subid, setting in EXTRA_SLOTS[game]:
         slots[name] = {"treasure": item, "room": room}
     for name, room, subid in GIVEN_HEART_PIECES[game]:
         slots[name] = {"treasure": "piece of heart", "room": room}

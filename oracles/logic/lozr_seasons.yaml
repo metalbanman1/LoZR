@@ -146,3 +146,10 @@ d5 essence: [d5 boss]
 d6 essence: [d6 boss]
 d7 essence: [d7 boss]
 d8 essence: [d8 boss]
+
+# Maple's special drops (oracles/hooks.py MAPLE_DROPS): once her heart piece is taken, each later encounter's first
+# drop is the next of them (lozr-oracles-disasm: lozr.lozrMapleSpecialDrop), so they need what meeting her needs.
+maple gasha seed drop: [maple heart piece]
+maple ring drop: [maple heart piece]
+maple rare ring drop: [maple heart piece]
+maple potion drop: [maple heart piece]

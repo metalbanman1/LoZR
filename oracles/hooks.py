@@ -146,6 +146,23 @@ ESSENCES = {
         (0x4b8, "sacred soil"), (0x537, "lonely peak"), (0x561, "rolling sea"), (0x577, "falling star")])],
 }
 
+# Maple's special drops (lozr-oracles-disasm: lozr.lozrMapleSpecialDrop): once her heart piece is taken, the first
+# item she drops in each encounter is the next of these that holds its item. Her ring drops are random rings of a
+# tier in the original game: here a fixed one of that tier stands for each.
+MAPLE_DROPS = [("maple gasha seed drop", SPECIAL_GROUP | 0x11, "gasha seed", "TREASURE_GASHA_SEED", 0x01),
+               ("maple ring drop", SPECIAL_GROUP | 0x12, "heart ring L-2", "TREASURE_RING", 0x14),
+               ("maple rare ring drop", SPECIAL_GROUP | 0x13, "maple's ring", "TREASURE_RING", 0x0f),
+               ("maple potion drop", SPECIAL_GROUP | 0x14, "potion", "TREASURE_POTION", 0x00)]
+
+# The slots LoZR adds that hold an item named here: name, room, item name (for the logic and the spoiler),
+# original treasure, subid, setting
+EXTRA_SLOTS = {
+    game: [(name, room, item, treasure, subid, "dig") for name, room, item, treasure, subid in DIG_SPOTS[game]] +
+          [(name, room, item, "TREASURE_ESSENCE", n, "essences") for name, room, item, n in ESSENCES[game]] +
+          [(name, room, item, treasure, subid, "maple") for name, room, item, treasure, subid in MAPLE_DROPS]
+    for game in ("ages", "seasons")
+}
+
 MAKU_TREE_ROOMS = {"seasons": [0x20b, 0x20c, 0x22b, 0x22c, 0x22d, 0x25b, 0x25c, 0x25d, 0x27b]}
 
 _BOSSES = {
@@ -179,7 +196,7 @@ SCRIPT_SLOTS = {
         ("maku tree", 0x038, "TREASURE_SEED_SATCHEL", 0x02, "npcgifts"),
         ("south shore dirt", 0x098, "TREASURE_RICKY_GLOVES", 0x00, "dig"),
     ] + MINIGAMES_AND_TRADES["ages"] + STANDING["ages"] + [
-        (name, room, "TREASURE_ESSENCE", n, "essences") for name, room, item, n in ESSENCES["ages"]],
+        (name, room, treasure, subid, setting) for name, room, item, treasure, subid, setting in EXTRA_SLOTS["ages"]],
     "seasons": [("d%d boss" % (n + 1), room, "TREASURE_HEART_CONTAINER", 0x00, "heartpieces") for n, room in enumerate(_BOSSES["seasons"])] + [
         (name, room, "TREASURE_HEART_PIECE", 0x00, "heartpieces") for name, room in HEART_PIECES["seasons"]] + [
         (name, room, "TREASURE_HEART_PIECE", subid, "heartpieces") for name, room, subid in GIVEN_HEART_PIECES["seasons"]] + [
@@ -199,11 +216,11 @@ SCRIPT_SLOTS = {
         ("subrosian dance hall", 0x395, "TREASURE_BOOMERANG", 0x00, "npcgifts"),
         ("subrosian smithy", 0x397, "TREASURE_SHIELD", 0x01, "npcgifts"),
         ("subrosia seaside", 0x166, "TREASURE_STAR_ORE", 0x00, "dig"),
-    ] + [(name, room, treasure, subid, "dig") for name, room, item, treasure, subid in DIG_SPOTS["seasons"]] + [
+    ] + [
         ("temple of seasons", 0x3ac, "TREASURE_ROD_OF_SEASONS", 0x07, "npcgifts"),
     ] + [("maku tree", room, "TREASURE_GNARLED_KEY", 0x00, "npcgifts") for room in MAKU_TREE_ROOMS["seasons"]] + [
     ] + STANDING["seasons"] + [
-        (name, room, "TREASURE_ESSENCE", n, "essences") for name, room, item, n in ESSENCES["seasons"]],
+        (name, room, treasure, subid, setting) for name, room, item, treasure, subid, setting in EXTRA_SLOTS["seasons"]],
 }
 SCRIPT_SLOT_SIZE = 6  # group, room, original treasure, new treasure, new subid, graphics of the new item
 
