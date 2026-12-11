@@ -1,12 +1,7 @@
-**New in v0.6**
-- Free camera (test): the view follows Link smoothly across rooms on the overworld, in caves and in Kanalet Castle. Best with the new SameBoy core below.
-- New goals: Sign Maze, Triforce hunt, and fewer instruments needed.
-- Random signpost maze.
-- Key rings, Traps, Chests match contents, Boss souls, Pseudo boots, 1 golden leaf.
-- Dash button and Faster walking.
-- Lost Woods is on by default; its sign always shows part of the path.
-- Quick Lift works from stairs and on bushes.
-- Map pages keep the music playing; Left/Right flip between dungeon maps.
-- King Moblin as a miniboss stays beaten.
-- Fixed: Random overworld and Dungeon dive seeds.
-- Oracles (in progress): shops, shop prices, pieces of heart and dungeon chests.
+**New in v0.7**
+- Dark theme: follows your phone, or pick it with the Theme button at the top.
+- Fixed: some setting combinations never finished generating (stuck retrying at 10%).
+- Fixed: Share settings did nothing, and settings weren't kept, with 1 golden leaf on.
+- Fixed: Extra item buttons with Checks on map, and Free camera with Quick lift.
+- Fixed: Final Fantasy Adventure music sometimes stopped a seed from generating.
+- Oracles (in progress): items on the ground, more NPC gifts, the Maku Trees, Ages minigames and Goron trades, star ore and Ricky's gloves.
