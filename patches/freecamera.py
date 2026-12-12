@@ -322,10 +322,9 @@ def indoorWorlds(rom):
                        if (r, d) in crossed and r + s in rooms and tileset(r + s) != 0xFF)
             return seen.pop() if len(seen) == 1 else None
         animation = {r: RoomEditor(rom, r).animation_id for r in rooms}
-        animated = {r: sum(1 << (t - 0x6C) for t, a in zip(rooms[r][1], rooms[r][2]) if 0x6C <= t <= 0x6F and not a & 0x08) for r in rooms}
-        def fits(shown, r):
-            return palette(shown) == palette(r) and effective(r) is not None and effective(r) == effective(shown) \
-                and not (animated[r] & ~same(animation[shown], animation[r]))
+        animated = {r: sum(1 << (t - 0x6C) for t in set(t for t, a in zip(rooms[r][1], rooms[r][2]) if 0x6C <= t <= 0x6F and not a & 0x08)) for r in rooms}
+        def fits(shown, r):  # (the animated tiles: per area)
+            return palette(shown) == palette(r) and effective(r) is not None and effective(r) == effective(shown)
         masks = {}
         for r in rooms:
             x, y = r & 0x0F, (r >> 4) & 0x0F
@@ -333,23 +332,239 @@ def indoorWorlds(rom):
             for bit, index in enumerate((0, 1, 2, 3, 5, 6, 7, 8)):
                 nx, ny = x + index % 3 - 1, y + index // 3 - 1
                 n = (r & 0xF00) + ny * 16 + nx
+                # a side: only where Link walks from one room to the other (rooms next to each other on the map
+                # can be other caves); a corner: the rectangles of areaMasks need its sides open too
+                side = {1: ("U", "D"), 3: ("L", "R"), 5: ("R", "L"), 7: ("D", "U")}.get(index)
+                if side and (r, side[0]) not in crossed and (n, side[1]) not in crossed:
+                    continue
                 if 0 <= nx < 16 and 0 <= ny < 16 and n in rooms and fits(r, n) and fits(n, r):
                     mask |= 1 << bit
             masks[r] = mask
-        worlds.append((m, rooms, masks))
+        areas, groups = {}, {}
+        for high in set(r & 0xF00 for r in masks):  # one 16x16 map at a time
+            low, group = areaMasks({r & 0xFF: mask for r, mask in masks.items() if r & 0xF00 == high},
+                                   animationGroups({r & 0xFF: animated[r] for r in rooms if r & 0xF00 == high},
+                                                   {r & 0xFF: animation[r] for r in rooms if r & 0xF00 == high}, same))
+            areas.update({high + r: mask for r, mask in low.items()})
+            groups.update({high + r: g for r, g in group.items()})
+        worlds.append((m, rooms, areas, groups))
     return worlds
 
 
+AREA_UNIONS = (  # overworld areas made by hand (areaMasks): rectangles, so the view stays level along every edge
+    (None, (0x82, 0x83, 0x92, 0x93)),  # Mabe Village's north end: the rooster, the shop and up the stairs
+    (None, (0x81, 0x91)),  # the fishing pond and the room below it, on their own
+)
+
+
+def areaMasks(masks, groups, unions=(), tileset=None):
+    """ALttP-style areas: {room: OpenMask} (rooms of one 16x16 map) cut into rectangles whose rooms all fit in the
+    view together (each pair next to each other, both ways), the biggest first. The returned masks keep only the
+    rooms of the same rectangle: the camera follows Link within his area, and stops at its edges (the game scrolls to
+    the next area itself). A rectangle never has a closed corner, so the view never jumps from one side to another.
+    groups(rooms): the animated tiles groups that show all these rooms right: per room and side the camera looks
+    to (bit 0: right, bit 1: down), one has to show the rooms of its area the view shows then (2x2 at most).
+    Next to a corner of the area that is another area's (a union's), a room whose neighbour along it cannot look
+    that way does not look that way either (the view would slide as Link walks along): the link to the room there is
+    cut (the game's own scroll goes there), so the view stays level along that edge.
+    Returns the masks and, per room, those 4 groups (None: its own one for all)."""
+    INDEX = (0, 1, 2, 3, 5, 6, 7, 8)
+    def joined(a, b):  # a and b are next to each other (or the same): they fit together
+        if a == b:
+            return True
+        dx, dy = (b & 0x0F) - (a & 0x0F), (b >> 4) - (a >> 4)
+        return bool(masks.get(a, 0) & (1 << INDEX.index((dy + 1) * 3 + dx + 1)))
+    def valid(x0, y0, x1, y1):
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                r = y * 16 + x
+                if r not in masks or r in area:
+                    return False
+                for dx, dy in ((1, 0), (0, 1), (1, 1), (-1, 1)):
+                    nx, ny = x + dx, y + dy
+                    if x0 <= nx <= x1 and ny <= y1 and not joined(r, ny * 16 + nx):
+                        return False
+        rooms = set(y * 16 + x for y in range(y0, y1 + 1) for x in range(x0, x1 + 1))
+        return all(g is None or g for r in rooms for g in sideGroups(r, rooms, ()))
+    def sideGroups(r, rooms, closed):
+        """Per side the camera looks to (AreaAnimation: bit 0 CAM_X > 0, bit 1 CAM_Y > 0): the groups that show
+        every view it can have then (None: it never looks there). A closed corner (closed: its pairs of rooms)
+        the view never shows (CornerClamp): then it shows one side or the other."""
+        x, y = r & 0x0F, r >> 4
+        def at(nx, ny):
+            return ny * 16 + nx if 0 <= nx < 16 and 0 <= ny < 16 and ny * 16 + nx in rooms else None
+        result = []
+        for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+            sx, sy, corner = at(x + dx, y), at(x, y + dy), at(x + dx, y + dy)
+            if corner is not None and frozenset((r, corner)) in closed:
+                corner = None
+            shown = None  # every room some view on that side shows (a group shows each room or not)
+            for showX in ((True,) if dx > 0 else (False, True)):
+                for showY in ((True,) if dy > 0 else (False, True)):
+                    if (showX and sx is None) or (showY and sy is None) or (showX and showY and corner is None):
+                        continue
+                    shown = (shown or {r}) | ({sx} if showX else set()) | ({sy} if showY else set()) \
+                        | ({corner} if showX and showY else set())
+            result.append(None if shown is None else groups(sorted(shown)))
+        return result
+    area = {}
+    rects = []
+    for y0 in range(16):
+        for x0 in range(16):
+            for y1 in range(y0, 16):
+                for x1 in range(x0, 16):
+                    rects.append(((x1 - x0 + 1) * (y1 - y0 + 1), -(y1 - y0), x0, y0, x1, y1))
+    rects.sort(key=lambda r: (-r[0], r[1], r[3], r[2]))
+    for size, _, x0, y0, x1, y1 in rects:
+        if (y0 * 16 + x0) in area or not valid(x0, y0, x1, y1):
+            continue
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                area[y * 16 + x] = (x0, y0, x1, y1)
+    member = {}  # per room: the rooms of its area
+    for r, rect in area.items():
+        member.setdefault(rect, set()).add(r)
+    member = {r: frozenset(member[rect]) for r, rect in area.items()}
+    # unions: (a room, more rooms): those join its area (they leave theirs), when all of them fit together (its
+    # corners can be closed: the camera keeps away from those, MoveCamera). (None, rooms): an area of their own.
+    closed = set()  # corners closed in an area: the diagonal pairs of rooms the view never shows together
+    for anchor, more in unions:
+        rooms = (set(member[anchor]) if anchor is not None else set()) | set(more)
+        def near(a, b, diagonal):
+            dx, dy = abs((a & 0x0F) - (b & 0x0F)), abs((a >> 4) - (b >> 4))
+            return (dx == 1 and dy == 1) if diagonal else (dx + dy == 1)
+        if not all(joined(a, b) for a in rooms for b in rooms if near(a, b, False)):
+            continue
+        # a corner closes where its rooms do not fit together, or the four of them need different animated tiles
+        shut = set(frozenset((a, b)) for a in rooms for b in rooms
+                   if near(a, b, True) and not (joined(a, b) and joined(b, a)))
+        for r in rooms:
+            block = [r, r + 1, r + 16, r + 17]
+            if (r & 0x0F) < 15 and all(b in rooms for b in block) and not groups(block):
+                shut |= {frozenset((r, r + 17)), frozenset((r + 1, r + 16))}
+        if not all(g is None or g for r in rooms for g in sideGroups(r, rooms, shut)):
+            continue
+        closed |= shut
+        for r in more:
+            rest = member[r] - set(more)
+            for o in rest:
+                member[o] = rest
+        rooms = frozenset(rooms)
+        for r in rooms:
+            member[r] = rooms
+    cut = set()  # (room, room next to it) whose link is cut for the first (locks)
+    def cutSide(r, n):  # r and its neighbour n: that side both ways, and each one's corners across it
+        cut.update(((r, n), (n, r)))
+        across = (1, -1) if abs(n - r) == 16 else (16, -16)
+        for o in across:
+            for a, b in ((r, n + o), (n, r + o)):
+                if 0 <= b < 256 and abs((b & 0x0F) - (a & 0x0F)) <= 1:
+                    cut.add((a, b))
+    for r in masks:
+        x, y = r & 0x0F, r >> 4
+        for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+            if not (0 <= x + dx < 16 and 0 <= y + dy < 16):
+                continue
+            c, sx, sy = (y + dy) * 16 + x + dx, y * 16 + x + dx, (y + dy) * 16 + x
+            if sx not in member[r] or sy not in member[r]:
+                continue
+            if c in member[r] and frozenset((r, c)) not in closed:
+                continue
+            if not (c in member[sx] and frozenset((sx, c)) not in closed):
+                cutSide(r, sy)  # the room beside it cannot look up/down there: neither does r
+            elif not (c in member[sy] and frozenset((sy, c)) not in closed):
+                cutSide(r, sx)
+    result, group = {}, {}
+    for r, mask in masks.items():
+        own = groups.own[r]
+        sides = tuple(own if good is None or own in good else min(good)
+                      for good in sideGroups(r, member[r], closed))
+        group[r] = None if all(g == own for g in sides) else sides  # None: the room's own group shows them all
+        x, y = r & 0x0F, r >> 4
+        keep = 0
+        for bit, index in enumerate(INDEX):
+            nx, ny = x + index % 3 - 1, y + index // 3 - 1
+            n = ny * 16 + nx
+            if 0 <= nx < 16 and 0 <= ny < 16 and n in member[r] and frozenset((r, n)) not in closed and (r, n) not in cut:
+                keep |= 1 << bit
+        result[r] = mask & keep
+    return result, group
+
+
+def wallMask(rom, physics):
+    """32 bytes, bit n of byte o/8 for object o: a plain wall (bank 8 physics flags at physics: $01, $30 bushes and
+    rocks, $60 are walls to 02:6F5F; not $E9, the cliffs' jump, 02:6E8A)"""
+    flags = rom.banks[0x08][physics:physics + 0x100]
+    walls = [o for o in range(256) if flags[o] in (0x01, 0x30, 0x60) and o != 0xE9]
+    return [sum(1 << b for b in range(8) if n * 8 + b in walls) for n in range(32)]
+
+
+def areaRooms(open_mask):
+    """Per overworld room: the rooms of its area (by OpenMask: its sides)"""
+    area = [None] * 256
+    for room in range(256):
+        if area[room] is None:
+            rooms, todo = {room}, [room]
+            while todo:
+                r = todo.pop()
+                x, y = r & 0x0F, r >> 4
+                for bit, index in enumerate((0, 1, 2, 3, 5, 6, 7, 8)):
+                    if open_mask[r] >> bit & 1 and index in (1, 3, 5, 7):
+                        n = (y + index // 3 - 1) * 16 + x + index % 3 - 1
+                        if n not in rooms:
+                            rooms.add(n)
+                            todo.append(n)
+            for r in rooms:
+                area[r] = rooms
+    return area
+
+
+def animationGroups(animated, animation, same):
+    """groups(rooms) for areaMasks: the rooms' groups with which the animated tiles each room uses look the same as
+    with its own group (animated: per room, those tiles; animation: its group; same(a, b): the tiles that look the
+    same with groups a and b)"""
+    def groups(rooms):
+        return set(g for g in set(animation[r] for r in rooms)
+                   if all(not (animated[r] & ~same(g, animation[r])) for r in rooms))
+    groups.own = animation
+    return groups
+
+
 TILESET_TABLE = (0x20, 0x6E73)  # OverworldTilesetsTable: per 2x2 rooms
+TILESET_ROOMS = (0x3F, 0x7F00)  # per room, with patches.overworld.patchOverworldTilesets
 PALETTE_MAP = (0x21, 0x42EF)  # OverworldPaletteMap: per room
+PALETTE_POINTERS = (0x21, 0x42B1)  # per palette set (of PALETTE_MAP): its 8 BG palettes (64 bytes), then 2 OBJ ones
 ANIMATED_TILES = (0x2C, 0x6A00)  # AnimatedTiles (CGB bank): 4 frames of 4 tiles ($100) per group
 ANIMATED_PAGES = {0x0B: 0, 0x02: 1, 0x03: 2, 0x04: 3, 0x05: 4, 0x06: 5, 0x08: 6, 0x09: 7, 0x0A: 8, 0x0C: 9,
                   0x0F: 10, 0x0D: 11, 0x0E: 12, 0x10: 13}  # animated tiles group -> its page
 TILESET_KEEP, TILESET_CAMERA_SHOP = 0x0F, 0x1A
 
 
+def perRoomTilesets(rom):
+    """patches.overworld.patchOverworldTilesets is in: the game reads TILESET_ROOMS"""
+    return _cond(rom, 0x0D5B, b"\x21\x00\x21\x36\x3F")  # ld hl, $2100 / ld [hl], $3F
+
+
+def keepTilesets(rom, variants):
+    """(per room the tileset the game loads, per room TILESET_KEEP or 0): rooms that use none of the tiles of their
+    tileset (BG tiles $00-$1F, bank 0) keep an overworld one that is loaded (TilesetPick): next to rooms of another
+    tileset they fit in the view with them."""
+    tilesets = [roomTileset(rom, room) for room in range(256)]
+    keep = [0] * 256
+    for room in range(256):
+        tiles, attrs = roomTiles(rom, room)
+        if variants[room]:
+            more = roomTiles(rom, room, variants[room][2])
+            tiles, attrs = tiles + more[0], attrs + more[1]
+        if tilesets[room] != TILESET_KEEP and not any(t < 0x20 and not a & 0x08 for t, a in zip(tiles, attrs)):
+            keep[room] = TILESET_KEEP
+    return tilesets, keep
+
+
 def roomTileset(rom, room):
     """The tileset the game loads for an overworld room (TILESET_KEEP: it keeps the one it has)."""
+    if perRoomTilesets(rom):
+        return rom.banks[TILESET_ROOMS[0]][TILESET_ROOMS[1] - 0x4000 + room]
     r = 0x08 if room == 0x07 else room  # the game's hack for the room right of the Egg
     tileset = _read(rom, TILESET_TABLE[0], TILESET_TABLE[1] + (((r >> 2) & 0xF8) | ((r >> 1) & 0x07)))[0]
     if tileset == TILESET_CAMERA_SHOP and room != 0x37:
@@ -357,7 +572,27 @@ def roomTileset(rom, room):
     return tileset
 
 
-def roomKeys(rom, variants):
+OVERWORLD_PHYSICS = (0x08, 0x4AD4)  # per object: its physics (1: solid)
+
+
+def exitMask(rom, room, variants):
+    """The sides Link can leave an overworld room by (bits 0-3: up, left, right, down; window index >> 1): an object
+    of that edge that is not solid, in either of its layouts (the objects the game uses for collision: the display
+    ones of some rooms are other graphics, bushes shown as $F9...)."""
+    from roomEditor import RoomEditor
+    physics = _read(rom, OVERWORLD_PHYSICS[0], OVERWORLD_PHYSICS[1], 0x100)
+    layouts = [RoomEditor(rom, room).getTileArray()]
+    if variants[room]:
+        layouts.append(variants[room][3])
+    mask = 0
+    for objects in layouts:
+        for bit, cells in enumerate((range(0, 10), range(0, 80, 10), range(9, 80, 10), range(70, 80))):
+            if any(physics[objects[n]] != 0x01 for n in cells):
+                mask |= 1 << bit
+    return mask
+
+
+def roomKeys(rom, variants, tileset):
     """Per room: (OpenMask, NeedTs, TsKey). Bit n of OpenMask: the room next to it in direction n (window index
     0-8 without 4) fits in the view with it, both ways: same palettes, and the animated tiles each one uses look the
     same with the other's animation; and tilesets that do not clash. NeedTs: only if the loaded tileset is the
@@ -382,17 +617,26 @@ def roomKeys(rom, variants):
                 mask |= 1 << tile
         return mask
     palette = [_read(rom, PALETTE_MAP[0], PALETTE_MAP[1] + room)[0] for room in range(256)]
-    tileset = [roomTileset(rom, room) for room in range(256)]
     animation = [RoomEditor(rom, room).animation_id for room in range(256)]
+    def colours(index):  # the 8 BG palettes of a palette set
+        pointer = _read(rom, PALETTE_POINTERS[0], PALETTE_POINTERS[1] + index * 2, 2)
+        return _read(rom, PALETTE_POINTERS[0], pointer[0] | (pointer[1] << 8), 64)
     animated = []  # animated tiles ($6C-$6F of VRAM bank 0) a room uses
+    used = []  # the BG palettes a room uses
     for room in range(256):
         tiles, attrs = roomTiles(rom, room)
         if variants[room]:  # its other layout too
             more = roomTiles(rom, room, variants[room][2])
             tiles, attrs = tiles + more[0], attrs + more[1]
         animated.append(sum(1 << (t - 0x6C) for t in set(t for t, a in zip(tiles, attrs) if 0x6C <= t <= 0x6F and not a & 0x08)))
-    def fits(shown, room):  # room shown with the tiles and palettes of room shown
-        return palette[room] == palette[shown] and not (animated[room] & ~same(animation[shown], animation[room]))
+        used.append(set(a & 0x07 for a in attrs))
+    def samePalettes(a, b):  # the palettes rooms a and b use have the same colours in both palette sets
+        if palette[a] == palette[b]:
+            return True
+        ca, cb = colours(palette[a]), colours(palette[b])
+        return all(ca[p * 8:p * 8 + 8] == cb[p * 8:p * 8 + 8] for p in used[a] | used[b])
+    def fits(shown, room):  # room shown with the tiles and palettes of room shown (the animated tiles: per area)
+        return samePalettes(shown, room)
     open_mask, need_ts = [], []
     for room in range(256):
         x, y = room & 0x0F, room >> 4
@@ -411,7 +655,56 @@ def roomKeys(rom, variants):
                 need |= 1 << bit
         open_mask.append(mask)
         need_ts.append(need)
-    return open_mask, need_ts, tileset
+    groups = animationGroups(animated, animation, same)
+    areas, group = areaMasks(dict(enumerate(open_mask)), groups, AREA_UNIONS, tileset)
+    keep_edge, glide_edge, keep_anim = keepEdges(open_mask, tileset, groups, animation, areas, group)
+    open_mask = [areas[room] for room in range(256)]
+    need_ts = [need & mask for need, mask in zip(need_ts, open_mask)]
+    return open_mask, need_ts, tileset, [group[room] for room in range(256)], keep_edge, glide_edge, keep_anim
+
+
+def keepEdges(masks, tileset, groups, animation, areas, area_group):
+    """KeepEdge, per room: bit direction * 2 + side (direction: right 0, left 1, up 2, down 3, as
+    wRoomTransitionDirection; side: up/left 0, down/right 1): the game's own room change (its scroll) that way can
+    keep the view's offset to that side (KeepDraw draws the new room's neighbour there as it scrolls): the room, the
+    new one and the two next to them that side all fit together (masks: OpenMask before the areas), with one
+    tileset and the new room's animated tiles group for that side (area_group: AreaAnimation's); and the new room
+    can look that way (areas: OpenMask, its area's).
+    GlideEdge: the same without the last: the view glides back to the new room as the game scrolls, the rooms next
+    to them get drawn as they show."""
+    INDEX = (0, 1, 2, 3, 5, 6, 7, 8)
+    def joined(a, b):
+        dx, dy = (b & 0x0F) - (a & 0x0F), (b >> 4) - (a >> 4)
+        return bool(masks[a] & (1 << INDEX.index((dy + 1) * 3 + dx + 1)))
+    result, glide, anim = [], [], []
+    for room in range(256):
+        x, y = room & 0x0F, room >> 4
+        bits = glides = 0
+        for direction, (dx, dy) in enumerate(((1, 0), (-1, 0), (0, -1), (0, 1))):
+            for side, (sx, sy) in enumerate(((0, -1), (0, 1)) if dy == 0 else ((-1, 0), (1, 0))):
+                cells = [(x, y), (x + dx, y + dy), (x + sx, y + sy), (x + dx + sx, y + dy + sy)]
+                if not all(0 <= cx < 16 and 0 <= cy < 16 for cx, cy in cells):
+                    continue
+                block = [cy * 16 + cx for cx, cy in cells]
+                if not all(joined(a, b) for a in block for b in block if a != b):
+                    continue
+                if len(set(tileset[r] for r in block if tileset[r] != TILESET_KEEP)) > 1:
+                    continue
+                # the new room's animated tiles group for that side (KeepStart sets it: AreaAnimation's)
+                look = side << (1 if dy == 0 else 0)
+                shown = area_group[block[1]][look] if area_group.get(block[1]) else animation[block[1]]
+                if shown not in groups(block):
+                    if not groups(block):
+                        continue
+                    anim += [room, direction * 2 + side, min(groups(block))]  # for the scroll (KeepAnim)
+                glides |= 1 << (direction * 2 + side)
+                ax, ay = block[3] % 16 - block[1] % 16, block[3] // 16 - block[1] // 16
+                if not areas[block[1]] >> INDEX.index((ay + 1) * 3 + ax + 1) & 1:
+                    continue
+                bits |= 1 << (direction * 2 + side)
+        result.append(bits)
+        glide.append(glides)
+    return result, glide, anim
 
 
 BANK = 0x40  # the ROM grows to 2 MB (MBC5): the free camera has bank $40 to itself
@@ -425,7 +718,7 @@ CODE = """
 SPRITE_NEED := $7B00       ; bank $40: per overworld room, the sprite sheet of each slot its entities use ($FF: none)
 TYPE_SLOTS := $7F00        ; bank $40: per entity type, the sprite slots it uses on the overworld (bits 0-3)
 SPR_TYPE  := $DDAE         ; the entity type for SpritesMissing
-WORLD     := $DDAF         ; 0: the overworld, 1-4: the caves of IndoorMapIds (their rooms: IndoorOpen, IndoorSlot)
+WORLD     := $DDAF         ; 0: the overworld, 1-4: the caves of IndoorMapIds (their rooms: IndoorSlot, SlotOpen)
 INDOOR_BANK := $%(indoor_bank)02X ; the indoor rooms' maps: 16 a bank, by slot (IndoorSlot)
 INDOOR_ATTR_BANK := $24    ; IndoorsBObjectsAttrmaps
 ; Rooms Link left keep what was done to them (dug holes, cut grass, lifted rocks...) until he is a full room away
@@ -465,6 +758,21 @@ SEG_MODE  := $DD52
 BG_X      := $DD53
 BG_Y      := $DD54
 STEP      := $DD55 ; camera speed (pixels a frame)
+ADVANCED  := $DDCD          ; AdvanceTransition ran the room change's first states: no scroll step moved the entities
+DASH_RUN  := $DE0D          ; wIsRunningWithPegasusBoots and wPegasusBootsChargeMeter in the last frame before a room
+DASH_CHARGE := $DE0E        ; change (the game clears them for it; a quick room change gives them back: the run goes on)
+DASH_SX   := $DE0F          ; and hLinkSpeedX/Y (the boots set them when the run starts only)
+DASH_SY   := $DE14
+ANIM_SIDE := $DE16          ; AreaAnimation: the side the camera looked to
+KEEP_MODE := $DE1E          ; the game's scroll keeps the view's offset across it (KeepStart): non-zero
+KEEP_CAM  := $DE1F          ; that offset
+LEDGE     := $DE15          ; a ledge jump: the game's bottom edge until Link has landed (bank 2 LedgeLanding)
+BORDER_ROOM := $DE17        ; FillBorders: the room whose borders are filled, and with which neighbours (OPENB 5/7/8)
+BORDER_OPEN := $DE18        ; ($FF: fill them again). $DE0C-$DE0F, $DE14-$DE1F: WRAM bank 1 nothing uses (the stack's
+B_DST     := $DE19          ; 2 bytes: BorderCopy's destination        bottom; $DE10-$DE13: bank $3E's; $C1D0-$C1FF: the entity slots')
+B_W       := $DE1B
+B_R       := $DE1C
+B_ROOM    := $DE1D
 CTX_ROOM  := $DD6A          ; the room whose context is in place for the entity loop (0: the current room)
 CTX_DX    := $DD6B          ; what was taken from Link's position for it
 CTX_DY    := $DD6C
@@ -482,6 +790,7 @@ BIAS_X    := $DD98          ; 3 x 2 bytes: dx * 160 - CAM_X (dx = -1, 0, 1)
 BIAS_Y    := $DDA0          ; 3 x 2 bytes: dy * 128 - CAM_Y
 
 BANK_SELF := $%(bank)02X
+ADVANCE   := $%(advance)04X  ; bank 2 AdvanceTransition (HOOK_CODE)
 MAP_W     := %(map_w)d     ; the window: the 3x3 rooms around the current one, in tiles
 MAP_H     := %(map_h)d
 ROOM_W    := 20
@@ -506,9 +815,22 @@ PART_N    := $DD3A
 PART_ROOM := $DD3B
 PART_BANK := $DD3C
 OLD_LOADED := $DD3D         ; 2 bytes
+GLIDE_T   := $DD3F          ; EdgeAhead: the camera target across, for GlideBit when the view looks straight on
 TILE_PTR  := $DDAA          ; 2 bytes
 ATTR_PTR  := $DDAC          ; 2 bytes
 WINROOMS  := $DDC0          ; 9 bytes: the window's rooms
+; ($DD70-$DD7B: patches/chestcolors.py, chest.asm)
+PREV_LX   := $DD7C          ; Link's position in the last frame (the camera follows his moves only)
+PREV_LY   := $DD7D
+ROW_LATER := $DD7E          ; non-zero: a column was drawn this frame, a new row waits for the next one
+CAM0_X    := $DD7F          ; the camera when the game's own room change (scrolling) started
+CAM0_Y    := $DD9E
+ANIM_ROOM := $DD9F          ; the room whose area's animated tiles group is set ($FF: none yet)
+MOVE_X    := $DDBE          ; how Link moved this frame (signed)
+MOVE_Y    := $DDBF
+EDGE      := $DDBD          ; EdgeAhead: bit 0 Link heads for a closed left/right side, bit 1 for a closed top/bottom
+EDGE_TX   := $DDBA          ; EdgeAhead: frames Link walked across (up/down) since bit 0 was set
+EDGE_TY   := $DDBB          ; and left/right since bit 1 was set
 ATTR_CACHE := $D400         ; WRAM bank 7: the current room's attribute table (1 KB)
 
     jp   FreeCamera         ; CODE_ADDR: every frame (bank $3E MainLoop)
@@ -541,9 +863,14 @@ FreeCamera:
     ret
 
 FreeCameraMain:
-    ld   a, [$DB95]         ; world gameplay only (other screens keep the scroll they have)
-    cp   $0B
-    ret  nz
+    ld   a, [$DB95]         ; world gameplay only (other screens keep the scroll they have, without the view's
+    cp   $0B                ; offsets: the map, the inventory... are drawn with them; ApplyCamera sets them again)
+    jr   z, .gameplay
+    xor  a
+    ld   [$C1BF], a         ; wScrollXOffset
+    ld   [$C156], a         ; wScreenShakeVertical
+    ret
+.gameplay:
     ld   a, [$DB96]
     cp   $07
     jp   nz, CameraOff
@@ -592,6 +919,7 @@ FreeCameraMain:
     cp   $02
     jr   z, .locked
     ; first frame of the transition: keep the view where it is, and the room as it is
+    call ClearBorders
     call RecordRoom
     ldh  a, [$FF96]
     ld   hl, CAM_X
@@ -604,15 +932,23 @@ FreeCameraMain:
     ld   a, $02
     ld   [ACTIVE], a
 .locked:
+    call AdvanceTransition
     call QuickRoomChange
-    jp   ApplyLocked
+    ld   a, [SLOW]
+    and  a
+    jp   z, ApplyLocked
+    ; the game's own room change (it scrolls to the new room): the view goes there from where it was along
+    ; with the game's scroll (the camera's offset shrinks as the scroll goes), instead of waiting and jumping to
+    ; the new room at the end
+    call SlowCamera
+    jp   ApplyCamera
 
 .noTransition:
     ld   a, [ACTIVE]
     and  a
     jr   z, .start
     cp   $02
-    jr   nz, .active
+    jp   nz, .active
     ld   a, [SLOW]
     and  a
     jr   z, .quickDone
@@ -620,7 +956,14 @@ FreeCameraMain:
     jr   .start
 .quickDone:
     call LockedCamera       ; the room change is done: the view stays where it was, from the new room's origin
-    jr   .active
+    ld   a, [DASH_RUN]      ; running with the boots: at the same speed (the room change's end cleared it)
+    and  a
+    jp   z, .active
+    ld   a, [DASH_SX]
+    ldh  [$FF9A], a
+    ld   a, [DASH_SY]
+    ldh  [$FF9B], a
+    jp   .active
 .start:
     call ClearRecords       ; no rooms kept from before
     xor  a
@@ -634,22 +977,402 @@ FreeCameraMain:
     xor  a
     ld   [CAM_X], a
     ld   [CAM_Y], a
+    ld   [ROW_LATER], a
+    ld   [EDGE], a
+    dec  a
+    ld   [ANIM_ROOM], a
+    ldh  a, [$FF98]
+    ld   [PREV_LX], a
+    ldh  a, [$FF99]
+    ld   [PREV_LY], a
+    ld   a, $FF
+    ld   [BORDER_OPEN], a
+    xor  a
+    ld   [LEDGE], a
     ld   a, ROOM_W
     ld   [ROOM_X0], a
+    ld   a, ROOM_H
+    ld   [ROOM_Y0], a
+    ld   a, ROOM_W
     ld   [DRAWN_L], a
     add  a, ROOM_W - 1
     ld   [DRAWN_R], a
     ld   a, ROOM_H
-    ld   [ROOM_Y0], a
     ld   [DRAWN_T], a
     add  a, ROOM_H - 1
     ld   [DRAWN_B], a
+    ld   a, [GLIDE_T]       ; KeepStart showed another animated tiles group as it scrolled: back to the area's
+    bit  7, a
+    jr   z, .keptAnim
+    and  $7F
+    ldh  [$FFA4], a
+    xor  a
+    ld   [GLIDE_T], a
+.keptAnim:
+    ld   a, [KEEP_MODE]     ; after a scroll that kept the view's offset: it stays
+    and  a
+    call nz, KeepEnd
 .active:
     ld   a, $01
     ld   [ACTIVE], a
+    ld   a, [$C14A]         ; wIsRunningWithPegasusBoots
+    ld   [DASH_RUN], a
+    ld   a, [$C14B]         ; wPegasusBootsChargeMeter
+    ld   [DASH_CHARGE], a
+    ldh  a, [$FF9A]         ; hLinkSpeedX
+    ld   [DASH_SX], a
+    ldh  a, [$FF9B]
+    ld   [DASH_SY], a
+    call LedgeCountdown
+    call AreaAnimation
+    call FillBorders
     call MoveCamera
     call ApplyCamera
     jp   Neighbours
+
+; After a jump off a ledge the bottom edge is the game's while Link is in the air and for 3 frames after (he lands
+; in the bottom row: the room below, with the game's hop over its top row, as without the camera)
+LedgeCountdown:
+    ld   hl, LEDGE
+    ld   a, [hl]
+    and  a
+    ret  z
+    ld   a, [$C146]         ; wIsLinkInTheAir
+    and  a
+    jr   z, .landed
+    ld   [hl], 4
+    ret
+.landed:
+    dec  [hl]
+    ret
+
+; The right and bottom borders of wRoomObjects ($FF: nothing) get the objects of the rooms next to the current one
+; there when the view shows them (its first column, its first row, the corner): BOUNDS_CODE lets Link go 12-14 pixels
+; past those edges, where he collides with what is drawn there.
+FillBorders:
+    ld   a, [OPENB + 5]
+    and  a
+    jr   z, .noRight
+    ld   a, $01
+.noRight:
+    ld   b, a
+    ld   a, [OPENB + 7]
+    and  a
+    jr   z, .noBelow
+    ld   a, $02
+.noBelow:
+    or   b
+    ld   b, a
+    ld   a, [OPENB + 8]
+    and  a
+    jr   z, .noCorner
+    ld   a, $04
+.noCorner:
+    or   b
+    ld   b, a
+    ldh  a, [$FFF6]
+    ld   hl, BORDER_ROOM
+    cp   [hl]
+    jr   nz, .fill
+    ld   a, [BORDER_OPEN]
+    cp   b
+    ret  z
+.fill:
+    push bc
+    call ClearBorders
+    pop  bc
+    ldh  a, [$FFF6]
+    ld   [BORDER_ROOM], a
+    ld   a, b
+    ld   [BORDER_OPEN], a
+    ld   a, [BORDER_OPEN]
+    rra
+    jr   nc, .below
+    ld   a, [WINROOMS + 5]
+    ld   de, $D71B
+    ld   bc, $0108          ; its first column
+    call BorderCopy
+.below:
+    ld   a, [BORDER_OPEN]
+    and  $02
+    jr   z, .corner
+    ld   a, [WINROOMS + 7]
+    ld   de, $D791
+    ld   bc, $0A01          ; its first row
+    call BorderCopy
+.corner:
+    ld   a, [BORDER_OPEN]
+    and  $04
+    jr   z, BorderWalls
+    ld   a, [WINROOMS + 8]
+    ld   de, $D79B
+    ld   bc, $0101
+    call BorderCopy
+; The borders keep the neighbours' walls only (WallMask): the rest is $FF, as the game has them. Link goes past
+; it into the room change, and meets it in that room (ledges, the cliffs' jump $E9, doors, stairs, pits...).
+BorderWalls:
+    ld   hl, $D71B
+    ld   de, 16
+    ld   c, 8
+    call .cells
+    ld   hl, $D791
+    ld   de, 1
+    ld   c, 11
+.cells:
+    push de
+    push hl
+    ld   a, [hl]
+    ld   e, a
+    rrca
+    rrca
+    rrca
+    and  $1F
+    ld   hl, WallMask       ; 32 bytes overworld, 32 indoors
+    add  a, l
+    ld   l, a
+    jr   nc, .noCarry
+    inc  h
+.noCarry:
+    ld   a, [WORLD]
+    and  a
+    jr   z, .overworld
+    ld   a, l
+    add  a, 32
+    ld   l, a
+    jr   nc, .overworld
+    inc  h
+.overworld:
+    ld   a, e
+    and  $07
+    inc  a
+    ld   d, a
+    ld   a, [hl]
+.bit:
+    dec  d
+    jr   z, .got
+    rrca
+    jr   .bit
+.got:
+    pop  hl
+    pop  de
+    rra                     ; carry: a wall
+    jr   c, .next
+    ld   [hl], $FF
+.next:
+    add  hl, de
+    dec  c
+    jr   nz, .cells
+    ret
+
+; The borders as the game has them ($FF): before a room change (the game loads the new room into them, and looks
+; at what is around it), and before they are filled again
+ClearBorders:
+    ld   a, $FF
+    ld   [BORDER_OPEN], a   ; (FillBorders fills them again)
+    ld   hl, $D71B
+    ld   de, 16
+    ld   c, 8
+.clearColumn:
+    ld   [hl], a
+    add  hl, de
+    dec  c
+    jr   nz, .clearColumn
+    ld   hl, $D791
+    ld   c, 11
+.clearRow:
+    ld   [hl+], a
+    dec  c
+    jr   nz, .clearRow
+    ret
+
+; Objects of room a (from its first one, b wide, c rows) -> de (rows 16 apart): from its record when Link changed
+; it, else from its map
+BorderCopy:
+    ld   [B_ROOM], a
+    ld   a, e
+    ld   [B_DST], a
+    ld   a, d
+    ld   [B_DST + 1], a
+    ld   a, b
+    ld   [B_W], a
+    ld   a, c
+    ld   [B_R], a
+    ld   a, [B_ROOM]
+    call FindRecord
+    jr   nc, .map
+    call RecordAddr         ; de = the record: its 80 objects first (10 a row, REC_BANK)
+    ld   h, d
+    ld   l, e
+    ld   a, [B_DST]
+    ld   e, a
+    ld   a, [B_DST + 1]
+    ld   d, a
+    ld   a, [B_R]
+    ld   c, a
+.row:
+    ld   a, [B_W]
+    ld   b, a
+    push hl
+    push de
+.byte:
+    ld   a, REC_BANK
+    ldh  [$FF70], a
+    ld   a, [hl+]
+    ldh  [$FFD9], a
+    ld   a, $01
+    ldh  [$FF70], a
+    ldh  a, [$FFD9]
+    ld   [de], a
+    inc  de
+    dec  b
+    jr   nz, .byte
+    pop  de
+    pop  hl
+    ld   a, l
+    add  a, 10
+    ld   l, a
+    jr   nc, .source
+    inc  h
+.source:
+    ld   a, e
+    add  a, 16
+    ld   e, a
+    jr   nc, .destination
+    inc  d
+.destination:
+    dec  c
+    jr   nz, .row
+    ret
+.map:
+    ld   a, [B_ROOM]
+    call RoomMap
+    push af
+    ld   hl, ROOM_W * ROOM_H * 2
+    add  hl, de
+    ld   a, [B_DST]
+    ld   e, a
+    ld   a, [B_DST + 1]
+    ld   d, a
+    ld   a, [B_W]
+    ld   b, a
+    ld   a, 10
+    sub  b
+    ldh  [$FFD7], a         ; source: rows 10 apart
+    ld   a, 16
+    sub  b
+    ldh  [$FFD8], a         ; destination: 16 apart
+    ld   a, [B_R]
+    ld   c, a
+    pop  af
+    jp   FARCOPY
+
+; Once a room is loaded: the animated tiles group of its area (one that shows all of its rooms right), when it is
+; not the room's own (AreaAnim: $FF). Only then, so that what the game sets later (events) stays.
+AreaAnimation:
+    ld   c, $00             ; the side the camera looks to: bit 0 right (CAM_X > 0), bit 1 down (CAM_Y > 0)
+    ld   a, [CAM_X]
+    and  a
+    jr   z, .left
+    bit  7, a
+    jr   nz, .left
+    inc  c
+.left:
+    ld   a, [CAM_Y]
+    and  a
+    jr   z, .up
+    bit  7, a
+    jr   nz, .up
+    set  1, c
+.up:
+    ldh  a, [$FFF6]
+    ld   hl, ANIM_ROOM
+    cp   [hl]
+    jr   nz, .changed
+    ld   a, [ANIM_SIDE]
+    cp   c
+    ret  z
+.changed:
+    ldh  a, [$FFF6]
+    ld   [hl], a
+    ld   e, a
+    ld   a, c
+    ld   [ANIM_SIDE], a
+    ld   a, [WORLD]
+    ld   d, a
+    ld   hl, AreaAnim       ; (world, room, group per side)..., $FF
+.look:
+    ld   a, [hl+]
+    cp   $FF
+    ret  z
+    cp   d
+    jr   nz, .next
+    ld   a, [hl]
+    cp   e
+    jr   nz, .next
+    inc  hl
+    ld   b, $00
+    add  hl, bc
+    ld   a, [hl]
+    ldh  [$FFA4], a
+    ret
+.next:
+    ld   a, l
+    add  a, 5
+    ld   l, a
+    jr   nc, .look
+    inc  h
+    jr   .look
+
+; 00:0D5B (bank 0 maps this bank for it), e = an overworld room: a = the tileset to load (TILESET_KEEP: the one
+; loaded stays), e = the one loaded (hWorldTileset). A room that uses none of its tileset's tiles (TsKey bit 7) keeps
+; an overworld one ($1C-$3E; indoors: $00-$1A), else its own.
+TilesetPick:
+    ld   d, $00
+    ld   hl, TsKey
+    add  hl, de
+    ldh  a, [$FF94]
+    ld   e, a
+    ld   a, [hl]
+    bit  7, a
+    ret  z
+    and  $7F
+    ld   d, a
+    ld   a, e
+    cp   $1C
+    jr   c, .own
+    cp   $40
+    jr   nc, .own
+    ld   a, $0F             ; TILESET_KEEP
+    ret
+.own:
+    ld   a, d
+    ret
+
+; A room change that started this frame: its first states (room, tiles, scroll targets) now, in bank 2 (they
+; would take a frame each)
+AdvanceTransition:
+    ld   a, [$C124]
+    and  a
+    ret  z
+    cp   $04
+    ret  nc
+    ld   [ADVANCED], a
+    ld   a, [$DBAF]         ; wCurrentBank: the bank the game's routines go back to (bank 2's, as callsw does)
+    push af
+    ld   a, $02
+    ld   [$DBAF], a
+    call .call
+    pop  af
+    ld   [$DBAF], a
+    ret
+.call:
+    ld   a, BANK_SELF
+    push af
+    ld   de, $0973          ; pop af / ld [rSelectROMBank], a / ret
+    push de
+    ld   hl, ADVANCE
+    ld   a, $02
+    jp   $3AA6              ; ld [rSelectROMBank], a / jp hl
 
 ; The game's room change scrolls 160/128 pixels in 40/32 frames. Between two rooms of the block it is not needed
 ; (the view does not move): once the new room is loaded and the scroll targets are set (state 4), put the scroll
@@ -663,9 +1386,6 @@ QuickRoomChange:
     ld   a, [SLOW]
     and  a
     ret  nz
-    ld   a, [$C146]         ; wIsLinkInTheAir: a jump off a ledge lands where the game's own scroll takes him
-    and  a
-    jr   nz, .slow
     ; the room next door the view shows? (not when it does not fit, or when the game sent Link elsewhere)
     ld   a, [$C125]
     ld   e, a
@@ -687,8 +1407,16 @@ QuickRoomChange:
     and  a
     jr   nz, .quick
 .slow:
+    call SlowReload
+    call KeepStart
+    xor  a
+    ld   [ADVANCED], a
     ld   a, $01
     ld   [SLOW], a
+    ld   a, [CAM_X]
+    ld   [CAM0_X], a
+    ld   a, [CAM_Y]
+    ld   [CAM0_Y], a
     ret
 .quick:
     ; the view has to look towards the new room: the camera's offset from it fits in a byte (a closed corner
@@ -736,7 +1464,663 @@ QuickRoomChange:
     ldh  a, [c]
     add  a, [hl]            ; the same place in the new room (the game moves him 3.6 more in the last step)
     ldh  [c], a
+    ld   a, [LEDGE]         ; off a ledge down: the game's scroll takes him 8 more over the top row (its hop)
+    and  a
+    jr   z, .noLedge
+    ld   a, [$C125]
+    cp   $03
+    jr   nz, .noLedge
+    ldh  a, [$FF99]
+    add  a, 8
+    ldh  [$FF99], a
+.noLedge:
+    ld   a, [DASH_RUN]      ; a run with the boots goes on
+    ld   [$C14A], a
+    ld   a, [DASH_CHARGE]
+    ld   [$C14B], a
     jp   ConvertEntities
+
+; The game's own room change (its scroll) to a room whose entities the camera had loaded (LoadRoomEntitiesHook:
+; the game loaded none): the camera's go, the game loads them as it does (the camera starts over after the scroll)
+SlowReload:
+    ldh  a, [$FFF6]
+    call BlockIndex
+    ret  c
+    call LoadedBit
+    and  [hl]
+    ret  z
+    ld   e, $00             ; the room's live entities
+.live:
+    ld   d, $00
+    ld   hl, $C3E0
+    add  hl, de
+    ldh  a, [$FFF6]
+    cp   [hl]
+    jr   nz, .liveNext
+    ld   hl, $C3A0
+    add  hl, de
+    ld   a, [hl]
+    cp   $09                ; (Link's things stay)
+    jr   c, .liveNext
+    ld   hl, $C280
+    add  hl, de
+    ld   [hl], d
+.liveNext:
+    inc  e
+    ld   a, e
+    cp   16
+    jr   nz, .live
+    ld   a, $04             ; its shadows (PAGE_BANK, PAGES: the room rows)
+    ldh  [$FF70], a
+    ld   hl, $D000 + $1E0
+    ld   c, 32
+.page:
+    ldh  a, [$FFF6]
+    cp   [hl]
+    jr   nz, .pageNext
+    push hl
+    ld   de, $FEA0          ; (the status row: $80 - $1E0)
+    add  hl, de
+    ld   [hl], $00
+    pop  hl
+.pageNext:
+    inc  l
+    ld   a, l
+    and  $0F
+    jr   nz, .samePage
+    ld   de, $300 - 16      ; page 1 -> page 2
+    add  hl, de
+.samePage:
+    dec  c
+    jr   nz, .page
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   hl, $37FE          ; LoadRoomEntities (moved a room the way of the change, as the game does)
+    jp   CallBank0
+
+; a = a direction (right 0, left 1, up 2, down 3): carry when the view can keep its offset across that axis as the
+; game scrolls that way: it can glide (GlideBit), and the new room can look that way (its OpenMask). b = that
+; offset. Keeps de (changes hl, c).
+KeepBit:
+    push af
+    call GlideBit
+    pop  hl                 ; h: the direction
+    ret  nc
+    push de
+    ld   e, h
+    ld   d, $00
+    ld   hl, RoomStep
+    add  hl, de
+    ld   a, [CENTER]
+    add  a, [hl]
+    ld   l, a               ; the new room
+    ld   a, e
+    cp   $02
+    ld   c, 1 << 1          ; across a scroll right/left: up (bit 1) / down (bit 6); up/down: left 3 / right 4
+    ld   d, 1 << 6
+    jr   c, .bits
+    ld   c, 1 << 3
+    ld   d, 1 << 4
+.bits:
+    bit  7, b
+    jr   nz, .side
+    ld   c, d
+.side:
+    ld   a, l
+    ld   hl, OpenMask
+    add  a, l
+    ld   l, a
+    jr   nc, .mask
+    inc  h
+.mask:
+    ld   a, [hl]
+    pop  de
+    and  c
+    ret  z
+    scf
+    ret
+; a = a direction (right 0, left 1, up 2, down 3): carry when the view can glide back to the new room as the game
+; scrolls that way (GlideEdge of the room Link leaves, on the side the view looks to); b = that offset. Keeps de.
+GlideBit:
+    ld   hl, GlideEdge
+    ld   c, a
+    ld   a, [WORLD]
+    and  a
+    ret  nz
+    ld   a, c
+    cp   $02
+    ld   a, [CAM_Y]
+    jr   c, .across
+    ld   a, [CAM_X]
+.across:
+    ld   b, a
+    and  a
+    jr   nz, .offset
+    ld   a, [GLIDE_T]       ; looking straight on: where it goes (EdgeAhead), else nothing to keep
+    ld   b, a
+.offset:
+    ld   a, b
+    and  a
+    ret  z
+    rlca
+    cpl
+    and  $01                ; 1: the down/right side
+    sla  c
+    add  a, c
+    inc  a
+    ld   c, a
+    ld   a, $80
+.bit:
+    rlca
+    dec  c
+    jr   nz, .bit
+    push de
+    ld   e, a               ; the bit
+    ld   a, [CENTER]        ; the room Link leaves (the window's: hMapRoom can be the new one already)
+    add  a, l
+    ld   l, a
+    jr   nc, .table
+    inc  h
+.table:
+    ld   a, [hl]
+    and  e
+    pop  de
+    ret  z
+    scf
+    ret
+
+; The game's own room change starts (QuickRoomChange): the view keeps its offset across it when it can (KeepBit),
+; the room of the window in that corner gets drawn as the scroll shows it (KeepDraw)
+KeepStart:
+    xor  a
+    ld   [KEEP_MODE], a
+    ld   a, [$C125]         ; only into the room next door (not when the game sent Link elsewhere)
+    ld   e, a
+    ld   d, a
+    ld   hl, RoomStep
+    add  a, l
+    ld   l, a
+    jr   nc, .step
+    inc  h
+.step:
+    ld   a, [CENTER]
+    add  a, [hl]
+    ld   b, a
+    ldh  a, [$FFF6]
+    cp   b
+    ret  nz
+    ld   a, d
+    call KeepBit
+    jr   c, .keep
+    ld   a, d               ; it cannot keep it: it glides back as the game scrolls (what shows gets drawn)
+    call GlideBit
+    ret  nc
+    ld   a, $80
+    ld   [KEEP_MODE], a
+.keep:
+    ld   a, b
+    ld   [KEEP_CAM], a
+    ld   a, [$C125]
+    ld   e, a
+    ld   d, $00
+    ld   hl, KeepCorner     ; the corner: by the direction, + by the side
+    add  hl, de
+    ld   c, [hl]
+    bit  7, b
+    jr   nz, .corner
+    ld   a, e
+    cp   $02
+    ld   a, 6               ; below (a scroll right or left)
+    jr   c, .side
+    ld   a, 2               ; on the right (a scroll up or down)
+.side:
+    add  a, c
+    ld   c, a
+.corner:
+    ld   a, c
+    inc  a
+    ld   hl, KEEP_MODE      ; (bit 7: gliding)
+    or   [hl]
+    ld   [hl], a
+    push bc                 ; the new room's animated tiles for the side the view looks to (AreaAnimation)
+    push de
+    ld   a, [$C125]
+    cp   $02
+    ld   c, $00
+    ld   a, [KEEP_CAM]
+    jr   nc, .animX
+    bit  7, a
+    jr   nz, .anim
+    ld   c, $02             ; below (CAM_Y > 0)
+    jr   .anim
+.animX:
+    bit  7, a
+    jr   nz, .anim
+    ld   c, $01             ; to the right
+.anim:
+    call AreaAnimation.up
+    ld   a, [$C125]         ; a group that shows the rooms the scroll shows, for that scroll (KeepAnim): GLIDE_T
+    add  a, a               ; keeps the area's (bit 7) till it ends (MoveCamera does not run, nor EdgeAhead)
+    ld   e, a
+    ld   a, [KEEP_CAM]
+    rlca
+    cpl
+    and  $01
+    add  a, e
+    ld   e, a               ; direction * 2 + side
+    ld   a, [CENTER]
+    ld   d, a
+    ld   hl, KeepAnim       ; (room, direction * 2 + side, group)..., $FF
+.look:
+    ld   a, [hl+]
+    cp   $FF
+    jr   z, .done
+    cp   d
+    ld   a, [hl+]
+    jr   nz, .next
+    cp   e
+    jr   nz, .next
+    ldh  a, [$FFA4]
+    or   $80
+    ld   [GLIDE_T], a
+    ld   a, [hl]
+    ldh  [$FFA4], a
+    jr   .done
+.next:
+    inc  hl
+    jr   .look
+.done:
+    pop  de
+    pop  bc
+    ld   e, c
+    ld   hl, OPENB
+    add  hl, de
+    ld   [hl], $01
+    ; the game's BG origin (wBGOrigin) is the new room's already: the block's too (DrawSegment; .start resets it)
+    ld   a, [$C125]
+    ld   e, a
+    ld   hl, KeepOrigin
+    add  hl, de
+    ld   a, [hl]
+    cp   $02
+    ld   hl, ROOM_X0
+    jr   c, .origin
+    ld   hl, ROOM_Y0
+.origin:
+    ld   a, e
+    ld   e, ROOM_W
+    and  a
+    jr   z, .add
+    ld   e, $100 - ROOM_W
+    dec  a
+    jr   z, .add
+    ld   e, $100 - ROOM_H
+    dec  a
+    jr   z, .add
+    ld   e, ROOM_H
+.add:
+    ld   a, [hl]
+    add  a, e
+    ld   [hl], a
+    ret
+
+; a = how far the game's scroll went (pixels): the columns (a scroll right/left) or rows (up/down) of the corner
+; room the view shows by now get drawn (block coordinates: the old room at 20-39, 16-31)
+KeepDraw:
+    ld   d, a
+    ; the game's column/row of the scroll (UpdateBGRegion) is at the start of both draw buffers without their size
+    ; (the size can be an older command's, the game writes over it): after it, not over it
+    ld   hl, $D600
+    call .after
+    ld   hl, $DC90
+    call .after
+    ld   a, [$C125]
+    and  a
+    jr   z, .right
+    dec  a
+    jr   z, .left
+    dec  a
+    jr   z, .up
+    ld   a, [CAM_Y]         ; down: rows to (128 + CAM_Y + done + 127) / 8
+    ld   bc, 255
+    call .need
+    cp   MAP_H
+    jr   c, .downNeed
+    ld   a, MAP_H - 1
+.downNeed:
+    ld   e, a
+.downLoop:
+    ld   a, [DRAWN_B]
+    cp   e
+    ret  nc
+    inc  a
+    call .row
+    ret  nc
+    ld   hl, DRAWN_B
+    inc  [hl]
+    jr   .downLoop
+.up:
+    ld   a, 128             ; up: rows from (128 + CAM_Y - done) / 8
+    sub  d
+    ld   c, a
+    ld   b, $00
+    ld   d, b
+    ld   a, [CAM_Y]
+    call .need
+    ld   e, a
+.upLoop:
+    ld   a, [DRAWN_T]
+    cp   e
+    ret  z
+    ret  c
+    dec  a
+    call .row
+    ret  nc
+    ld   hl, DRAWN_T
+    dec  [hl]
+    jr   .upLoop
+.right:
+    ld   a, [CAM_X]         ; right: columns to (160 + CAM_X + done + 159) / 8
+    ld   bc, 319
+    call .need
+    cp   MAP_W
+    jr   c, .rightNeed
+    ld   a, MAP_W - 1
+.rightNeed:
+    ld   e, a
+.rightLoop:
+    ld   a, [DRAWN_R]
+    cp   e
+    ret  nc
+    inc  a
+    call .column
+    ret  nc
+    ld   hl, DRAWN_R
+    inc  [hl]
+    jr   .rightLoop
+.left:
+    ld   a, 160             ; left: columns from (160 + CAM_X - done) / 8
+    sub  d
+    ld   c, a
+    ld   b, $00
+    ld   d, b
+    ld   a, [CAM_X]
+    call .need
+    ld   e, a
+.leftLoop:
+    ld   a, [DRAWN_L]
+    cp   e
+    ret  z
+    ret  c
+    dec  a
+    call .column
+    ret  nc
+    ld   hl, DRAWN_L
+    dec  [hl]
+    jr   .leftLoop
+; hl = a draw buffer's size: $17 when the game's command is in it (3 + 20 tiles, $13/$93, the end at $17)
+.after:
+    push hl
+    inc  hl
+    ld   a, [hl+]
+    and  a
+    jr   z, .notGame
+    inc  hl
+    ld   a, [hl]
+    and  $7F
+    cp   $13
+    jr   nz, .notGame
+    ld   bc, $17 - 2        ; (keeps d)
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    jr   nz, .notGame
+    pop  hl
+    ld   [hl], $17
+    ret
+.notGame:
+    pop  hl
+    ret
+; a = a signed offset: a = (bc + a + d) / 8 (keeps de)
+.need:
+    ld   l, a
+    ld   h, $00
+    bit  7, a
+    jr   z, .positive
+    dec  h
+.positive:
+    add  hl, bc
+    ld   c, d
+    ld   b, $00
+    add  hl, bc
+    srl  h
+    rr   l
+    srl  h
+    rr   l
+    srl  h
+    rr   l
+    ld   a, l
+    ret
+; block column a, in the corner room's rows only (DrawColumn); carry: done. Keeps e.
+.column:
+    ld   c, a
+    ld   a, [DRAWN_T]
+    ld   b, a
+    ld   a, [DRAWN_B]
+    push af
+    push bc
+    ld   a, [KEEP_CAM]
+    bit  7, a
+    jr   z, .rowsBelow
+    ld   a, ROOM_H - 1
+    ld   [DRAWN_B], a
+    jr   .drawColumn
+.rowsBelow:
+    ld   a, ROOM_H * 2
+    ld   [DRAWN_T], a
+.drawColumn:
+    ld   a, c
+    push de
+    call DrawColumn
+    pop  de
+    sbc  a, a
+    ld   c, a
+    pop  hl                 ; (h: DRAWN_T)
+    ld   a, h
+    ld   [DRAWN_T], a
+    pop  af
+    ld   [DRAWN_B], a
+    ld   a, c
+    rla
+    ret
+; block row a, in the corner room's columns only (DrawRow); carry: done. Keeps e.
+.row:
+    ld   c, a
+    ld   a, [DRAWN_L]
+    ld   b, a
+    ld   a, [DRAWN_R]
+    push af
+    push bc
+    ld   a, [KEEP_CAM]
+    bit  7, a
+    jr   z, .columnsRight
+    ld   a, ROOM_W - 1
+    ld   [DRAWN_R], a
+    jr   .drawRow
+.columnsRight:
+    ld   a, ROOM_W * 2
+    ld   [DRAWN_L], a
+.drawRow:
+    ld   a, c
+    push de
+    call DrawRow
+    pop  de
+    sbc  a, a
+    ld   c, a
+    pop  hl
+    ld   a, h
+    ld   [DRAWN_L], a
+    pop  af
+    ld   [DRAWN_R], a
+    ld   a, c
+    rla
+    ret
+
+; The camera starts over after a scroll that kept the view's offset (.start): that offset, and the rows/columns of
+; the room next to the new one there are drawn (KeepDraw)
+KeepEnd:
+    ld   a, [KEEP_MODE]
+    ld   b, a
+    xor  a
+    ld   [KEEP_MODE], a
+    bit  7, b
+    ret  nz                 ; it glided back: the view is the room's
+    ld   a, [$C125]
+    cp   $02
+    ld   a, [KEEP_CAM]
+    jr   nc, .vertical
+    ld   [CAM_Y], a
+    bit  7, a
+    jr   z, .below
+    sra  a
+    sra  a
+    sra  a
+    add  a, ROOM_H
+    ld   [DRAWN_T], a
+    ret
+.below:
+    add  a, 7
+    sra  a
+    sra  a
+    sra  a
+    add  a, ROOM_H * 2 - 1
+    ld   [DRAWN_B], a
+    ret
+.vertical:
+    ld   [CAM_X], a
+    bit  7, a
+    jr   z, .right
+    sra  a
+    sra  a
+    sra  a
+    add  a, ROOM_W
+    ld   [DRAWN_L], a
+    ret
+.right:
+    add  a, 7
+    sra  a
+    sra  a
+    sra  a
+    add  a, ROOM_W * 2 - 1
+    ld   [DRAWN_R], a
+    ret
+
+SideStep:                   ; by the window index of a side: the room there
+    db   0, $F0, 0, $FF, 0, $01, 0, $10
+KeepDir:                    ; EdgeAhead's side index -> direction
+    db   0, 2, 0, 1, 0, 0, 0, 3
+KeepCorner:                 ; per direction: the corner's column (a scroll right/left) or row * 3 (up/down)
+    db   2, 0, 0, 6
+KeepOrigin:                 ; per direction: (the axis: below 2 X)
+    db   0, 1, 2, 3
+
+; The game's own room change: CAM = CAM0 * (scroll left to go) / (whole scroll), so that the view goes from where
+; it was to the new room as the game scrolls (the camera is 0 when the scroll ends)
+SlowCamera:
+    ld   a, [$C125]         ; wRoomTransitionDirection: right, left, up, down
+    ld   e, a
+    cp   $02
+    ld   c, 160
+    ld   a, [$C12C]         ; wRoomTransitionTargetScrollX
+    ld   hl, $FF96
+    jr   c, .axis
+    ld   c, 128
+    ld   a, [$C12D]         ; wRoomTransitionTargetScrollY
+    ld   hl, $FF97
+.axis:
+    ld   b, a
+    ld   a, e
+    and  a
+    jr   z, .increasing
+    cp   $03
+    jr   z, .increasing
+    ld   a, [hl]            ; left, up: the scroll goes down to the target
+    sub  b
+    jr   .left
+.increasing:
+    ld   a, b
+    sub  [hl]
+.left:
+    cp   c
+    jr   c, .inRange
+    ld   a, c               ; (not started, or beyond)
+.inRange:
+    ld   b, a               ; scroll left to go
+    ld   a, [CAM0_X]
+    call ScaleOffset
+    ld   [CAM_X], a
+    ld   a, [CAM0_Y]
+    call ScaleOffset
+    ld   [CAM_Y], a
+    ld   a, [KEEP_MODE]     ; keeping the offset across the scroll: it stays, what comes into view gets drawn
+    and  a
+    ret  z
+    bit  7, a
+    jr   nz, .keepDraw      ; gliding back: as scaled
+    ld   a, [$C125]
+    cp   $02
+    ld   a, [KEEP_CAM]
+    jr   nc, .keepX
+    ld   [CAM_Y], a
+    jr   .keepDraw
+.keepX:
+    ld   [CAM_X], a
+.keepDraw:
+    ld   a, c
+    sub  b
+    jp   KeepDraw
+; a = a signed offset: a * b / c (signed), keeps b, c
+ScaleOffset:
+    push bc
+    bit  7, a
+    push af
+    jr   z, .positive
+    cpl
+    inc  a
+.positive:
+    ld   e, a
+    ld   d, $00
+    ld   hl, $0000
+    ld   a, b
+.mul:
+    and  a
+    jr   z, .div
+    srl  a
+    jr   nc, .noAdd
+    add  hl, de
+.noAdd:
+    sla  e
+    rl   d
+    jr   .mul
+.div:
+    ld   b, $FF
+.sub:
+    inc  b
+    ld   a, l
+    sub  c
+    ld   l, a
+    ld   a, h
+    sbc  $00
+    ld   h, a
+    jr   nc, .sub
+    pop  af
+    ld   a, b
+    jr   z, .done
+    cpl
+    inc  a
+.done:
+    pop  bc
+    ret
 
 RoomStep:                   ; the room next door: right, left, up, down
     db   $01, $FF, $F0, $10
@@ -747,6 +2131,10 @@ QuickCamRange:              ; the camera byte and its range (+$80) that works: r
     db   LOW(CAM_X), $00, $80 - 33, 0
     db   LOW(CAM_Y), $00, $80 - 1, 0
     db   LOW(CAM_Y), $80, $FF, 0
+OldRoomX:
+    db   160, 256 - 160, 0, 0
+OldRoomY:
+    db   0, 0, 128, 128
 QuickRoomChangeTable:
     db   $96, $FC, 256 - (160 - 4), 0      ; right
     db   $96, $04, 160 - 4, 0              ; left
@@ -755,7 +2143,74 @@ QuickRoomChangeTable:
 
 ApplyLocked:
     call LockedCamera
-    jp   ApplyCamera
+    ld   a, [SLOW]
+    and  a
+    jp   nz, ApplyCamera
+    ld   a, [$C124]
+    cp   $04
+    jp   nz, ApplyCamera
+    ; a quick room change's frame: the sprites were drawn by an entity loop that ran in the old room
+    ; (HOME_ROOM: the room change started after it) or in the new one; the background, Link (drawn in the VBlank
+    ; interrupt) and the view go by the scroll, a step short of its target (QuickRoomChange). The sprites go by
+    ; the target in the new room's coordinates (the view the next frame has: the entities are where they are
+    ; in their rooms), or in the old room's: a room further
+    ld   a, [$C12C]         ; wRoomTransitionTargetScrollX/Y
+    ld   b, a
+    ldh  a, [$FF96]
+    sub  b
+    ld   d, a               ; the step to come, X
+    ld   a, [$C12D]
+    ld   b, a
+    ldh  a, [$FF97]
+    sub  b
+    ld   e, a
+    ld   a, [HOME_ROOM]
+    ld   b, a
+    ldh  a, [$FFF6]
+    cp   b
+    jr   z, .sprites
+    ld   a, [$C125]         ; direction: right, left, up, down
+    ld   c, a
+    ld   b, $00
+    ld   hl, OldRoomX
+    add  hl, bc
+    ld   a, [hl]
+    add  a, d
+    ld   d, a
+    ld   hl, OldRoomY
+    add  hl, bc
+    ld   a, [hl]
+    add  a, e
+    ld   e, a
+.sprites:
+    push de
+    ld   hl, CAM_X
+    ld   a, [hl]
+    add  a, d
+    ld   [hl+], a
+    ld   a, [hl]
+    add  a, e
+    ld   [hl], a
+    call ApplyCamera
+    pop  de
+    ld   hl, CAM_X
+    ld   a, [hl]
+    sub  d
+    ld   [hl+], a
+    ld   [$C1BF], a         ; wScrollXOffset
+    ld   a, [hl]
+    sub  e
+    ld   [hl], a
+    ld   [$C156], a         ; wScreenShakeVertical
+    ld   hl, $C13C          ; Link's offsets (ApplyCamera)
+    ld   a, [hl]
+    add  a, d
+    ld   [hl], a
+    ld   hl, $C13B
+    ld   a, [hl]
+    add  a, e
+    ld   [hl], a
+    jp   CameraBias         ; the next frame's entity loop: by the view
 
 LockedCamera:
     ld   a, [LOCK_X]
@@ -776,7 +2231,7 @@ CameraOff:
     jr   nz, .off
     ld   a, [$C124]
     and  a
-    jr   nz, ApplyLocked
+    jp   nz, ApplyLocked
 .off:
 CameraReset:
     call ClearRecords       ; the game changes rooms its own way: rooms grow back
@@ -813,17 +2268,32 @@ MoveCamera:
     call StepTowards
     jp   .moved
 .noDialog:
-    ; target X = Link X - 80, Y = Link Y - 72 (0 on a side without a room that fits in the view)
+    ; target X = Link X - 80, Y = Link Y - 72: the view is centred on Link (0 on a side without a room that fits
+    ; in the view: it stops at that edge, and the game scrolls to that room itself)
+    ldh  a, [$FF98]
+    ld   hl, PREV_LX
+    sub  [hl]
+    ld   [MOVE_X], a
     ldh  a, [$FF98]
     sub  80
     ld   de, (3 << 8) | 5   ; window index of the room on the left, on the right
     call Target
     ld   [TX], a
     ldh  a, [$FF99]
+    ld   hl, PREV_LY
+    sub  [hl]
+    ld   [MOVE_Y], a
+    ldh  a, [$FF99]
     sub  72
     ld   de, (1 << 8) | 7   ; up, down
     call Target
     ld   [TY], a
+    ldh  a, [$FF98]
+    ld   [PREV_LX], a
+    ldh  a, [$FF99]
+    ld   [PREV_LY], a
+    call EdgeAhead
+    ld   a, [TY]
     ; looking into a corner: the room there must fit too, or the smaller move goes
     and  a
     jr   z, .targets
@@ -848,6 +2318,33 @@ MoveCamera:
     ld   a, [hl]
     and  a
     jr   nz, .targets
+    ; the axis on which Link walks towards the side it looks at goes on, before one he stands still on, before one
+    ; he walks away from it on: the other goes back (0 towards, 1 still, 2 away)
+    ld   a, [MOVE_Y]
+    ld   d, $01
+    and  a
+    jr   z, .yStill
+    xor  b
+    rlca
+    and  $01
+    add  a, a
+    ld   d, a
+.yStill:
+    ld   a, [MOVE_X]
+    ld   e, $01
+    and  a
+    jr   z, .xStill
+    xor  c
+    rlca
+    and  $01
+    add  a, a
+    ld   e, a
+.xStill:
+    ld   a, d
+    cp   e
+    jr   c, .keepY
+    jr   nz, .noVertical
+.stillOrBoth:
     ; the camera already looks along one side: that stays, the other waits
     ld   a, [CAM_X]
     and  a
@@ -895,6 +2392,7 @@ MoveCamera:
     ld   hl, CAM_Y
     call StepTowards
 .moved:
+    call CornerClamp
 
     ; Columns: left = ROOM_X0 + (CAM_X >> 3), right = ROOM_X0 + ((CAM_X + 159) >> 3)
     ld   a, [CAM_X]
@@ -938,9 +2436,13 @@ MoveCamera:
     ld   a, [OLD_X]
     ld   [CAM_X], a
 .columnDone:
-    ; a column was drawn (or not): the rows wait for the next frame
-    ld   a, [OLD_Y]
-    ld   [CAM_Y], a
+    ; a column was drawn (or not): the vertical move goes on unless it needs a new row (that waits for the next
+    ; frame: one draw a frame)
+    ld   a, $01
+    ld   [ROW_LATER], a
+    call .rows
+    xor  a
+    ld   [ROW_LATER], a
     ret
 
 .rows:
@@ -962,6 +2464,9 @@ MoveCamera:
     cp   d
     jr   z, .topSame
     jr   c, .topSame
+    ld   a, [ROW_LATER]
+    and  a
+    jr   nz, .rowFailed
     ld   a, d
     call DrawRow
     jr   nc, .rowFailed
@@ -970,6 +2475,9 @@ MoveCamera:
     ld   a, [DRAWN_B]
     cp   e
     jr   nc, .rowDone
+    ld   a, [ROW_LATER]
+    and  a
+    jr   nz, .rowFailed
     ld   a, e
     call DrawRow
     jr   nc, .rowFailed
@@ -982,6 +2490,333 @@ MoveCamera:
 .rowFailed:
     ld   a, [OLD_Y]
     ld   [CAM_Y], a
+    ret
+
+; The view never shows a closed corner of an area that is not a rectangle (AREA_UNIONS): when it would, the
+; smaller of the two offsets goes (the one that just started to grow, as the other goes back)
+CornerClamp:
+    ld   a, [CAM_X]
+    and  a
+    ret  z
+    ld   b, a
+    ld   a, [CAM_Y]
+    and  a
+    ret  z
+    ld   c, a
+    xor  a                  ; corner index: up-left 0, up-right 2, down-left 6, down-right 8
+    bit  7, c
+    jr   nz, .up
+    ld   a, 6
+.up:
+    bit  7, b
+    jr   nz, .left
+    add  a, 2
+.left:
+    ld   e, a
+    ld   d, $00
+    ld   hl, OPENB
+    add  hl, de
+    ld   a, [hl]
+    and  a
+    ret  nz
+    ld   a, b
+    bit  7, a
+    jr   z, .xPositive
+    cpl
+    inc  a
+.xPositive:
+    ld   d, a
+    ld   a, c
+    bit  7, a
+    jr   z, .yPositive
+    cpl
+    inc  a
+.yPositive:
+    cp   d
+    ld   hl, CAM_Y
+    jr   c, .zero
+    ld   hl, CAM_X
+.zero:
+    ld   [hl], $00
+    ret
+
+; Link walks towards a side whose room does not fit in the view (the game will scroll there itself): in the last
+; 40 pixels the other axis goes back to the room, so that the game's scroll starts from a view of the room only
+; (during the scroll the game copies the new room a line a frame, in the frames the draw buffers are empty: the
+; side strip of the new room could not be drawn). It stays so while Link stands still or gets nudged along a wall,
+; until he walks away from that side, or along it for 16 frames.
+EdgeAhead:
+    ld   a, [MOVE_X]
+    ld   b, a
+    ld   a, [MOVE_Y]
+    ld   c, a
+    ldh  a, [$FF98]
+    ld   d, a
+    ld   e, $00             ; bit 0, EDGE_TX: left/right
+    call .axis
+    ld   a, c
+    ld   c, b
+    ld   b, a
+    ldh  a, [$FF99]
+    ld   d, a
+    ld   e, $01             ; bit 1, EDGE_TY: up/down
+    call .axis
+    ; the other axis goes back to the room as he nears that side's exit: by his distance to it, in the last 36
+    ; pixels (the view gets there as he does, not all at once)
+    ld   hl, EDGE
+    bit  0, [hl]
+    jr   z, .noX
+    ldh  a, [$FF98]         ; left/right: exits at X < 4 / >= 156
+    cp   80
+    jr   c, .left
+    ld   b, a
+    ld   a, 156
+    sub  b
+    jr   .xDistance
+.left:
+    sub  4
+.xDistance:
+    ld   hl, TY
+    call .scaleTarget
+.noX:
+    ld   hl, EDGE
+    bit  1, [hl]
+    ret  z
+    ldh  a, [$FF99]         ; up/down: exits at Y < 12 / >= 132
+    cp   72
+    jr   c, .up
+    ld   b, a
+    ld   a, 132
+    sub  b
+    jr   .yDistance
+.up:
+    sub  12
+.yDistance:
+    ld   hl, TX
+; [hl] = [hl] * a / 36 (a: Link's distance to the exit, 0-36)
+.scaleTarget:
+    bit  7, a
+    jr   z, .notBelow
+    xor  a
+.notBelow:
+    cp   36
+    jr   c, .inZone
+    ld   a, 36
+.inZone:
+    ld   b, a
+    ld   c, 36
+    ld   a, [hl]
+    push hl
+    call ScaleOffset
+    pop  hl
+    ld   [hl], a
+    ret
+; b = the move along the axis, c = across, d = Link's position on it, e = 0 (X) / 1 (Y). Keeps bc.
+.axis:
+    ld   a, b
+    and  a
+    jr   nz, .moving
+    ld   a, c
+    and  a
+    ret  z                  ; standing still: as it was
+    ld   hl, EDGE_TX        ; walking across: 16 frames, then that side is let go
+    ld   a, l
+    add  a, e
+    ld   l, a
+    inc  [hl]
+    ld   a, [hl]
+    cp   16
+    ret  c
+    jp   .clear
+.moving:
+    ; towards a side in its last 40 pixels (X: < 40 / >= 120, Y: < 48 / >= 96)?
+    bit  7, b
+    jr   nz, .negative
+    ld   a, e
+    and  a
+    ld   a, 160 - 40
+    jr   z, .positiveLimit
+    ld   a, 136 - 40
+.positiveLimit:
+    ld   l, a
+    ld   a, d
+    cp   l
+    jp   c, .clear
+    ld   a, e
+    and  a
+    ld   a, 5               ; right
+    jr   z, .side
+    ld   a, 7               ; down
+    jr   .side
+.negative:
+    ld   a, e
+    and  a
+    ld   a, 40
+    jr   z, .negativeLimit
+    ld   a, 8 + 40
+.negativeLimit:
+    ld   l, a
+    ld   a, d
+    cp   l
+    jp   nc, .clear
+    ld   a, e
+    and  a
+    ld   a, 3               ; left
+    jr   z, .side
+    ld   a, 1               ; up
+.side:
+    push de
+    ld   e, a
+    ld   d, $00
+    ld   hl, OPENB
+    add  hl, de
+    ld   a, [hl]
+    and  a
+    jr   z, .closedSide
+    ; that room fits, but the view looks along the other axis towards a closed corner (an area that is not a
+    ; rectangle, AREA_UNIONS), or that room cannot look that way (its side there is another area's): as from a
+    ; closed side, the other axis goes back (the room change is quick then, the view level with that room)
+    push bc
+    ld   a, e
+    cp   3
+    jr   z, .horizontal
+    cp   5
+    jr   z, .horizontal
+    ld   a, [CAM_X]         ; up 1 / down 7: corner -1 / +1, its side left (bit 3) / right (bit 4)
+    ld   bc, ($FF << 8) | (1 << 3)
+    bit  7, a
+    jr   nz, .across
+    ld   bc, ($01 << 8) | (1 << 4)
+    jr   .across
+.horizontal:
+    ld   a, [CAM_Y]         ; left 3 / right 5: corner -3 / +3, its side up (bit 1) / down (bit 6)
+    ld   bc, ($FD << 8) | (1 << 1)
+    bit  7, a
+    jr   nz, .across
+    ld   bc, ($03 << 8) | (1 << 6)
+.across:
+    and  a
+    jr   z, .noExitBC       ; looking straight on
+    ld   a, e
+    add  a, b
+    add  a, LOW(OPENB)
+    ld   l, a
+    ld   h, HIGH(OPENB)
+    ld   a, [hl]
+    and  a
+    jr   z, .exitBC         ; the corner does not fit
+    ld   a, [WORLD]
+    and  a
+    jr   nz, .noExitBC
+    ld   hl, SideStep       ; that room: hMapRoom + -16, -1, +1, +16 (by the side 1, 3, 5, 7)
+    ld   a, e
+    add  a, l
+    ld   l, a
+    jr   nc, .step
+    inc  h
+.step:
+    ldh  a, [$FFF6]
+    add  a, [hl]
+    add  a, LOW(OpenMask)
+    ld   l, a
+    ld   a, HIGH(OpenMask)
+    adc  a, $00
+    ld   h, a
+    ld   a, [hl]
+    and  c
+    jr   z, .exitBC
+.noExitBC:
+    pop  bc                 ; heading for a room that fits: the other axis no longer goes back for a closed side
+    xor  a                  ; (the view has to look into that room for a quick change)
+    ld   [EDGE], a
+    jr   .noExit
+.exitBC:
+    pop  bc
+    jr   .exit
+.closedSide:
+    push bc                 ; the game will scroll that way: the view keeps the other axis when the rooms on that
+    ld   hl, KeepDir        ; side fit with the new one (KeepEdge, GlideEdge: KeepDraw draws them as it scrolls)
+    add  hl, de
+    ld   a, [hl]
+    push af
+    cp   $02                ; where the view goes across (TY for a scroll right/left, TX up/down)
+    ld   a, [TY]
+    jr   c, .target
+    ld   a, [TX]
+.target:
+    ld   [GLIDE_T], a
+    pop  af
+    call GlideBit           ; (keeping it: gliding too)
+    push af
+    xor  a
+    ld   [GLIDE_T], a
+    pop  af
+    pop  bc
+    jp   c, .noExit
+    ld   a, [WORLD]
+    and  a
+    jr   nz, .exit          ; indoors: any side
+    srl  e                  ; can Link leave the room that way? (ExitMask: bit = window index >> 1)
+    inc  e
+    ld   a, $80
+.bit:
+    rlca
+    dec  e
+    jr   nz, .bit
+    ld   e, a
+    ldh  a, [$FFF6]
+    ld   hl, ExitMask
+    add  a, l
+    ld   l, a
+    jr   nc, .noCarry
+    inc  h
+.noCarry:
+    ld   a, [hl]
+    and  e
+    jr   nz, .exit
+.noExit:
+    pop  de
+    jp   .clear
+.exit:
+    pop  de
+    ld   hl, EDGE_TX        ; that side is closed: the other axis goes back to the room
+    ld   a, l
+    add  a, e
+    ld   l, a
+    ld   [hl], $00
+    ld   a, e
+    inc  a
+    ld   hl, EDGE
+    or   [hl]
+    ld   [hl], a
+    ret
+.clear:
+    ld   a, e
+    inc  a
+    cpl
+    ld   hl, EDGE
+    and  [hl]
+    ld   [hl], a
+    ret
+
+; a = WORLD (1-4), de = a room (low byte): its OpenMask indoors (SlotOpen of its first slot; 0: none). Keeps bc.
+IndoorOpen:
+    ld   hl, IndoorSlot
+    dec  a
+    add  a, h
+    ld   h, a
+    add  hl, de
+    ld   a, [hl]
+    cp   $FF
+    jr   z, .none
+    ld   e, a
+    ld   d, $00
+    ld   hl, SlotOpen
+    add  hl, de
+    ld   a, [hl]
+    ret
+.none:
+    xor  a
     ret
 
 ; a = a target offset, d/e = window index of the room before/after: a, or 0 when that room is not in the view
@@ -1076,6 +2911,16 @@ DrawRow:
 ; Room in both draw command buffers for a column or row (split up to 4 times: BG wrap, rooms)? Carry set when
 ; there is.
 CheckSpace:
+    ld   a, [KEEP_MODE]     ; KeepDraw: the corner's strip (11 tiles at most, split once), after the game's own
+    and  a
+    jr   z, .free
+    ld   a, [$DC90]
+    cp   $2C - 18
+    ret  nc
+    ld   a, [$D600]
+    cp   $F4 - 18
+    ret
+.free:
     ld   a, [$DC90]         ; wDrawCommandsVRAM1Size
     cp   $2C - 21 - 12
     ret  nc                 ; no carry: full
@@ -1591,8 +3436,13 @@ EmitHeader:
 ; coordinates and that room's objects for collisions. Its sprites are then moved to where that room is on screen.
 ; When Link changes room, the old room's entities become shadows and the new room's shadows the room's entities.
 ; ---------------------------------------------------------------------------------------------------------------
-SHADOWS   := $D000          ; WRAM bank 7: 16 entries of 64 bytes
-OAM_SNAP  := $D400          ; WRAM bank 7: wDynamicOAMBuffer before a shadow runs
+PAGES     := $D000          ; WRAM bank 4: entity pages 1 and 2 ($D000, $D300), laid out like the 48 tables at
+PAGE_BANK := $04            ; $C200 (16 slots each): they run every frame (EntityLoop), the slots' tables swapped
+PAGE_NO   := $DDBC          ; EntityLoop: the page whose entities are in the slots' tables (0: the game's own)
+PAGE_OAM  := $DDCA          ; RunPages: wOAMNextAvailableSlot before the last page entity drew
+PAGE_USED := $DDCB          ; and wC3C1 (the dynamic sprite bytes used this frame)
+FLUSH_ON  := $DDCC          ; EntityLoop: what each entity draws goes to the extra sprites (helper 4)
+HIDE      := $DE0C          ; the entity that drew last has sprite sheets that are not loaded: its sprites go
 OBJ_SAVE  := $C0A0          ; the current room's 80 objects while a shadow runs (unused WRAM, fixed bank)
 SLOT_SAVE := $C0F0          ; slot statuses before loading a room's entities
 
@@ -1725,15 +3575,17 @@ SetCenter:
     ld   a, [CENTER]
     ld   c, a
     ld   b, $00
-    ld   hl, AttrLo
-    add  hl, bc
-    ld   e, [hl]
     ld   hl, AttrHi
     add  hl, bc
     ld   d, [hl]
-    ld   hl, AttrBank
+    ld   hl, AttrBank       ; bits 6-7: the address' low byte >> 5
     add  hl, bc
     ld   a, [hl]
+    and  $C0
+    rrca
+    ld   e, a
+    ld   a, [hl]
+    and  $3F
 .attrBank:
     ldh  [$FFD9], a         ; (no push: the stack is in the WRAM bank that switches)
     ld   h, d
@@ -1780,14 +3632,16 @@ ResetEntities:
     ld   [CTX_ROOM], a
     inc  a
     ld   [SORT_TIME], a
-    ld   a, $07
+    ld   a, PAGE_BANK
     ldh  [$FF70], a
-    ld   hl, SHADOWS + 8    ; status (wEntitiesStatusTable = table 8)
-    ld   de, 64
+    ld   hl, PAGES + $80    ; the status rows (wEntitiesStatusTable = table 8)
+    ld   de, PAGES + $380
+    xor  a
     ld   c, 16
 .clear:
-    ld   [hl], $00
-    add  hl, de
+    ld   [hl+], a
+    ld   [de], a
+    inc  de
     dec  c
     jr   nz, .clear
     ld   a, $01
@@ -1829,6 +3683,8 @@ Sort:
     ld   hl, $C3A0
     add  hl, bc
     ld   a, [hl]
+    cp   $09                ; Link's things (arrows, boomerang, bombs...) stay
+    jr   c, .liveNext
     ld   [SPR_TYPE], a
     ld   hl, $C3E0
     add  hl, bc
@@ -1859,30 +3715,25 @@ Sort:
 .shadow:
     ld   [SH_ENTRY], a
     call ShadowEntry
-    ld   a, $07
+    ld   a, PAGE_BANK
     ldh  [$FF70], a
-    ld   a, l
-    add  a, 8
-    ld   e, a
-    ld   d, h
-    ld   a, [de]            ; status
+    push hl
+    ld   de, $80
+    add  hl, de
+    ld   a, [hl]            ; status
     and  a
     jr   z, .shadowFree
-    ld   b, a
-    ld   a, l
-    add  a, 30
-    ld   e, a
-    ld   a, [de]
-    ld   c, a               ; room
-    ld   a, l
-    add  a, 26
-    ld   e, a
-    ld   a, [de]
-    ld   b, a               ; type
+    ld   de, $1A0 - $80
+    add  hl, de
+    ld   b, [hl]            ; type
+    ld   de, $40
+    add  hl, de
+    ld   c, [hl]            ; room
+    pop  hl
     ld   d, [hl]            ; X
-    inc  hl
+    set  4, l
     ld   e, [hl]            ; Y
-    dec  hl
+    res  4, l
     ld   a, $01
     ldh  [$FF70], a
     ld   a, b
@@ -1900,12 +3751,13 @@ Sort:
     call ShadowToSlot
     jr   .shadowNext
 .shadowFree:
+    pop  hl
     ld   a, $01
     ldh  [$FF70], a
 .shadowNext:
     ld   a, [SH_ENTRY]
     add  a, 4
-    cp   16
+    cp   32
     jr   c, .shadow
     ret
 
@@ -2171,8 +4023,14 @@ LoadOneNeighbour:
     ld   d, a
     ld   a, [de]
     ldh  [$FFF8], a
+    ld   a, [$C125]         ; wRoomTransitionDirection: the game moves new entities a room that way (for a room
+    push af                 ; change's scroll); 4: where they are
+    ld   a, $04
+    ld   [$C125], a
     ld   hl, $37FE          ; LoadRoomEntities
     call CallBank0
+    pop  af
+    ld   [$C125], a
     ld   a, [SAVE_ROOM]
     ldh  [$FFF6], a
     ld   a, [SAVE_RST]
@@ -2212,50 +4070,15 @@ CallBank0:
     push de
     jp   hl
 
-; Slot a -> a free shadow (or gone when there is none); the slot becomes free
+; Slot a -> a free page entry (or gone when there is none); the slot becomes free
 SlotToShadow:
     ld   c, a
     ld   b, $00
     call FreeShadow
     jr   nc, .clear
-    ; hl = shadow entry: copy the 48 tables
-    ld   a, [HELPERS]
-    and  a
-    jr   z, .rom
-    ld   a, c
-    ld   [PARAMS], a
-    ld   a, $C2
-    ld   [PARAMS + 1], a
-    ld   a, l
-    ld   [PARAMS + 2], a
-    ld   a, h
-    ld   [PARAMS + 3], a
-    ld   a, $07
-    ld   de, $3001          ; 48 rows of 1
-    ld   b, $10             ; strides 16, 1
-    call CopyTables
-    jr   .clear
-.rom:
-    ld   de, $C200
-    ld   a, e
-    add  a, c
-    ld   e, a
-    ld   a, $07
-    ldh  [$FF70], a
-    ld   b, 48
-.copy:
-    ld   a, [de]
-    ld   [hl+], a
-    ld   a, e
-    add  a, $10
-    ld   e, a
-    jr   nc, .noCarry
-    inc  d
-.noCarry:
-    dec  b
-    jr   nz, .copy
-    ld   a, $01
-    ldh  [$FF70], a
+    ld   e, c
+    ld   d, $C2             ; slot c's 48 tables -> the entry's
+    call CopyRows48
 .clear:
     ld   b, $00
     ld   hl, $C280
@@ -2263,24 +4086,28 @@ SlotToShadow:
     ld   [hl], b
     ret
 
-; hl = a free shadow entry, carry. No carry: none.
+; hl = a free page entry, carry. No carry: none. bc kept.
 FreeShadow:
-    ld   a, $07
+    ld   a, PAGE_BANK
     ldh  [$FF70], a
-    ld   hl, SHADOWS
-    ld   de, 64
     push bc
-    ld   c, 16
+    ld   hl, PAGES + $80    ; the status rows
+    ld   c, 32
 .find:
-    push hl
-    ld   a, l
-    add  a, 8
-    ld   l, a
     ld   a, [hl]
-    pop  hl
     and  a
     jr   z, .found
-    add  hl, de
+    inc  l
+    ld   a, l
+    and  $0F
+    jr   nz, .next
+    ld   a, l               ; past page 1's: page 2's
+    sub  $10
+    ld   l, a
+    inc  h
+    inc  h
+    inc  h
+.next:
     dec  c
     jr   nz, .find
     pop  bc
@@ -2289,100 +4116,69 @@ FreeShadow:
     and  a
     ret
 .found:
+    ld   a, l
+    sub  $80
+    ld   l, a
     pop  bc
     ld   a, $01
     ldh  [$FF70], a
     scf
     ret
 
-; The emulator's copy command between a slot's 48 tables and a shadow: PARAMS 0-3 = source, destination; d rows
-; of e bytes; b = $10: slot -> shadow, $01: shadow -> slot; a = the shadow's WRAM bank.
-CopyTables:
-    push af
-    ld   a, e
-    ld   [PARAMS + 4], a
-    ld   a, d
-    ld   [PARAMS + 5], a
-    ld   a, b
-    cp   $10
-    jr   nz, .toSlot
-    ld   [PARAMS + 6], a    ; slot -> shadow: source stride 16, destination 1, destination bank
-    ld   a, $01
-    ld   [PARAMS + 7], a
-    xor  a
-    ld   [PARAMS + 8], a
-    pop  af
-    ld   [PARAMS + 9], a
-    jr   .go
-.toSlot:
-    ld   a, $01             ; shadow -> slot: source stride 1, destination 16, source bank
-    ld   [PARAMS + 6], a
-    ld   a, $10
-    ld   [PARAMS + 7], a
-    xor  a
-    ld   [PARAMS + 9], a
-    pop  af
-    ld   [PARAMS + 8], a
-.go:
-    ld   a, $02
-    ldh  [$FF7F], a
-    ret
-
-; Shadow entry hl -> slot c (the shadow becomes free)
-ShadowToSlot:
-    ld   a, [HELPERS]
-    and  a
-    jr   z, .rom
-    ld   a, l
-    ld   [PARAMS], a
-    ld   a, h
-    ld   [PARAMS + 1], a
-    ld   a, c
-    ld   [PARAMS + 2], a
-    ld   a, $C2
-    ld   [PARAMS + 3], a
-    ld   a, $07
-    ld   de, $3001
-    ld   b, $01
-    push hl
-    call CopyTables
-    pop  hl
-    ld   a, $07
+; 48 bytes 16 apart, de -> hl (one side in a page: WRAM bank 4). bc kept.
+CopyRows48:
+    ld   a, PAGE_BANK
     ldh  [$FF70], a
-    ld   a, l
-    add  a, 8
-    ld   l, a
-    ld   [hl], $00          ; the shadow is free
-    ld   a, $01
-    ldh  [$FF70], a
-    ret
-.rom:
-    ld   de, $C200
-    ld   a, e
-    add  a, c
-    ld   e, a
-    ld   a, $07
-    ldh  [$FF70], a
-    push hl
+    push bc
     ld   b, 48
 .copy:
-    ld   a, [hl+]
-    ld   [de], a
+    ld   a, [de]
+    ld   [hl], a
     ld   a, e
     add  a, $10
     ld   e, a
-    jr   nc, .noCarry
+    jr   nc, .de
     inc  d
-.noCarry:
+.de:
+    ld   a, l
+    add  a, $10
+    ld   l, a
+    jr   nc, .hl
+    inc  h
+.hl:
     dec  b
     jr   nz, .copy
-    pop  hl
-    ld   a, l
-    add  a, 8
-    ld   l, a
-    ld   [hl], $00          ; the shadow is free
+    pop  bc
     ld   a, $01
     ldh  [$FF70], a
+    ret
+
+; Page entry hl -> slot c (the entry becomes free). Table $C3C0 is not an entity table (the game's variables:
+; wOAMNextAvailableSlot, the light level at $C3CC...): its byte stays as it was.
+ShadowToSlot:
+    ld   b, $00
+    ld   d, h
+    ld   e, l
+    ld   hl, $C3C0
+    add  hl, bc
+    ld   a, [hl]
+    push af
+    push de
+    ld   hl, $C200
+    add  hl, bc
+    call CopyRows48
+    pop  hl
+    ld   a, PAGE_BANK
+    ldh  [$FF70], a
+    ld   de, $80
+    add  hl, de
+    ld   [hl], $00          ; the entry is free
+    ld   a, $01
+    ldh  [$FF70], a
+    pop  af
+    ld   hl, $C3C0
+    add  hl, bc
+    ld   [hl], a
     ret
 
 ; c = a free slot (counting down, like the game), carry. No carry: none.
@@ -2404,19 +4200,16 @@ FreeSlot:
     scf
     ret
 
-; hl = shadow entry SH_ENTRY
+; hl = page entry SH_ENTRY (0-31): page 1 + SH_ENTRY / 16, slot SH_ENTRY mod 16
 ShadowEntry:
     ld   a, [SH_ENTRY]
     ld   l, a
-    ld   h, $00
-    add  hl, hl
-    add  hl, hl
-    add  hl, hl
-    add  hl, hl
-    add  hl, hl
-    add  hl, hl
-    ld   de, SHADOWS
-    add  hl, de
+    and  $0F
+    bit  4, l
+    ld   l, a
+    ld   h, HIGH(PAGES)
+    ret  z
+    ld   h, HIGH(PAGES) + 3
     ret
 
 ; The entity loop (00:39EE, through bank $3E FreeCameraLoop), instead of the game's: the current room's entities
@@ -2439,7 +4232,26 @@ EntityLoop:
     ld   [HOME_ROOM], a
     xor  a
     ld   [LOOP_ROOM], a
+    ld   a, [HELPERS]       ; with the helpers, every entity's sprites become extra sprites: no flicker
+    ld   [FLUSH_ON], a
+    call FlushStart
     call LoopPass
+    call RoomPasses
+    call RestoreHome
+    call FlushLast
+    call RunPages
+    xor  a
+    ld   [FLUSH_ON], a
+    ret
+.all:
+    xor  a
+    ld   [FLUSH_ON], a
+    ld   a, $FF
+    ld   [LOOP_ROOM], a
+    jp   LoopPass
+
+; The passes of the neighbour rooms' entities
+RoomPasses:
     ld   c, $00
 .room:
     ld   b, $00
@@ -2466,12 +4278,256 @@ EntityLoop:
     ld   a, c
     cp   9
     jr   nz, .room
-.done:
-    jp   RestoreHome
-.all:
-    ld   a, $FF
+    ret
+
+; Pages 1 and 2 (with the emulator's helpers, not during a room transition): each page's tables are swapped with
+; the slots' (helper 5) and its entities run like the slots' (the current room's pass, then room by room). What
+; each draws goes to the extra sprites (helper 4): no limit of 24 sprites, or 10 a line.
+RunPages:
+    ld   a, [HELPERS]
+    and  a
+    ret  z
+    ld   a, [$C124]
+    and  a
+    jr   z, .run0
+    cp   $04                ; a room change's first frame (the camera still free): the entities stay in view
+    ret  nz
+    ld   a, [ACTIVE]
+    dec  a
+    ret  nz
+.run0:
+    ld   a, $01
+.page:
+    ld   [PAGE_NO], a
+    call PageStatus
+    ld   a, PAGE_BANK
+    ldh  [$FF70], a
+    ld   c, 16
+.any:
+    ld   a, [hl+]
+    and  a
+    jr   nz, .run
+    dec  c
+    jr   nz, .any
+    ld   a, $01
+    ldh  [$FF70], a
+    jr   .nextPage
+.run:
+    ld   a, $01
+    ldh  [$FF70], a
+    call ExchangePage
+    call FlushStart
+    xor  a
     ld   [LOOP_ROOM], a
-    jp   LoopPass
+    call LoopPass
+    call RoomPasses
+    call RestoreHome
+    call FlushLast
+    call ExchangePage
+.nextPage:
+    ld   a, [PAGE_NO]
+    inc  a
+    cp   3
+    jr   c, .page
+    xor  a
+    ld   [PAGE_NO], a
+    ret
+
+; hl = the status row of page PAGE_NO
+PageStatus:
+    ld   hl, PAGES + $80
+    ld   a, [PAGE_NO]
+    dec  a
+    ret  z
+    ld   hl, PAGES + $380
+    ret
+
+; Swap page PAGE_NO's tables with the slots' (not table $C3C0: the game's variables)
+ExchangePage:
+    call PageStatus
+    xor  a
+    ld   [PARAMS], a
+    ld   [PARAMS + 2], a
+    ld   [PARAMS + 8], a
+    ld   a, $C2
+    ld   [PARAMS + 1], a
+    ld   a, h
+    ld   [PARAMS + 3], a
+    ld   a, 16
+    ld   [PARAMS + 4], a
+    ld   [PARAMS + 6], a
+    ld   [PARAMS + 7], a
+    ld   a, 28              ; tables $C200-$C3B0
+    ld   [PARAMS + 5], a
+    ld   a, PAGE_BANK
+    ld   [PARAMS + 9], a
+    ld   a, $05
+    ldh  [$FF7F], a
+    ld   a, $D0             ; tables $C3D0-$C4F0
+    ld   [PARAMS], a
+    ld   [PARAMS + 2], a
+    ld   a, $C3
+    ld   [PARAMS + 1], a
+    inc  h
+    ld   a, h
+    ld   [PARAMS + 3], a
+    ld   a, 19
+    ld   [PARAMS + 5], a
+    ld   a, $05
+    ldh  [$FF7F], a
+    ret
+
+; A page entity runs (AnimateSlot, bc = the slot): what the one before drew goes to the extra sprites first. Its
+; sprite sheets not loaded: it waits.
+PageAnimate:
+    ld   a, [FLUSH_ON]
+    and  a
+    jp   z, AnimateSlot
+    call FlushLast
+    ld   hl, $C3E0
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    jr   z, .run            ; (0: the current room's)
+    ld   a, [HOME_ROOM]     ; (hMapRoom is the context's: the entity's room)
+    cp   [hl]
+    jr   z, .run
+    ld   e, [hl]
+    ld   hl, $C3A0
+    add  hl, bc
+    ld   a, [hl]
+    ld   [SPR_TYPE], a
+    ld   a, e
+    call SpritesMissing
+    jr   nc, .run
+    ld   a, $01             ; its sprite sheets are not loaded: it runs, unseen (one that waits can hold up
+    ld   [HIDE], a          ; the game: a bomb that does not explode...)
+.run:
+    ld   a, [$C3C0]
+    ld   [PAGE_OAM], a
+    ld   [OAM_START], a     ; (MoveForeignSprites)
+    ld   a, [$C3C1]
+    ld   [PAGE_USED], a
+    jp   AnimateSlot
+
+; Before the entities draw (FLUSH_ON): what the dynamic sprites hold goes to the extra sprites, and each entity
+; draws from the first one (its sprites never go past the end of the buffer: the game would put the second of a pair
+; at sprite 36, outside it)
+FlushStart:
+    ld   a, [FLUSH_ON]
+    and  a
+    ret  z
+    jp   FlushAll
+
+; The dynamic sprites the last entity drew (from PAGE_OAM to wOAMNextAvailableSlot, around the end of the buffer)
+; -> the extra sprites, and their slots free again. bc kept.
+FlushLast:
+    ld   a, [FLUSH_ON]
+    and  a
+    ret  z
+    ld   a, [PAGE_OAM]
+    ld   e, a
+    ld   a, [$C3C0]
+    sub  e
+    jr   z, .reset
+    jr   nc, .bytes
+    add  a, $60
+.bytes:
+    ld   d, a               ; bytes
+    ld   a, [PAGE_OAM]
+    ld   e, a
+    ld   a, $60
+    sub  e                  ; bytes to the end of the buffer
+    cp   d
+    jr   nc, .one
+    push af
+    call FlushRange         ; e .. the end
+    pop  af
+    ld   e, a
+    ld   a, d
+    sub  e
+    ld   d, a
+    ld   e, $00             ; then from the start
+.one:
+    ld   a, d
+    call FlushRange
+.reset:
+    xor  a
+    ld   [HIDE], a
+    ld   a, [PAGE_OAM]
+    ld   [$C3C0], a
+    ld   a, [PAGE_USED]
+    ld   [$C3C1], a
+    ret
+
+; All 24 dynamic sprites -> the extra sprites. bc kept.
+FlushAll:
+    xor  a
+    ld   [HIDE], a
+    ld   e, $00
+    ld   a, $60
+    call FlushRange
+    xor  a
+    ld   [$C3C0], a
+    ld   [$C3C1], a
+    ld   [PAGE_OAM], a
+    ld   [PAGE_USED], a
+    ret
+
+; Dynamic sprites from byte e, a bytes -> the extra sprites (helper 4, with their ROOMCODE); with HIDE, gone (and
+; their ROOMCODE). bc, de kept.
+FlushRange:
+    srl  a
+    srl  a
+    ld   [PARAMS + 3], a
+    ld   a, [HIDE]
+    and  a
+    jr   nz, .hide
+    ld   a, e
+    srl  a
+    srl  a
+    add  a, 12
+    ld   [PARAMS + 2], a
+    ld   a, LOW(ROOMCODE)
+    ld   [PARAMS], a
+    ld   a, HIGH(ROOMCODE)
+    ld   [PARAMS + 1], a
+    ld   a, $04
+    ldh  [$FF7F], a
+    ret
+.hide:
+    push bc
+    push de
+    ld   a, [PARAMS + 3]
+    and  a
+    jr   z, .hidden
+    ld   b, a               ; sprites
+    ld   a, e
+    srl  a
+    srl  a
+    ld   c, a               ; the first one in the dynamic buffer
+.hideOne:
+    ld   a, c
+    cp   24
+    jr   nc, .hidden
+    add  a, LOW(ROOMCODE)
+    ld   l, a
+    ld   h, HIGH(ROOMCODE)
+    ld   [hl], $00
+    ld   a, c
+    add  a, a
+    add  a, a
+    add  a, $30
+    ld   l, a
+    ld   h, $C0             ; wDynamicOAMBuffer + 4 * index: Y = 0
+    ld   [hl], $00
+    inc  c
+    dec  b
+    jr   nz, .hideOne
+.hidden:
+    pop  de
+    pop  bc
+    ret
 
 ; Run the entities of LOOP_ROOM (0: the current room's pass, $FF: all of them), slot 15 to 0 like the game
 LoopPass:
@@ -2504,7 +4560,7 @@ LoopPass:
     pop  bc
     jr   nc, .next          ; a block room's: its room's pass (or it waits)
 .run:
-    call AnimateSlot
+    call PageAnimate
     jr   .next
 .foreign:
     cp   [hl]
@@ -2522,7 +4578,7 @@ LoopPass:
     call EnsureObjects
     ld   a, [$C3C0]         ; wOAMNextAvailableSlot
     ld   [OAM_START], a
-    call AnimateSlot
+    call PageAnimate
     push bc
     call MoveForeignSprites
     pop  bc
@@ -2535,6 +4591,9 @@ LoopPass:
 ; Entity c of room [hl] (the current room or one next to it). Carry: it waits this frame. Off screen (by 16
 ; pixels at least: bigger sprites), an active entity runs every other frame only. hl kept.
 Throttled:
+    ld   a, [$C124]         ; a room change: every entity runs (the game moves them all by its scroll step, and
+    and  a                  ; ConvertEntities undoes that for all of them)
+    ret  nz
     ldh  a, [$FFE7]         ; hFrameCounter
     add  a, c
     rra
@@ -2777,20 +4836,26 @@ EnterRoom:
     ld   d, a
     ld   a, [de]
     ldh  [$FFF8], a
-    ld   a, [SH_DX]         ; Link: -160 per room to the right
-    call Times160
+    ldh  a, [$FF98]         ; Link: -160 per room to the right (ContextShift)
+    ld   c, a
+    ld   e, 160
+    ld   a, [SH_DX]
+    call ContextShift
+    ld   a, b
     ld   [CTX_DX], a
-    ld   b, a
     ldh  a, [$FF98]
     sub  b
     ldh  [$FF98], a
     ldh  a, [$FF9F]
     sub  b
     ldh  [$FF9F], a
+    ldh  a, [$FF99]
+    ld   c, a
+    ld   e, 128
     ld   a, [SH_DY]
-    call Times128
+    call ContextShift
+    ld   a, b
     ld   [CTX_DY], a
-    ld   b, a
     ldh  a, [$FF99]
     sub  b
     ldh  [$FF99], a
@@ -2816,6 +4881,43 @@ EnterRoom:
     and  a
     ret
 
+; a = the room's side (-1, 0, 1), c = Link's position on that axis, e = a room's size there: b = what to take from
+; his position, the room's offset, or less when he would be more than 32 pixels outside that room: in 8 bits he
+; would wrap around to its other side, where its entities would meet him (he stays 32 pixels out, that side)
+ContextShift:
+    ld   b, $00
+    and  a
+    ret  z
+    bit  7, a
+    jr   nz, .before
+    ld   b, e               ; the room after (right, below): at c - size, at least -32
+    ld   a, e
+    sub  32
+    ld   d, a
+    ld   a, c
+    cp   d
+    ret  nc
+    add  a, 32
+    ld   b, a
+    ret
+.before:
+    ld   a, c               ; the room before (left, above): at c + size, at most size + 32
+    cp   33
+    jr   nc, .far
+    ld   a, e
+    cpl
+    inc  a
+    ld   b, a
+    ret
+.far:
+    ld   a, e
+    add  a, 32
+    ld   d, a
+    ld   a, c
+    sub  d
+    ld   b, a
+    ret
+
 ; Back to the current room's context (bc kept)
 RestoreHome:
     ld   a, [CTX_ROOM]
@@ -2826,6 +4928,7 @@ RestoreHome:
     ret  z
     xor  a
     ld   [OBJ_ROOM], a
+    ld   [HOME_SAVED], a    ; (page entities of the current room can change them after this)
     push bc
     ld   hl, OBJ_SAVE
     ld   de, $D711
@@ -3033,6 +5136,14 @@ ConvertEntities:
     ld   hl, UndoStepY
     add  hl, de
     ld   c, [hl]
+    ld   a, [ADVANCED]      ; the entities ran before the room change got to its scroll: nothing to undo
+    and  a
+    jr   z, .undo
+    xor  a
+    ld   [ADVANCED], a
+    ld   b, a
+    ld   c, a
+.undo:
     ld   hl, NewRoomOffsetX
     add  hl, de
     ld   a, [hl]
@@ -3133,20 +5244,20 @@ ConvertEntities:
     cp   16
     jr   nz, .live
 
-    ; the shadows of far rooms are dropped
+    ; the page entries of far rooms are dropped
     xor  a
 .shadows:
     ld   [SH_ENTRY], a
     call ShadowEntry
-    ld   a, $07
+    ld   de, $80
+    add  hl, de
+    ld   a, PAGE_BANK
     ldh  [$FF70], a
+    ld   b, [hl]            ; status
     push hl
-    ld   de, 8
+    ld   de, $1E0 - $80
     add  hl, de
-    ld   b, [hl]
-    ld   de, 30 - 8
-    add  hl, de
-    ld   c, [hl]
+    ld   c, [hl]            ; room
     pop  hl
     ld   a, $01
     ldh  [$FF70], a
@@ -3158,17 +5269,15 @@ ConvertEntities:
     call FarRoom
     pop  hl
     jr   nc, .shadowNext
-    ld   a, $07
+    ld   a, PAGE_BANK
     ldh  [$FF70], a
-    ld   de, 8
-    add  hl, de
     ld   [hl], $00
     ld   a, $01
     ldh  [$FF70], a
 .shadowNext:
     ld   a, [SH_ENTRY]
     inc  a
-    cp   16
+    cp   32
     jr   nz, .shadows
     jp   RestoreRecords
 
@@ -3545,7 +5654,7 @@ StatusHi:
 
 ; a = a room -> a = the ROM bank of its map (tiles, attributes, objects), de = its address. The map of its other
 ; layout once its status says so (wOverworldRoomStatus, WRAM bank 1: a bombed cave entrance, Eagle's Tower open...;
-; VarRoom/VarMask from the build). Changes bc, hl.
+; VarIndex/VarList from the build). Changes bc, hl.
 RoomMap:
     ld   c, a
     ld   b, $00
@@ -3606,38 +5715,49 @@ RoomMap:
     add  a, INDOOR_BANK
     ret
 .overworld:
-    ld   hl, VarRoom
+    ld   hl, VarIndex       ; the room's other layout: VarList entry (5 bytes), $FF: none
     add  hl, bc
     ld   a, [hl]
     cp   $FF
     jr   z, .normal
+    ld   l, a
+    ld   h, $00
+    ld   d, h
+    ld   e, l
+    add  hl, hl
+    add  hl, hl
+    add  hl, de
+    ld   de, VarList
+    add  hl, de
+    ld   a, [hl+]           ; whose wOverworldRoomStatus
     ld   e, a
     ld   d, HIGH($D800)
     ld   a, [de]
-    ld   hl, VarMask
-    add  hl, bc
-    and  [hl]
+    and  [hl]               ; its bits
     jr   z, .normal
-    ld   hl, VarLo
-    add  hl, bc
+    inc  hl
+    ld   a, [hl+]           ; bank, address
     ld   e, [hl]
-    ld   hl, VarHi
-    add  hl, bc
+    inc  hl
     ld   d, [hl]
-    ld   hl, VarBank
-    add  hl, bc
-    ld   a, [hl]
     ret
 .normal:
-    ld   hl, MapLo
-    add  hl, bc
+    ld   a, c               ; room n is map n: bank MAPS_BANK + n / ROOMS_PER_BANK, MapAddr[n %% ROOMS_PER_BANK]
+    ld   d, $%(maps_bank)02X - 1
+.bank:
+    inc  d
+    sub  %(rooms_per_bank)d
+    jr   nc, .bank
+    add  a, %(rooms_per_bank)d
+    add  a, a
+    ld   l, a
+    ld   h, $00
+    ld   a, d
+    ld   de, MapAddr
+    add  hl, de
     ld   e, [hl]
-    ld   hl, MapHi
-    add  hl, bc
+    inc  hl
     ld   d, [hl]
-    ld   hl, MapBank
-    add  hl, bc
-    ld   a, [hl]
     ret
 
 ; a = a room (the window's centre), c = a window index -> a = the room there; carry: it does not fit in the view
@@ -3699,12 +5819,7 @@ WindowRoom:
     ld   a, [WORLD]
     and  a
     jr   z, .overworld
-    ld   hl, IndoorOpen     ; indoors: IndoorOpen of its world (the tilesets are in it)
-    dec  a
-    add  a, h
-    ld   h, a
-    add  hl, de
-    ld   a, [hl]
+    call IndoorOpen         ; indoors (the tilesets are in it)
     and  c
     jr   z, .closed
     jr   .open
@@ -3800,6 +5915,11 @@ SpritesMissing:
     push bc
     ld   c, a               ; the room
     ld   a, [SPR_TYPE]
+    cp   $09                ; Link's things (bombs, arrows...): sprites that are always there
+    jr   nc, .type
+    and  a
+    jr   .done
+.type:
     ld   e, a
     ld   d, $00
     ld   a, [WORLD]
@@ -3808,6 +5928,7 @@ SpritesMissing:
     ld   hl, TYPE_SLOTS
     add  hl, de
     ld   b, [hl]            ; its slots
+.slots:
     ld   l, c
     ld   h, $00
     add  hl, hl
@@ -3819,6 +5940,7 @@ SpritesMissing:
     ld   hl, IndoorTypeSlots
     add  hl, de
     ld   b, [hl]
+    ld   a, [WORLD]
     ld   hl, IndoorSlot     ; its room's sheets: by slot (SlotSprites)
     dec  a
     add  a, h
@@ -3971,7 +6093,29 @@ MoveWindow:
     ld   a, e
     cp   9
     jr   nz, .bit
-    jp   SetCenter
+    call SetCenter
+    ; the window's rooms that do not fit in the view lose their entities (FarRoom): they load again when they do
+    ld   e, $00
+.closed:
+    ld   d, $00
+    ld   hl, OPENB
+    add  hl, de
+    ld   a, [hl]
+    and  a
+    jr   nz, .open
+    ld   a, e
+    push de
+    call LoadedBit
+    cpl
+    and  [hl]
+    ld   [hl], a
+    pop  de
+.open:
+    inc  e
+    ld   a, e
+    cp   9
+    jr   nz, .closed
+    ret
 
 ; a = index, hl = 2 bytes of bits: nz when that bit is set (changes b)
 TestBit:
@@ -4040,7 +6184,11 @@ ApplyCamera:
     ld   a, [$C13B]
     sub  b
     ld   [$C13B], a
-    ; the sprites of other rooms' entities: offsets of their rooms, 16 bits
+    call CameraBias
+    jr   CameraSprites
+
+; The sprites of other rooms' entities: offsets of their rooms, 16 bits (EntityActive uses them too)
+CameraBias:
     ld   hl, BIAS_X
     ld   bc, $FF60          ; -160
     ld   a, [CAM_X]
@@ -4056,7 +6204,9 @@ ApplyCamera:
     ld   bc, $0000
     call Bias
     ld   bc, 128
-    call Bias
+    jp   Bias
+
+CameraSprites:
     ld   a, [HELPERS]
     and  a
     jr   z, .romSprites
@@ -4396,10 +6546,12 @@ ApplyForeignSprite:
 
 
 # Bank 2 CheckPositionForMapTransition: where Link's position starts a room change. Towards a room of the block
-# the bottom and right edges are 9 pixels further, so a room change keeps Link where he is (see QuickRoomChange).
+# the right edge is 14 pixels further, the bottom one 12 (further down, the game's collision checks look past
+# wRoomObjectsArea's border row), so a room change keeps Link where he is (see QuickRoomChange): he lands at least
+# 4 pixels away from the edge that would change the room back (a dash starts the change 2 pixels early).
 # Bank 2 is free from $7CA1: $7D00 quick lift stub (patches/controls.py, 40 bytes), $7E00 egg path, $7F00 lost woods
 BOUNDS_ADDR = 0x7D30  # bank 2, free (after the quick lift stub)
-HOOK_ADDR = 0x7D80    # bank 2, free
+HOOK_ADDR = 0x7D6E    # bank 2, free (after BOUNDS_CODE)
 BOUNDS_CODE = """
 FreeCameraBounds:
     ld   b, $84             ; bottom edge (the game's)
@@ -4410,12 +6562,15 @@ FreeCameraBounds:
     ld   a, [$DD24 + 7]     ; OPENB: the room below fits in the view?
     and  a
     jr   z, .noRoomBelow
-    ld   b, $8D
+    ld   a, [$DE15]         ; LEDGE: just jumped off a ledge?
+    and  a
+    jr   nz, .noRoomBelow
+    ld   b, $90
 .noRoomBelow:
     ld   a, [$DD24 + 5]     ; the room to the right?
     and  a
     jr   z, .check
-    ld   c, $A5
+    ld   c, $AA
 .check:
     ld   e, $02             ; up
     ldh  a, [$FF99]
@@ -4482,14 +6637,87 @@ LoadRoomEntitiesHook:
     and  [hl]
     ret  nz
     jp   $37FE
+
+LedgeRoomChange:
+    ; 02:6DFA: a room change down that starts with Link at Y $88 or more is one off a ledge (he lands in the air in
+    ; the new room). Towards a room of the block the bottom edge is 12 pixels further (BOUNDS_CODE): so is this.
+    ld   b, $88
+    ld   a, [$DD46]         ; free camera on?
+    and  a
+    jr   z, .compare
+    ld   a, [$DD24 + 7]     ; OPENB: the room below fits in the view?
+    and  a
+    jr   z, .compare
+    ld   a, [$DE15]         ; LEDGE: just jumped off a ledge (the game's edge and hop)?
+    and  a
+    jr   nz, .compare
+    ld   b, $94             ; ($88 + 12)
+.compare:
+    ldh  a, [$FF99]
+    cp   b
+    ret
+
+LedgeLanding:
+    ; 02:498D: a jump off a ledge looks 8 pixels further down for a free spot until it finds one. The game's
+    ; borders ($FF) are free; the free camera fills them with the neighbours' objects (FillBorders), so the look
+    ; would go on past the room and wrap. While it looks the bottom one is $FF again (FillBorders fills it next
+    ; frame). (Without the camera it is $FF already.)
+    ld   a, $FF
+    ld   [$DE18], a         ; BORDER_OPEN: fill them again
+    ld   [$DE15], a         ; LEDGE (the camera code counts it down)
+    ld   hl, $D791
+    ld   c, 11
+.row:
+    ld   [hl+], a
+    dec  c
+    jr   nz, .row
+    jp   $6E45
+
+RoomTransitionHook:
+    ; 00:0FBF calls ApplyRoomTransition (02:78E8) here. With the free camera on, a room change's first states
+    ; (load the room, its tiles, the scroll targets) follow each other in the same frame instead of one a frame:
+    ; Link does not stop for them. A state that waits (switch blocks) stops it.
+    call $78E8
+AdvanceTransition:          ; (also from the free camera code, when a room change starts after this in a frame)
+    ld   a, [$DD46]         ; free camera on?
+    and  a
+    ret  z
+.next:
+    ld   a, [$C124]         ; wRoomTransitionState
+    and  a
+    ret  z
+    cp   $04
+    ret  nc
+    ld   b, a
+    push bc
+    call $78E8
+    pop  bc
+    ld   a, [$C124]
+    cp   b
+    jr   nz, .next
+    ret
 """
+
+
+def hookLabel(name):
+    labels = {}
+    ASM(HOOK_CODE, HOOK_ADDR, labels_result=labels)
+    return {k.upper(): v for k, v in labels.items()}[name]
 
 
 SPRITE_NEED = 0x7B00
 TYPE_SLOTS = 0x7F00
 
 
-def spriteNeeds(rom, room, type_slots):
+def unplacedTypes(type_slots, placed):
+    """Entity types no room places (projectiles, drops...: their sprites are their spawner's) count as using every
+    slot; placed types that use no sprite sheet (controllers) use none."""
+    for t in range(256):
+        if t not in placed and not type_slots[t]:
+            type_slots[t] = 0x0F
+
+
+def spriteNeeds(rom, room, type_slots, placed=None):
     """The sprite sheet each of the 4 slots needs for the entities of an overworld room ($FF: no entity uses it), as
     aesthetics.updateSpriteData works them out; type_slots[type] gets the slots each entity type uses."""
     import entityData
@@ -4497,6 +6725,8 @@ def spriteNeeds(rom, room, type_slots):
     r = RoomEditor(rom, room)
     values = [None] * 4
     for x, y, entity in r.entities:
+        if placed is not None:
+            placed.add(entity)
         sprite_data = entityData.SPRITE_DATA.get(entity)
         if callable(sprite_data):
             sprite_data = sprite_data(r)
@@ -4524,7 +6754,9 @@ def addFreeCameraSprites(rom):
     """After the entities are final (enemizer) and updateSpriteData: the SpriteNeed table."""
     bank = rom.banks[BANK]
     type_slots = bytearray(256)
-    data = b"".join(spriteNeeds(rom, room, type_slots) for room in range(256))
+    placed = set()
+    data = b"".join(spriteNeeds(rom, room, type_slots, placed) for room in range(256))
+    unplacedTypes(type_slots, placed)
     bank[SPRITE_NEED - 0x4000:SPRITE_NEED - 0x4000 + len(data)] = data
     bank[TYPE_SLOTS - 0x4000:TYPE_SLOTS - 0x4000 + 256] = type_slots
 
@@ -4541,6 +6773,7 @@ def addFreeCamera(rom):
     from roomEditor import RoomEditor
     # per room: its map (tiles, attributes) and objects, ROOMS_PER_BANK a bank from MAPS_BANK
     variants = [roomVariant(rom, room) for room in range(256)]
+    ts_base, ts_keep = keepTilesets(rom, variants)
     slot = [0]
     def store(room, display, objects):
         bank, index = MAPS_BANK + slot[0] // ROOMS_PER_BANK, slot[0] % ROOMS_PER_BANK
@@ -4573,19 +6806,23 @@ def addFreeCamera(rom):
     attr_addrs = [int.from_bytes(_read(rom, ATTR_POINTERS[0], ATTR_POINTERS[1] + room * 2, 2), "little") for room in range(256)]
     # indoors: the rooms of the caves, 16 a bank after the overworld's
     indoor_bank = MAPS_BANK + (slot[0] + ROOMS_PER_BANK - 1) // ROOMS_PER_BANK
-    indoor_open, indoor_slot, slots = [0] * 1024, [0xFF] * 1024, 0
+    indoor_slot, slots = [0xFF] * 1024, 0
+    indoor_anim = [0xFF] * 1024
+    slot_open = []  # per slot: its room's IndoorOpen (by its first slot, IndoorSlot)
     slot_sprites, indoor_type_slots, slot_mask = bytearray(), bytearray(256), []
-    for w, (m, rooms, masks) in enumerate(indoorWorlds(rom)):
+    indoor_placed = set()
+    for w, (m, rooms, masks, groups) in enumerate(indoorWorlds(rom)):
         for r, (objs, tiles, attrs) in sorted(rooms.items()):
             indoor_slot[w * 256 + (r & 0xFF)] = slots
-            indoor_open[w * 256 + (r & 0xFF)] = masks[r]
+            if groups[r] is not None:
+                indoor_anim[w * 256 + (r & 0xFF)] = groups[r]
             # one map per combination of the status bits its objects use (bombed walls, opened chests...), in
             # the order of those bits taken together (RoomMap)
             mask = indoorStatusMask(objs)
             bits = [1 << b for b in range(8) if mask >> b & 1]
             assert len(bits) <= 3, "room %03X: too many status objects" % r
             floor = RoomEditor(rom, r).floor_object & 0x0F
-            sprites = spriteNeeds(rom, r, indoor_type_slots)
+            sprites = spriteNeeds(rom, r, indoor_type_slots, indoor_placed)
             for v in range(1 << len(bits)):
                 status = sum(bit for n, bit in enumerate(bits) if v >> n & 1)
                 shown = indoorStatusObjects(objs, floor, status)
@@ -4597,30 +6834,64 @@ def addFreeCamera(rom):
                 rom.banks[bank][index * ROOM_DATA:(index + 1) * ROOM_DATA] = data
                 slot_sprites += sprites
                 slot_mask.append(mask if v == 0 else 0)
+                slot_open.append(masks[r] if v == 0 else 0)
                 slots += 1
-    open_mask, need_ts, tileset = roomKeys(rom, variants)
+    open_mask, need_ts, tileset, area_group, keep_edge, glide_edge, keep_anim = roomKeys(rom, variants, [k or b for b, k in zip(ts_base, ts_keep)])
+    # such a room loads the tileset of the rooms of its area next to it, when they have one (after a warp too)
+    for room, area in enumerate(areaRooms(open_mask)):
+        x, y = room & 0x0F, room >> 4
+        others = set(tileset[r] for r in area if abs((r & 0x0F) - x) <= 1 and abs((r >> 4) - y) <= 1
+                     and tileset[r] != TILESET_KEEP)
+        if ts_keep[room] and len(others) == 1:
+            ts_base[room], ts_keep[room] = others.pop(), 0
+            tileset[room] = ts_base[room]
+    area_anim = [0xFF if g is None else g for g in area_group]
     def table(label, values):
         return "%s:\n" % label + "".join("    db   %s\n" % ", ".join("$%02X" % v for v in values[n:n + 16]) for n in range(0, len(values), 16))
     data = "\n" + table("ObjTiles", _read(rom, OVERWORLD_TILEMAP[0], OVERWORLD_TILEMAP[1], 0x400))
-    data += table("MapBank", banks) + table("MapLo", lows) + table("MapHi", highs)
-    data += table("AttrBank", attr_banks) + table("AttrLo", [a & 0xFF for a in attr_addrs]) + table("AttrHi", [a >> 8 for a in attr_addrs])
-    data += table("OpenMask", open_mask) + table("NeedTs", need_ts) + table("TsKey", tileset)
+    assert all(where == (MAPS_BANK + room // ROOMS_PER_BANK, (0x4000 + room % ROOMS_PER_BANK * ROOM_DATA) & 0xFF,
+                         (0x4000 + room % ROOMS_PER_BANK * ROOM_DATA) >> 8)
+               for room, where in enumerate(zip(banks, lows, highs)))  # (MapAddress)
+    data += "MapAddr:\n" + "".join("    dw   $%04X\n" % (0x4000 + n * ROOM_DATA) for n in range(ROOMS_PER_BANK))
+    assert all(b < 0x40 and a & 0xFF in (0x00, 0x20, 0x40) for a, b in zip(attr_addrs, attr_banks))
+    data += table("AttrBank", [b | (a & 0xFF) << 1 for a, b in zip(attr_addrs, attr_banks)])
+    data += table("AttrHi", [a >> 8 for a in attr_addrs])
+    # TsKey: bit 7: a room that keeps an overworld tileset (TilesetPick), with its own (NeedTs never compares those)
+    data += table("OpenMask", open_mask) + table("NeedTs", need_ts) + table("GlideEdge", glide_edge)
+    assert 0xFF not in keep_anim[::3]
+    data += table("KeepAnim", keep_anim + [0xFF])
+    data += table("TsKey", [b | 0x80 if k else t for t, b, k in zip(tileset, ts_base, ts_keep)])
+    data += table("ExitMask", [exitMask(rom, room, variants) for room in range(256)])
+    data += table("WallMask", wallMask(rom, 0x0AD4) + wallMask(rom, 0x0BD4))
     data += table("IndoorObjTiles", _read(rom, INDOOR_TILEMAP[0], INDOOR_TILEMAP[1], 0x400))
-    data += table("IndoorOpen", indoor_open) + table("IndoorSlot", indoor_slot)
+    data += table("SlotOpen", slot_open) + table("IndoorSlot", indoor_slot)
+    anim_list = []  # (world, room, 4 groups: AreaAnimation) of the rooms that need other animated tiles groups, then $FF
+    for world, values in enumerate([area_anim] + [indoor_anim[w * 256:w * 256 + 256] for w in range(4)]):
+        anim_list += [b for room, groups in enumerate(values) if groups != 0xFF for b in (world, room) + groups]
+    data += table("AreaAnim", anim_list + [0xFF])
+    unplacedTypes(indoor_type_slots, indoor_placed)
     data += table("SlotSprites", slot_sprites) + table("IndoorTypeSlots", indoor_type_slots)
     data += table("SlotMask", slot_mask)
     data += table("IndoorMapIds", INDOOR_MAPS)
     data += table("IndoorAttrLo", [indoorAttrAddress(rom, m) & 0xFF for m in INDOOR_MAPS])
     data += table("IndoorAttrHi", [indoorAttrAddress(rom, m) >> 8 for m in INDOOR_MAPS])
     data += "SlotAddr:\n" + "".join("    dw   $%04X\n" % (0x4000 + n * ROOM_DATA) for n in range(16))
-    data += table("VarRoom", var_room) + table("VarMask", var_mask)
-    data += table("VarBank", var_bank) + table("VarLo", var_lo) + table("VarHi", var_hi)
+    var_rooms = [room for room in range(256) if var_room[room] != 0xFF]
+    assert len(var_rooms) < 0xFF
+    data += table("VarIndex", [var_rooms.index(room) if room in var_rooms else 0xFF for room in range(256)])
+    data += table("VarList", [b for room in var_rooms
+                              for b in (var_room[room], var_mask[room], var_bank[room], var_lo[room], var_hi[room])] or [0])
     import os
     src = CODE
     for label in os.environ.get("FC_ABLATE", "").split():
         assert ("\n%s:\n" % label) in src, label
         src = src.replace("\n%s:\n" % label, "\n%s:\n    ret\n" % label)
-    code = binascii.unhexlify(ASM(src % {"map_w": MAP_W, "map_h": MAP_H, "bank": BANK, "indoor_bank": indoor_bank} + data, CODE_ADDR))
+    code_labels = {}
+    code = binascii.unhexlify(ASM(src % {"map_w": MAP_W, "map_h": MAP_H, "bank": BANK, "indoor_bank": indoor_bank,
+                                         "maps_bank": MAPS_BANK, "rooms_per_bank": ROOMS_PER_BANK,
+                                         "advance": hookLabel("ADVANCETRANSITION")} + data, CODE_ADDR,
+                                  labels_result=code_labels))
+    code_labels = {k.upper(): v for k, v in code_labels.items()}
     bank = rom.banks[BANK]
     end = CODE_ADDR - 0x4000 + len(code)
     assert end <= SPRITE_NEED - 0x4000, "free camera: %d bytes too many for bank $%02X" % (end - SPRITE_NEED + 0x4000, BANK)
@@ -4645,6 +6916,34 @@ def addFreeCamera(rom):
         jp   $6CB6
     """ % BOUNDS_ADDR, 0x6C99), fill_nop=True)
     rom.patch(0x02, 0x3ABD, "CDFE37", ASM("call $%04X" % HOOK_ADDR))  # LoadRoomEntitiesHook
+    transition = hookLabel("ROOMTRANSITIONHOOK")
+    ledge = hookLabel("LEDGEROOMCHANGE")  # call LedgeRoomChange / jr c, $6E09 / nop
+    rom.patch(0x02, 0x2DFA, "F099FE883809", "CD%02X%02X380A00" % (ledge & 0xFF, ledge >> 8))
+    rom.patch(0x00, 0x0FC4, "CDE878", ASM("call $%04X" % transition))  # RoomTransitionHook
+    # 00:0D5B: the tileset of an overworld room from TilesetPick (the game's 8x8 table, or the 16x16 one of
+    # patches.overworld.patchOverworldTilesets, is in TsBase, with the camera shop exception)
+    assert perRoomTilesets(rom) or bytes(rom.banks[0][0x0D5B:0x0D79]) == binascii.unhexlify(
+        "FE0720013C57CB3FCB3FE6F85F7ACB3FE607B35F160021736E19F0945F7E")
+    pick = binascii.unhexlify(ASM("""
+        ld   e, a               ; the room
+        ld   a, [$DBAF]         ; wCurrentBank (interrupts switch back to it)
+        push af
+        ld   a, $%02X
+        ld   [$DBAF], a
+        ld   [$2100], a
+        call $%04X              ; TilesetPick
+        ld   d, a
+        pop  af
+        ld   [$DBAF], a
+        ld   a, $20
+        ld   [$2100], a
+        ld   a, d
+    """ % (BANK, code_labels["TILESETPICK"]), 0x0D5B))
+    assert len(pick) <= 0x0D79 - 0x0D5B
+    rom.banks[0][0x0D5B:0x0D79] = pick + b"\x00" * (0x0D79 - 0x0D5B - len(pick))
+    assert bytes(rom.banks[0][0x0D80:0x0D8B]) in (binascii.unhexlify("FE1A2007F0F6FE3720077E"), bytes(11))
+    rom.banks[0][0x0D80:0x0D8B] = bytes(11)  # (the camera shop exception: in TsBase)
+    rom.patch(0x02, 0x098D, "CD456E", ASM("call $%04X" % hookLabel("LEDGELANDING")))
     # The entity loop runs entities of neighbour rooms in their room's context (bank $3E FreeCameraLoop)
     rom.patch(0x00, 0x39EE, ASM("ld b, $00\nld c, $0F"), ASM("ld a, $1E\nrst 8\nret"))
     addFreeCameraSprites(rom)

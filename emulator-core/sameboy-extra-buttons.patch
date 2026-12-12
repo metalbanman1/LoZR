@@ -1,8 +1,86 @@
 diff --git a/Core/display.c b/Core/display.c
-index 47887d9..72f975f 100644
+index 47887d9..eb3d938 100644
 --- a/Core/display.c
 +++ b/Core/display.c
-@@ -1641,6 +1641,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+@@ -616,6 +616,10 @@ static void add_object_from_index(GB_gameboy_t *gb, unsigned index)
+     }
+ 
+     if (unlikely(gb->n_visible_objs == 10)) return;
++
++    /* LoZR free camera: sprites moved by the camera can reach the status bar (the window from WY down) */
++    if (unlikely(gb->lozr_hud_clip) && (gb->io_registers[GB_IO_LCDC] & GB_LCDC_WIN_ENABLE) &&
++        gb->io_registers[GB_IO_WY] >= 100 && gb->current_line >= gb->io_registers[GB_IO_WY]) return;
+     
+     /* TODO: It appears that DMA blocks PPU access to OAM, but it needs verification. */
+     if (unlikely(GB_is_dma_active(gb) && (gb->halted || gb->stopped))) {
+@@ -674,6 +678,7 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
+         fifo_item = fifo_pop(&gb->bg_fifo);
+     }
+     bg_priority = fifo_item->bg_priority;
++    bool lozr_tile_priority = fifo_item->bg_priority;
+     
+     if (fifo_size(&gb->oam_fifo)) {
+         oam_fifo_item = fifo_pop(&gb->oam_fifo);
+@@ -795,10 +800,58 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
+         }
+     }
+     
++    if (gb->current_line < LINES && gb->lcd_x < WIDTH) {
++        if (gb->cgb_mode && !(gb->io_registers[GB_IO_LCDC] & GB_LCDC_BG_EN)) lozr_tile_priority = false;
++        gb->lozr_px[gb->current_line * WIDTH + gb->lcd_x] = ((bg_enabled && fifo_item->pixel)? 1 : 0) |
++                                                             (lozr_tile_priority? 2 : 0) | (draw_oam? 4 : 0);
++    }
++    
+     gb->position_in_line++;
+     gb->lcd_x++;
+ }
+ 
++/* LoZR extra sprites (lozr_ext_show, 8x16 or 8x8 like the real ones): drawn over the finished frame, under the real
++   sprites and behind BG colours 1-3 where the BG or the sprite asks for it, not on the status bar (lozr_hud_clip) */
++static void lozr_overlay(GB_gameboy_t *gb)
++{
++    if (!gb->lozr_ext_show_n || !gb->cgb_mode || gb->sgb || !gb->screen) return;
++    if (!(gb->io_registers[GB_IO_LCDC] & GB_LCDC_OBJ_EN)) return;
++    unsigned height = (gb->io_registers[GB_IO_LCDC] & GB_LCDC_OBJ_SIZE)? 16 : 8;
++    unsigned last_line = LINES;
++    if (gb->lozr_hud_clip && (gb->io_registers[GB_IO_LCDC] & GB_LCDC_WIN_ENABLE) && gb->io_registers[GB_IO_WY] >= 100) {
++        last_line = gb->io_registers[GB_IO_WY];
++    }
++    uint32_t *screen = gb->screen;
++    unsigned pitch = WIDTH;
++    if (gb->border_mode == GB_BORDER_ALWAYS) {
++        screen += (BORDERED_WIDTH - WIDTH) / 2 + (BORDERED_HEIGHT - LINES) / 2 * BORDERED_WIDTH;
++        pitch = BORDERED_WIDTH;
++    }
++    for (int i = gb->lozr_ext_show_n - 1; i >= 0; i--) { /* the first ones on top */
++        const uint8_t *s = gb->lozr_ext_show + i * 4;
++        int top = s[0] - 16, left = s[1] - 8;
++        uint8_t tile = s[2], attr = s[3];
++        if (height == 16) tile &= 0xFE;
++        for (unsigned row = 0; row < height; row++) {
++            int y = top + row;
++            if (y < 0 || y >= (int)last_line) continue;
++            unsigned r = (attr & 0x40)? height - 1 - row : row;
++            const uint8_t *data = gb->vram + ((attr & 0x08)? 0x2000 : 0) + tile * 16 + r * 2;
++            for (unsigned px = 0; px < 8; px++) {
++                int x = left + px;
++                if (x < 0 || x >= WIDTH) continue;
++                unsigned bit = (attr & 0x20)? px : 7 - px;
++                uint8_t colour = ((data[0] >> bit) & 1) | (((data[1] >> bit) & 1) << 1);
++                if (!colour) continue;
++                uint8_t info = gb->lozr_px[y * WIDTH + x];
++                if (info & 4) continue;
++                if ((info & 1) && ((info & 2) || (attr & 0x80))) continue;
++                screen[y * pitch + x] = gb->object_palettes_rgb[(attr & 7) * 4 + colour];
++            }
++        }
++    }
++}
++
+ static inline void dma_sync(GB_gameboy_t *gb, unsigned *cycles)
+ {
+     if (unlikely(GB_is_dma_active(gb))) {
+@@ -1641,6 +1694,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
          GB_STATE(gb, display, 41);
          GB_STATE(gb, display, 42);
          GB_STATE(gb, display, 43);
@@ -10,10 +88,12 @@ index 47887d9..72f975f 100644
      }
      
      gb->wy_check_modulo = cycles;
-@@ -2170,6 +2171,14 @@ skip_slow_mode_3:
+@@ -2170,6 +2224,16 @@ skip_slow_mode_3:
              GB_SLEEP(gb, display, 24, 1);
  
              if (gb->current_line == LINES) {
++                lozr_overlay(gb);
++                if (gb->lozr_hud_clip) gb->lozr_hud_clip--;
 +                /* LoZR overclock: the game is still busy with its frame. Let the CPU finish it before VBlank,
 +                   with everything else waiting (GB_advance_cycles). */
 +                if (GB_overclock_factor(gb) > 1 && !gb->halted && !gb->stopped) {
@@ -62,10 +142,23 @@ index e6d6c12..8d1eb63 100644
      /* TODO: AGS-101 is inverted in comparison to AGS-001 and AGB */
      gb->is_odd_frame = gb->model > GB_MODEL_CGB_E;
 diff --git a/Core/gb.h b/Core/gb.h
-index 8773702..5d1a5dc 100644
+index 8773702..bd781c9 100644
 --- a/Core/gb.h
 +++ b/Core/gb.h
-@@ -696,6 +696,22 @@ struct GB_gameboy_internal_s {
+@@ -668,6 +668,12 @@ struct GB_gameboy_internal_s {
+         bool is_mbc30;
+ 
+         unsigned pending_cycles;
++        uint8_t lozr_hud_clip;  /* LoZR camera sprite pass in the last frames: no sprites on the status bar's lines */
++        /* LoZR extra sprites: entity sprites beyond the 40 of OAM (lozr_command 4), drawn over the frame under the
++           real sprites (lozr_overlay); the list being built, and the one shown (taken at the OAM DMA) */
++        uint8_t lozr_ext_n, lozr_ext_done, lozr_ext_show_n; /* [done, n): not moved by the camera yet (command 3) */
++        uint8_t lozr_ext[96 * 5], lozr_ext_show[96 * 4];    /* lozr_ext: Y, X, tile, attributes, room code */
++        uint8_t lozr_px[144 * 160]; /* per pixel of the frame: 1 BG colour not 0, 2 BG priority, 4 a real sprite */
+                
+         /* Various RAMs */
+         uint8_t *ram;
+@@ -696,6 +702,22 @@ struct GB_gameboy_internal_s {
          bool background_disabled;
          bool joyp_accessed;
          bool illegal_inputs_allowed;
@@ -88,7 +181,7 @@ index 8773702..5d1a5dc 100644
          bool no_bouncing_emulation;
          bool joypad_is_stable;
          bool inputs_changed;
-@@ -910,6 +926,11 @@ bool GB_is_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2
+@@ -910,6 +932,11 @@ bool GB_is_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2
  bool GB_is_hle_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2 and the SFC/SNES side is HLE'd
  GB_model_t GB_get_model(GB_gameboy_t *gb);
  void GB_reset(GB_gameboy_t *gb);
@@ -161,7 +254,7 @@ index 160f5f8..a6a56be 100644
  void GB_set_update_input_hint_callback(GB_gameboy_t *gb, GB_update_input_hint_callback_t callback);
  void GB_set_use_faux_analog_inputs(GB_gameboy_t *gb, unsigned player, bool use);
 diff --git a/Core/memory.c b/Core/memory.c
-index 876a717..ad455b7 100644
+index 876a717..828ba6b 100644
 --- a/Core/memory.c
 +++ b/Core/memory.c
 @@ -537,6 +537,9 @@ internal uint8_t GB_read_oam(GB_gameboy_t *gb, uint8_t addr)
@@ -184,7 +277,7 @@ index 876a717..ad455b7 100644
                  return 0xFF;
          }
          unreachable();
-@@ -1362,6 +1368,102 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
+@@ -1362,6 +1368,167 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
      }
  }
  
@@ -247,6 +340,7 @@ index 876a717..ad455b7 100644
 +                     another room (code 1 + (dx + 1) * 4 + (dy + 1)): moved by that room's offset too. The table is
 +                     cleared. */
 +            int camera_x = (int8_t)lozr_param(gb, 0), camera_y = (int8_t)lozr_param(gb, 1);
++            gb->lozr_hud_clip = 2;
 +            uint16_t codes = lozr_param(gb, 2) | lozr_param(gb, 3) << 8;
 +            uint8_t *oam = gb->ram;  /* C000 */
 +            for (unsigned i = 0; i < 40; i++, oam += 4) {
@@ -277,6 +371,70 @@ index 876a717..ad455b7 100644
 +                oam[0] = y;
 +                oam[1] = x;
 +            }
++            /* the extra sprites the entities drew this frame (command 4): the same moves */
++            unsigned kept = gb->lozr_ext_done;
++            for (unsigned i = gb->lozr_ext_done; i < gb->lozr_ext_n; i++) {
++                uint8_t *e = gb->lozr_ext + i * 5;
++                int y = e[0], x = e[1];
++                if (e[4]) {
++                    y += (((e[4] - 1) & 3) - 1) * 128 - camera_y;
++                    x += ((((e[4] - 1) >> 2) & 3) - 1) * 160 - camera_x;
++                }
++                else {
++                    if (y >= 160 || !x || x >= 168) continue;
++                    y -= camera_y;
++                    x -= camera_x;
++                }
++                if (y <= 0 || y >= 160 || x <= 0 || x >= 168) continue;
++                uint8_t *k = gb->lozr_ext + kept++ * 5;
++                k[0] = y;
++                k[1] = x;
++                k[2] = e[2];
++                k[3] = e[3];
++            }
++            gb->lozr_ext_n = gb->lozr_ext_done = kept;
++            break;
++        }
++        case 4: { /* Extra sprites: param 0-1 = room code table (for the 24 sprites from C030, like command 3),
++                     2 = first sprite (12-39), 3 = count. Moves those sprites to lozr_ext with their room codes, and
++                     clears them and their codes: OAM is free again for more entities. The next camera sprite pass
++                     (command 3) moves them on screen like the others. */
++            uint16_t codes = lozr_param(gb, 0) | lozr_param(gb, 1) << 8;
++            unsigned first = lozr_param(gb, 2), count = lozr_param(gb, 3);
++            if (first > 40) first = 40;
++            if (first + count > 40) count = 40 - first;
++            uint8_t *oam = gb->ram + first * 4;  /* C000 */
++            for (unsigned i = first; i < first + count; i++, oam += 4) {
++                uint8_t code = 0;
++                if (i >= 12 && i < 36) {
++                    code = lozr_read(gb, codes + i - 12, 0);
++                    if (code) lozr_write(gb, codes + i - 12, 0, 0);
++                }
++                if (!oam[0]) continue;
++                if (gb->lozr_ext_n < sizeof(gb->lozr_ext) / 5) {
++                    uint8_t *e = gb->lozr_ext + gb->lozr_ext_n++ * 5;
++                    memcpy(e, oam, 4);
++                    e[4] = code;
++                }
++                oam[0] = 0;
++            }
++            break;
++        }
++        case 5: { /* Exchange rows: the parameters of command 2; both sides get the other's bytes */
++            uint16_t a = lozr_param(gb, 0) | lozr_param(gb, 1) << 8;
++            uint16_t b = lozr_param(gb, 2) | lozr_param(gb, 3) << 8;
++            uint8_t length = lozr_param(gb, 4), rows = lozr_param(gb, 5);
++            uint8_t a_stride = lozr_param(gb, 6), b_stride = lozr_param(gb, 7);
++            uint8_t a_bank = lozr_param(gb, 8), b_bank = lozr_param(gb, 9);
++            for (unsigned row = 0; row < rows; row++) {
++                for (unsigned i = 0; i < length; i++) {
++                    uint8_t va = lozr_read(gb, a + i, a_bank), vb = lozr_read(gb, b + i, b_bank);
++                    lozr_write(gb, a + i, a_bank, vb);
++                    lozr_write(gb, b + i, b_bank, va);
++                }
++                a += a_stride;
++                b += b_stride;
++            }
 +            break;
 +        }
 +        default:
@@ -287,7 +445,20 @@ index 876a717..ad455b7 100644
  static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  {
      if (addr < 0xFE00) {
-@@ -1782,6 +1884,10 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1638,6 +1805,12 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+                 return;
+ 
+             case GB_IO_DMA:
++                /* LoZR extra sprites: the list built with this OAM is the one shown with it */
++                for (unsigned i = 0; i < gb->lozr_ext_done; i++) {
++                    memcpy(gb->lozr_ext_show + i * 4, gb->lozr_ext + i * 5, 4);
++                }
++                gb->lozr_ext_show_n = gb->lozr_ext_done;
++                gb->lozr_ext_n = gb->lozr_ext_done = 0;
+                 gb->dma_restarting = (gb->dma_current_dest != 0xA1 && gb->dma_current_dest != 0xA0);
+                 gb->dma_cycles = 0;
+                 gb->dma_cycles_modulo = 2;
+@@ -1782,6 +1955,10 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
                      GB_apu_write(gb, addr & 0xFF, value);
                      return;
                  }
