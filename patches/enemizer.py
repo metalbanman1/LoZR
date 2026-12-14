@@ -65,6 +65,13 @@ WATER = {0x99, 0xCC}  # only in water, and water spots only get these
 GOOMBA = 0x9F
 OVERWORLD_LOGIC_ROOMS = {0x24, 0xE2, 0xF2, 0x5A, 0x58}  # the logic needs their enemies (as patches.enemies)
 ROOM_COUNT = 0x316
+VIRE = 0xBD
+# The villages (where the village music plays: Mabe, Animal Village); no Vire in them or in a room around them, as
+# it flies over walls (and with the free camera from room to room)
+VILLAGE_ROOMS = {0x81, 0x82, 0x83, 0x90, 0x91, 0x92, 0x93, 0xA0, 0xA1, 0xA2, 0xA3, 0xB0, 0xB1, 0xB2, 0xB3,
+                 0xCC, 0xCD, 0xDC, 0xDD}
+NO_VIRE_ROOMS = {(y + dy) * 16 + x + dx for r in VILLAGE_ROOMS for y, x in [divmod(r, 16)]
+                 for dy in (-1, 0, 1) for dx in (-1, 0, 1) if 0 <= y + dy < 16 and 0 <= x + dx < 16}
 
 
 INDOOR_SPRITES = None  # set by randomizeEnemies: the original indoor sprite sheets
@@ -147,6 +154,7 @@ def _pickRoom(rnd, settings, room, re, types, to_replace, pool, req, target=None
         return [c for c in pool
                 if (any_tier or _tierAllowed(settings.enemydifficulty, ENEMIES[e][0], ENEMIES[c][0], target, slack))
                 and (c in WATER) == (e in WATER)
+                and not (c == VIRE and room in NO_VIRE_ROOMS)
                 and (room < 0x100 or (req[e] is not None and req[c] == req[e]))
                 and (slots is None or _fits(slots, c, re))]
 
