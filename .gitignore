@@ -147,3 +147,8 @@ desktop/web/
 
 # Oracles base game patch and symbols: built locally by oracles/tools/build_base.py
 oracles/data/
+
+# Local camera test files
+LoZR-camtest2.bps
+camera-test-v2.mp4
+emulator-core/web/
