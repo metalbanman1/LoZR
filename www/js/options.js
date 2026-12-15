@@ -2089,7 +2089,7 @@ var options =
   "category": "User options",
   "short_key": "M",
   "label": "Music",
-  "description": "\n[Random] Randomizes overworld and dungeon music.\n[Disable] No music in the whole game.\n[Tone shifted] Tone shifts the musics, making it sound different\n[FinalFantasyAdventure] Imports various songs from Final Fantasy Adventure",
+  "description": "\n[Random] Randomizes overworld and dungeon music.\n[Disable] No music in the whole game.\n[Tone shifted] Tone shifts the musics, making it sound different\n[FinalFantasyAdventure] Imports various songs from Final Fantasy Adventure\n[Music pack] Plays the songs of a music pack, set up in the app (Cadence of Hyrule). Needs the LoZR RetroArch core.",
   "aesthetic": true,
   "default": "",
   "options": [
@@ -2117,6 +2117,11 @@ var options =
     "key": "ffa",
     "short": "f",
     "label": "FinalFantasyAdventure"
+   },
+   {
+    "key": "msu",
+    "short": "m",
+    "label": "Music pack"
    }
   ]
  }

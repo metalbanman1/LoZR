@@ -1075,6 +1075,13 @@ FreeCameraMain:
     ld   [$C156], a         ; wScreenShakeVertical
     ret
 .gameplay:
+    ld   a, [$C11C]         ; Link passed out (wLinkMotionState LINK_MOTION_PASS_OUT) and the Game Over screen
+    cp   $07                ; comes (hGameOverStage, else hLinkPhysicsModifier): the game draws it at scroll 0,
+    jr   nz, .alive         ; with its own tiles: no view offset, no neighbours
+    ldh  a, [$FF9C]
+    and  a
+    jp   nz, CameraOff
+.alive:
     ld   a, [$DB96]
     cp   $07
     jp   nz, CameraOff

@@ -404,12 +404,13 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
 [Normal] Color of Link depends on the tunic.
 [Green/Yellow/Red/Blue] Forces Link into one of these colors.
 [?? C/D] Colors of Link are usually inverted and color depends on the area you are in."""),
-            Setting('music', 'User options', 'M', 'Music', options=[('', '', 'Default'), ('random', 'r', 'Random'), ('off', 'o', 'Disable'), ('shifted', 's', 'Tone shifted'), ('ffa', 'f', 'FinalFantasyAdventure')], default='',
+            Setting('music', 'User options', 'M', 'Music', options=[('', '', 'Default'), ('random', 'r', 'Random'), ('off', 'o', 'Disable'), ('shifted', 's', 'Tone shifted'), ('ffa', 'f', 'FinalFantasyAdventure'), ('msu', 'm', 'Music pack')], default='',
                 description="""
 [Random] Randomizes overworld and dungeon music.
 [Disable] No music in the whole game.
 [Tone shifted] Tone shifts the musics, making it sound different
-[FinalFantasyAdventure] Imports various songs from Final Fantasy Adventure""",
+[FinalFantasyAdventure] Imports various songs from Final Fantasy Adventure
+[Music pack] Plays the songs of a music pack, set up in the app (Cadence of Hyrule). Needs the LoZR RetroArch core.""",
                 aesthetic=True),
         ]
         self.__by_key = {s.key: s for s in self.__all}

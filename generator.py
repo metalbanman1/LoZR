@@ -228,6 +228,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.music.shiftedMusic(rom)
     elif settings.music == 'ffa':
         patches.music.importMusic(rom, rnd, 'ffa')
+    elif settings.music == 'msu':
+        patches.music.writeMusicPackTable(rom)
     if settings.noflash:
         patches.aesthetics.removeFlashingLights(rom)
     if settings.hardmode == "oracle":

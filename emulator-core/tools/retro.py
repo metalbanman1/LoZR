@@ -45,9 +45,10 @@ class Core:
         self.held = 0
         self.frame = None
         self.frame_count = 0
+        self.audio = None  # a bytearray to collect the audio (16-bit stereo) in, or None
         self.lib = C.CDLL(os.path.abspath(core_path))
         self._cbs = [ENV_CB(self._env), VIDEO_CB(self._video), AUDIO_CB(lambda l, r: None),
-                     AUDIO_BATCH_CB(lambda d, f: f), POLL_CB(lambda: None), STATE_CB(self._state)]
+                     AUDIO_BATCH_CB(self._audio), POLL_CB(lambda: None), STATE_CB(self._state)]
         lib = self.lib
         lib.retro_set_environment(self._cbs[0])
         lib.retro_init()
@@ -81,6 +82,11 @@ class Core:
         if cmd == ENV_GET_INPUT_BITMASKS:
             return True
         return False
+
+    def _audio(self, data, frames):
+        if self.audio is not None and data:
+            self.audio += C.string_at(data, frames * 4)
+        return frames
 
     def _video(self, data, width, height, pitch):
         if data:

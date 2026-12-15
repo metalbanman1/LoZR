@@ -47,6 +47,75 @@ def randomizeMusic(rom, rnd):
         rom.banks[0x02][0x100 + n] = rnd.choice(_LOOPING_MUSIC)
 
 
+# Music pack (an MSU-1 pack made for A Link to the Past, played by the LoZR RetroArch core next to the ROM): per Link's
+# Awakening song, the pack's tracks to play (the first the pack has; 100 + n: its "<n>alt" track). Chosen for the
+# Cadence of Hyrule pack whose numbers are: 1 Gerudo Ruins, 2 Overworld (Combat), 4 arena (Peaceful), 5 Lost Woods
+# (Combat), 6 Main Menu, 7 Kakariko Village, 10 Triforce flash, 12 Bass Guitarmos (0 Knights), 13 Death Mountain
+# (Peaceful), 14 Minigame, 16/18 Hyrule Castle Dungeon (Combat/Peaceful), 17 and 35 Cave (Combat), 19 Bass Guitar
+# Obtained, 20 Main Menu (Lullaby), 21 Bass Guitarmos (4 Knights), 23 Fortune Teller, 27 Fairy Fountain, 30 Game Over,
+# 31 Ganon (Organ), 32 Tutorial & Kakariko Crypt, 33 Overworld (Peaceful), 34 credits, 36/61 Gerudo Valley
+# (Combat/Peaceful), 37 Crypt 1-1, 38 Lost Swamp, 39 Gleeokenspiel, 40 Temple of Storms, 41 puzzle, 42 Frozen Grotto,
+# 43 Gohmaracas, 44 Wizzroboe, 45 Death Mountain (Combat), 46 Gerudo Ruins (Bass Guitar), 49 NecroDancer, 59 arena
+# dungeon. Songs not listed are the game's own (jingles, the instruments, the Ballad, Marin, the Mambo).
+MSU_SONGS = [
+    ((0x01, 0x0D, 0x1A, 0x11, 0x3C, 0x60), (6, 1)),         # title, file select
+    ((0x05, 0x1D, 0x31), (2,)),                              # the overworld (Yarna Desert: MSU_DESERT)
+    ((0x06,), (13, 9)),                                      # Tal Tal Range
+    ((0x09,), (5,)),                                         # Mysterious Forest
+    ((0x08,), (38, 9)),                                      # the rapids
+    ((0x04, 0x0B), (7,)),                                    # Mabe Village, Animal Village
+    ((0x0A, 0x32, 0x37, 0x40, 0x57, 0x1C, 0x1E, 0x24, 0x53), (20, 14)),  # houses, waking up, Dream Shrine
+    ((0x02, 0x07, 0x3A), (14,)),                             # minigames, shops, the fisherman
+    ((0x33, 0x48), (23, 14)),                                # Ulrira, the ghost's house
+    ((0x26,), (17, 24, 18)),                                 # caves
+    ((0x21,), (18,)),                                        # 2D passages
+    ((0x13, 0x51), (16,)),                                   # Kanalet Castle
+    ((0x1F,), (32, 20)),                                     # Southern Face Shrine
+    ((0x0C,), (27,)),                                        # fairy fountain
+    ((0x14, 0x52), (35, 17)),                                # D1 Tail Cave
+    ((0x15,), (41, 17)),                                     # D2 Bottle Grotto
+    ((0x16,), (42, 17)),                                     # D3 Key Cavern
+    ((0x17,), (38, 22)),                                     # D4 Angler's Tunnel
+    ((0x4B,), (40, 22)),                                     # D5 Catfish's Maw
+    ((0x58,), (37, 22)),                                     # D6 Face Shrine
+    ((0x5B,), (59, 22)),                                     # D7 Eagle's Tower
+    ((0x5A,), (45, 22)),                                     # D8 Turtle Rock
+    ((0x61,), (4, 22)),                                      # Color Dungeon
+    ((0x12,), (46, 22)),                                     # the Wind Fish's Egg
+    ((0x19, 0x54, 0x5C), (21,)),                             # bosses (their dungeon's: MSU_BOSSES)
+    ((0x50, 0x39, 0x0E, 0x3E), (12, 21)),                    # minibosses, BowWow kidnapped, Moblin hideout
+    ((0x5D,), (49, 31)),                                     # the final boss's intro
+    ((0x23,), (31,)),                                        # the final boss
+    ((0x03,), (30,)),                                        # game over
+    ((0x0F, 0x56), (10,)),                                   # a sword
+    ((0x1B, 0x5E, 0x5F), (19,)),                             # an instrument, a boss defeated
+    ((0x59, 0x3F), (33, 32)),                                # the Wind Fish
+    ((0x3D,), (34, 33)),                                     # the ending
+]
+MSU_ONCE = {0x0F, 0x56, 0x1B, 0x5E, 0x5F, 0x3D}              # songs whose track plays once
+MSU_DESERT = (61, 36, 2)                                    # the overworld's songs in Yarna Desert
+MSU_BOSSES = (43, 21, 44, 39, 21, 44, 39, 43, 21)           # boss songs in D1-D8, the Color Dungeon
+MSU_TABLE = (0x1B, 0x3E00)                                  # bank, offset: free (the music options don't use it)
+MSU_SONG_COUNT = 0x62
+
+
+def writeMusicPackTable(rom):
+    """The song choices for a music pack, where the LoZR core finds them (by the magic): "LoZRMSU1", then per song 3
+    tracks and flags (1: plays once, 2: Yarna Desert's first, 4: its dungeon's boss track first), then the desert's 3
+    tracks (and 0), then the boss track of D1-D8 and the Color Dungeon (and 0, 0, 0)."""
+    rows = [[0, 0, 0, 0] for _ in range(MSU_SONG_COUNT)]
+    for songs, tracks in MSU_SONGS:
+        for song in songs:
+            rows[song][:len(tracks)] = list(tracks)
+            rows[song][3] = (1 if song in MSU_ONCE else 0) | (2 if song in (0x05, 0x1D, 0x31) else 0) \
+                | (4 if song in (0x19, 0x54, 0x5C) else 0)
+    data = b"LoZRMSU1" + bytes(b for row in rows for b in row) + bytes(list(MSU_DESERT) + [0])
+    data += bytes(b for track in MSU_BOSSES for b in (track, 0, 0, 0))
+    bank, offset = MSU_TABLE
+    assert all(b == 0 for b in rom.banks[bank][offset:offset + len(data)]), "music pack table: the space is not free"
+    rom.banks[bank][offset:offset + len(data)] = data
+
+
 def noMusic(rom):
     rom.patch(0x1B, 0x001E, ASM("ld hl, $D368\nldi a, [hl]"), ASM("xor a"), fill_nop=True)
     rom.patch(0x1E, 0x001E, ASM("ld hl, $D368\nldi a, [hl]"), ASM("xor a"), fill_nop=True)

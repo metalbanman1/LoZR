@@ -153,11 +153,35 @@
             if (window.lozrTheme) bar.appendChild(window.lozrTheme.button());
         }
         document.body.insertBefore(bar, document.body.firstChild);
+        // The music pack (Music: Music pack): copied into the ROM folder by the app
+        var music = null, musicText, musicAdd, musicRemove;
+        if (onMainPage && window.LADXRAndroid.getMusicPackName) {
+            music = document.createElement("div");
+            music.style.cssText = bar.style.cssText;
+            musicText = document.createElement("span");
+            musicAdd = document.createElement("button");
+            musicRemove = document.createElement("button");
+            [musicAdd, musicRemove].forEach(function (b) { b.className = "small"; b.style.margin = "0"; });
+            musicAdd.onclick = function () { window.LADXRAndroid.addMusicPack(); };
+            musicRemove.textContent = "Remove";
+            musicRemove.onclick = function () { window.LADXRAndroid.removeMusicPack(); };
+            music.appendChild(musicText);
+            music.appendChild(musicAdd);
+            music.appendChild(musicRemove);
+            bar.parentNode.insertBefore(music, bar.nextSibling);
+        }
         window.ladxrRefreshSaveFolder = function () {
             var name = window.LADXRAndroid.getSaveFolderName();
             text.textContent = name ? "Saving ROMs to: " + name : "Saving ROMs: asks each time";
             choose.textContent = name ? "Change folder" : "Choose a folder";
             clear.style.display = name ? "" : "none";
+            if (music) {
+                var pack = window.LADXRAndroid.getMusicPackName();
+                musicText.textContent = pack ? "Music pack: " + pack : "Music pack: none";
+                musicAdd.textContent = pack ? "Change" : "Add music pack";
+                musicRemove.style.display = pack ? "" : "none";
+                music.style.display = name ? "" : "none";
+            }
         };
         window.ladxrRefreshSaveFolder();
     }
