@@ -60,6 +60,8 @@ def addBank3E(rom, seed, settings):
         assert len(section.data) < 0x2F00, hex(len(section.data))
         rom.banks[section.bank][0:len(section.data)] = section.data
     # Setup 0x13 entity handler
+    global SWORD_TABLES
+    SWORD_TABLES = (asm.getLabel("SwordClassTable")[0], asm.getLabel("SwordAmountTable")[0])  # patches/swords.py
     addr, bank = asm.getLabel("NightmareMinibossHandler")
     rom.patch(0x20, 0x0000 + 0x13 * 3, "D85903", ASM(f"dw {addr}\ndb {bank}"))
     rom.patch(0x03, 0x0013, "11", "50")  # physics flags

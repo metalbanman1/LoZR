@@ -465,6 +465,15 @@ class ItemPool:
                         self.add(new_item)
             self.__replaceJunk(settings, MAX_RUPEES, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, SEASHELL))
 
+        if settings.swords4 and settings.bowwow != 'swordless':
+            # The L3 and L4 swords (progressive)
+            for n in range(2):
+                if not self.__replaceJunk(settings, SWORD, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, SEASHELL, RUPEES_20, RUPEES_50, HEART_PIECE)):
+                    raise RuntimeError("Not enough junk items for the L3 and L4 swords with these settings")
+        if settings.silverarrows:
+            if not self.__replaceJunk(settings, SILVER_ARROWS, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, SEASHELL, RUPEES_20, RUPEES_50, HEART_PIECE)):
+                raise RuntimeError("Not enough junk items for the silver arrows with these settings")
+
         trap_count = {'few': 5, 'many': 15}.get(settings.traps, 0)
         for n in range(trap_count):  # as many as there is junk for
             if not self.__replaceJunk(settings, TRAP_ITEMS[n % len(TRAP_ITEMS)], (MESSAGE, SINGLE_ARROW, ARROWS_10, GEL, RUPEES_20, RUPEES_50, SEASHELL)):

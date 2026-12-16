@@ -120,3 +120,154 @@ RainbowRupeeSprites:        ; the 7 rupee colors (as in patches/wallets.asm Drop
     db   $30, $1B           ; 100: pale
     db   $A6, $14           ; 200: gold
     db   $48, $1C           ; 500: black
+
+; patches/swords.py: the silver arrows, and the damage of swords and arrows
+GiveSilverArrows:
+    ; Progressive: found before the bow, it gives the bow too
+    ld   d, $05 ; bow
+    call $3E6B ; Give Inventory
+    ld   hl, $DB6D ; wCollectedTunics, bit 2: silver arrows
+    set  2, [hl]
+    ld   a, [$DB45] ; arrows
+    cp   $20
+    ret  nc
+    ld   a, $20
+    ld   [$DB45], a
+    ret
+
+; The damage type of an attack, in $C19E (wAttackDamageType). patches/swords.py
+SwordDamageTypeBoosted:
+    ; spin attack, dash, red tunic or piece of power
+    ld   e, $01
+    jr   SwordDamageTypeMain
+SwordDamageType:
+    ld   e, $00
+SwordDamageTypeMain:
+    ld   a, [$DB4E] ; sword level
+    and  a
+    jr   nz, .hasSword
+    inc  a
+.hasSword:
+    cp   $05
+    jr   c, .levelOk
+    ld   a, $04
+.levelOk:
+    dec  a
+    add  a, a
+    add  a, e
+    ld   e, a
+    ld   d, $00
+    push de
+    ld   hl, SwordDamageTypes
+    add  hl, de
+    ld   a, [hl]
+    ld   [$C19E], a
+    pop  de
+    srl  e
+    ret  nc ; not boosted
+    ld   d, e ; d = sword level - 1
+
+    ; Boosts add up: each boost after the first adds the damage of a normal hit (the first is in the table)
+    ld   e, $00
+    ld   a, [$DC0F] ; red tunic
+    and  $01
+    jr   z, .noRedTunic
+    inc  e
+.noRedTunic:
+    ld   a, [$D47C] ; piece of power
+    and  $01
+    jr   z, .noPower
+    inc  e
+.noPower:
+    ld   a, [$C121] ; spin attack
+    and  a
+    jr   z, .noSpin
+    inc  e
+.noSpin:
+    ld   a, [$C14A] ; dash
+    and  a
+    jr   z, .noDash
+    inc  e
+.noDash:
+    dec  e
+    ret  z
+    ret  c ; (no boost after all)
+
+    ld   hl, $C3A0 ; entity type
+    add  hl, bc
+    ld   a, [hl]
+    cp   $E6 ; not on the final nightmare (it has its own rules for hits)
+    ret  z
+
+    ; class = SwordClassTable[health group * 4 + sword level - 1]
+    ld   hl, $C4D0 ; health group
+    add  hl, bc
+    ld   l, [hl]
+    ld   h, $00
+    add  hl, hl
+    add  hl, hl
+    ld   a, l
+    add  a, d
+    jr   nc, .noCarry
+    inc  h
+.noCarry:
+    add  a, LOW(SwordClassTable)
+    ld   l, a
+    ld   a, h
+    adc  a, HIGH(SwordClassTable)
+    ld   h, a
+    ld   a, [hl]
+    ; amount = SwordAmountTable[(sword level - 1) * 8 + class]
+    ld   l, a
+    ld   a, d
+    add  a, a
+    add  a, a
+    add  a, a
+    add  a, l
+    add  a, LOW(SwordAmountTable)
+    ld   l, a
+    ld   h, HIGH(SwordAmountTable)
+    ld   a, [hl]
+    and  a
+    ret  z ; no damage to this enemy
+    cp   $40
+    ret  nc ; special (instant kill, stun...)
+    ld   d, a
+    xor  a
+.times:
+    add  a, d
+    dec  e
+    jr   nz, .times
+    ld   d, a
+    ld   hl, $C360 ; health
+    add  hl, bc
+    ld   a, [hl]
+    sub  d
+    jr   nc, .alive
+    xor  a ; 0: the normal hit after this kills it
+.alive:
+    ld   [hl], a
+    ret
+
+; Filled by patches/swords.py: the damage class of a normal hit of each sword (health group * 4 + sword level - 1),
+; and its damage (sword level - 1) * 8 + class. The damage table must not cross a $100 page.
+SwordClassTable:
+    ds   53 * 4
+SwordAmountTable:
+    ds   4 * 8
+
+SwordDamageTypes:
+    db   $00, $01 ; L1, boosted
+    db   $01, $02 ; L2
+    db   $03, $04 ; L3
+    db   $0D, $0E ; L4
+
+ArrowDamageType:
+    ld   a, [$DB6D]
+    and  $04 ; silver arrows
+    ld   a, $05 ; arrow
+    jr   z, .done
+    ld   a, $0F ; silver arrow
+.done:
+    ld   [$C19E], a
+    ret

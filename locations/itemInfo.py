@@ -51,6 +51,10 @@ class ItemInfo:
         if getattr(options, "wallets", False) and "RUPEES_500" in self.OPTIONS:
             self.OPTIONS += ["WALLET", "RUPEES_1", "RUPEES_5", "MAX_RUPEES"]
 
+        # The silver arrows go wherever the bow can
+        if getattr(options, "silverarrows", "") and "BOW" in self.OPTIONS:
+            self.OPTIONS += ["SILVER_ARROWS"]
+
         # Traps can go wherever junk can (not in shops)
         if "GEL" in self.OPTIONS and type(self).__name__ != "ShopItem":
             self.OPTIONS += ["TRAP_DAMAGE", "TRAP_RUPEES"]

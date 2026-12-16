@@ -280,7 +280,7 @@ ItemNamePointers:
     dw ItemNameNone ; 0x73
     dw ItemNameNone ; 0x74
     dw ItemNameNone ; 0x75
-    dw ItemNameNone ; 0x76
+    dw M"Got the {SILVER_ARROWS}!" ; 0x76
     dw ItemNameNone ; 0x77
     dw ItemNameNone ; 0x78
     dw ItemNameNone ; 0x79
@@ -452,7 +452,7 @@ ShopItemNamePointers:
     dw M"1 {RUPEES}" ; 0x73
     dw M"5 {RUPEES}" ; 0x74
     dw M"Max {RUPEES}" ; 0x75
-    dw ItemNameNone ; 0x76
+    dw M"{SILVER_ARROWS}" ; 0x76
     dw ItemNameNone ; 0x77
     dw ItemNameNone ; 0x78
     dw ItemNameNone ; 0x79

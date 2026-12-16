@@ -11,6 +11,7 @@ import mapgen
 import patches.overworld
 import patches.chestcolors
 import patches.bosssouls
+import patches.swords
 import patches.dungeon
 import patches.entrances
 import patches.enemies
@@ -101,6 +102,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.wallets.setConstants(settings)
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
+    assembler.const("SWORD_MAX_LEVEL", 4 if settings.swords4 else 2)
     assembler.const("DUNGEON_CHAIN", 1 if settings.overworld == 'dungeonchain' else 0)
     assembler.const("ITEM_DIALOGS", 1 if settings.textmode != 'notextbox' else 0)
     assembler.const("KEYSANITY_KEYS", 1 if settings.dungeon_keys == 'keysanity' else 0)
@@ -240,6 +242,10 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.hardMode.oneHitKO(rom)
     if patches.weapons.superWeaponItems(settings):
         patches.weapons.patchSuperWeapons(rom, patches.weapons.superWeaponItems(settings))
+    if settings.swords4:
+        patches.swords.patchSwords(rom)
+    if settings.silverarrows:
+        patches.swords.patchSilverArrows(rom, settings.silvernightmare)
     if (settings.checksonmap or settings.warpmenu) and settings.overworld in ("normal", "nodungeons"):
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, warps=settings.warpmenu or None,
                                   notes=bool(settings.mapnotes))

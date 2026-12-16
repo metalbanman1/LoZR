@@ -1513,6 +1513,49 @@ var options =
   ]
  },
  {
+  "key": "swords4",
+  "category": "Special",
+  "short_key": "5",
+  "label": "L3 and L4 swords",
+  "description": "Adds 2 more swords. Each sword hits harder: L1 1, L2 2, L3 3, L4 4 damage. Sword beams too. Boosts (red mail, Piece of Power, spin or dash) each add one more hit.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
+  "key": "silverarrows",
+  "category": "Special",
+  "short_key": "6",
+  "label": "Silver arrows",
+  "description": "Adds the silver arrows: they do 2x damage. Found before the bow, they give you the bow.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "on",
+    "short": "1",
+    "label": "On"
+   }
+  ]
+ },
+ {
+  "key": "silvernightmare",
+  "category": "Special",
+  "short_key": "7",
+  "label": "Silver arrows for the Nightmare",
+  "description": "The Nightmare's last form can only be hurt once you have the silver arrows.",
+  "aesthetic": false,
+  "default": false,
+  "visible_if": [
+   "silverarrows",
+   "on"
+  ]
+ },
+ {
   "key": "lostwoods",
   "category": "Map",
   "short_key": "+",

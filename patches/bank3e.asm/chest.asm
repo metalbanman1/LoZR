@@ -197,7 +197,7 @@ GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     dw AddRupees1 ; $73 RUPEES_1
     dw AddRupees5 ; $74 RUPEES_5
     dw MaxRupees ; $75 MAX_RUPEES
-    dw NoItem ; $76
+    dw GiveSilverArrows ; $76 SILVER_ARROWS (patches/swords.py)
     dw NoItem ; $77
     dw NoItem ; $78
     dw NoItem ; $79
@@ -258,7 +258,11 @@ ChestShield:
 
 ChestSword:
     ld   hl, $DB4E ; sword level
-    jr   ChestIncreaseItemLevel
+    ld   a, [hl]
+    cp   SWORD_MAX_LEVEL ; 2, or 4 with the L3 and L4 swords
+    jr   nc, DoNotIncreaseItemLevel
+    inc  [hl]
+    jp   ChestWithItem
 
 ChestIncreaseItemLevel:
     ld   a, [hl]
@@ -995,6 +999,7 @@ ItemSpriteTable:
     db $A6, $15        ; RUPEES_1 (blue)
     db $46, $1A        ; RUPEES_5 (red, tiles 46-47 in VRAM bank 1, patches/wallets.py)
     db $A6, $15        ; MAX_RUPEES (drawn from RainbowRupeeSprites)
+    db $88, $17        ; SILVER_ARROWS (the bow, in white)
 
 LargeItemSpriteTable:
     db $AC, $02, $AC, $22 ; heart piece

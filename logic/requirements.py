@@ -514,5 +514,9 @@ class RequirementsSettings:
             self.enemy_requirements["SHADOW_DETHL"] = OR(BOMB, BOW, BOOMERANG, self.sword_beam) # use bombs or L2 sword beams to damage dethl
             self.enemy_requirements["BUZZ_BLOB"] = OR(BOMB, BOW, MAGIC_ROD, BOOMERANG, self.sword_beam) # use sword beams to damage buzz blob
         
+        # Silver arrows for the Nightmare: its last form (Dethl) cannot be hurt without them (patches/swords.py)
+        if getattr(options, "silverarrows", "") and getattr(options, "silvernightmare", False):
+            self.enemy_requirements["SHADOW_DETHL"] = AND(self.enemy_requirements["SHADOW_DETHL"], SILVER_ARROWS)
+
         # add final nightmare as per the assembly, shadow forms are just forms of final nightmare
         self.enemy_requirements["FINAL_NIGHTMARE"] = AND(self.enemy_requirements["SHADOW_BLOB"], self.enemy_requirements["SHADOW_AGAHNIM"], self.enemy_requirements["SHADOW_MOLDORM"], self.enemy_requirements["SHADOW_GANON"], self.enemy_requirements["SHADOW_LANMOLA"], self.enemy_requirements["SHADOW_DETHL"])
