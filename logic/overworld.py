@@ -101,8 +101,12 @@ class World:
         if options.lostwoods:
             # The way in from Mabe goes through the Lost Woods clearing: you need the route (the hint, when
             # there is one to find), and to cut the bushes. Going south out of the woods is always possible.
+            # Every screen of the route has bushes to cut (2 or more), and they grow back on each loop: magic powder
+            # runs out, so it doesn't count for the way in.
+            woods_bush = r.bush.copyWithModifiedItemNames(lambda name: name)
+            woods_bush.remove(MAGIC_POWDER)
             forest.connect(mabe_village, r.bush, back=False)
-            mabe_village.connect(forest, AND(r.bush, "LOSTWOODS_HINT") if lostwoods_hint_needed else r.bush, back=False)
+            mabe_village.connect(forest, AND(woods_bush, "LOSTWOODS_HINT") if lostwoods_hint_needed else woods_bush, back=False)
         else:
             forest.connect(mabe_village, r.bush)
         Location().add(Chest(0x071)).connect(forest, POWER_BRACELET)  # chest at start forest with 2 zols

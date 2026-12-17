@@ -738,7 +738,7 @@ index 160f5f8..a6a56be 100644
  void GB_set_update_input_hint_callback(GB_gameboy_t *gb, GB_update_input_hint_callback_t callback);
  void GB_set_use_faux_analog_inputs(GB_gameboy_t *gb, unsigned player, bool use);
 diff --git a/Core/memory.c b/Core/memory.c
-index 876a717..b74fb8d 100644
+index 876a717..26f5f1e 100644
 --- a/Core/memory.c
 +++ b/Core/memory.c
 @@ -537,6 +537,9 @@ internal uint8_t GB_read_oam(GB_gameboy_t *gb, uint8_t addr)
@@ -761,17 +761,21 @@ index 876a717..b74fb8d 100644
                  return 0xFF;
          }
          unreachable();
-@@ -1325,6 +1331,9 @@ static void write_ram(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1325,6 +1331,13 @@ static void write_ram(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  static void write_banked_ram(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  {
      gb->ram[(addr & 0x0FFF) + gb->cgb_ram_bank * 0x1000] = value;
-+    if (addr == 0xD368 && gb->cgb_ram_bank == 1 && value && gb->lozr_music_req_n < sizeof(gb->lozr_music_req)) {
++    /* LoZR: not the music engine's own write of the song as its bank numbers it (bank $1B at $4173, $1E at $4194;
++       e.g. $33 -> $13, $14 -> $04): the song asked for is the one before */
++    bool lozr_renumbered = (gb->mbc_rom_bank == 0x1B && (gb->pc == 0x4173 || gb->pc == 0x4174)) ||
++                           (gb->mbc_rom_bank == 0x1E && (gb->pc == 0x4194 || gb->pc == 0x4195));
++    if (addr == 0xD368 && gb->cgb_ram_bank == 1 && value && !lozr_renumbered && gb->lozr_music_req_n < sizeof(gb->lozr_music_req)) {
 +        gb->lozr_music_req[gb->lozr_music_req_n++] = value;  /* LoZR: a song for an MSU-1 pack (libretro.c) */
 +    }
  }
  
  static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
-@@ -1362,6 +1371,257 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
+@@ -1362,6 +1375,257 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
      }
  }
  
@@ -1029,7 +1033,7 @@ index 876a717..b74fb8d 100644
  static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  {
      if (addr < 0xFE00) {
-@@ -1444,6 +1704,7 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1444,6 +1708,7 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
              case GB_IO_PSW:
              case GB_IO_PGB:
                  gb->io_registers[addr & 0xFF] = value;
@@ -1037,7 +1041,7 @@ index 876a717..b74fb8d 100644
                  return;
              case GB_IO_OPRI:
                  if ((!gb->boot_rom_finished || (gb->io_registers[GB_IO_KEY0] & 8)) && GB_is_cgb(gb)) {
-@@ -1638,6 +1899,17 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1638,6 +1903,17 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
                  return;
  
              case GB_IO_DMA:
@@ -1055,7 +1059,7 @@ index 876a717..b74fb8d 100644
                  gb->dma_restarting = (gb->dma_current_dest != 0xA1 && gb->dma_current_dest != 0xA0);
                  gb->dma_cycles = 0;
                  gb->dma_cycles_modulo = 2;
-@@ -1778,10 +2050,18 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1778,10 +2054,18 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  
              default:
                  if ((addr & 0xFF) >= GB_IO_NR10 && (addr & 0xFF) <= GB_IO_WAV_END) {
@@ -1179,7 +1183,7 @@ index 752311c..69ed1cf 100644
          if (gb->speed_switch_countdown == cycles) {
              gb->cgb_double_speed ^= true;
 diff --git a/libretro/libretro.c b/libretro/libretro.c
-index 2cb699e..a406255 100644
+index 2cb699e..2028a9f 100644
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
 @@ -92,6 +92,9 @@ static retro_input_state_t input_state_cb;
@@ -1223,7 +1227,7 @@ index 2cb699e..a406255 100644
  static void rumble_callback(GB_gameboy_t *gb, double amplitude)
  {
      if (!rumble.set_rumble_state) return;
-@@ -259,8 +286,357 @@ static void upload_output_audio_buffer()
+@@ -259,8 +286,475 @@ static void upload_output_audio_buffer()
      }
  }
  
@@ -1235,29 +1239,48 @@ index 2cb699e..a406255 100644
 +   the instruments, the Ballad) play as the game's; the track waits, and goes on from there when its song is back. */
 +#include <dirent.h>
 +#include <sys/stat.h>
++#include <math.h>
++#ifndef M_PI
++#define M_PI 3.14159265358979323846
++#endif
 +
 +#define LOZR_MSU_RATE 44100
 +#define LOZR_MSU_BUF 4096                   /* frames read at once */
 +#define LOZR_MSU_ALT 100                    /* + track: "<track>alt" (a pack's alternative version) */
 +#define LOZR_MSU_SONGS 0x62                 /* the songs the ROM's table has a row for */
-+#define LOZR_MSU_TABLE (8 + LOZR_MSU_SONGS * 4 + 4 + 9 * 4)
++#define LOZR_MSU_TABLE_V1 (8 + LOZR_MSU_SONGS * 4 + 4 + 9 * 4)
++/* Version 2 adds, after the desert's tracks: per dungeon (D1-D8, the egg, the Color Dungeon) its boss, miniboss and
++   2D tracks (and 0); the track of 2D rooms outside dungeons and of caves without enemies (and 0, 0); then a bit per
++   room $100-$2FF: a room without enemies */
++#define LOZR_MSU_DUNGEONS 10
++#define LOZR_MSU_TABLE (8 + LOZR_MSU_SONGS * 4 + 4 + LOZR_MSU_DUNGEONS * 4 + 4 + 64)
 +#define LOZR_MSU_FOLDER "LoZR music"        /* the folder the LoZR app puts a pack in (first choice) */
++#define LOZR_MSU_FADE 2205                  /* output samples of a crossfade (50 ms at 44.1 kHz; scaled to the rate) */
 +
-+static struct {
-+    char prefix[4096];                      /* "<folder>/<name>": the pack's files are "<prefix>-<track>.pcm" */
-+    bool on;                                /* a Link's Awakening ROM and a pack */
++/* A track being read */
++typedef struct {
 +    FILE *file;
-+    int track;                              /* playing (0: none) */
++    int track;                              /* (0: none) */
 +    bool loop;
 +    uint32_t loop_frame, frames, frame;     /* the file's frames; the next to read */
 +    int16_t buf[LOZR_MSU_BUF * 2];
 +    unsigned buf_n, buf_pos;
 +    int16_t cur[2], nxt[2];
-+    double frac, step;                      /* resampling: pack frames per output sample */
++    double frac;                            /* resampling: between cur and nxt */
++} lozr_reader_t;
++
++static struct {
++    char prefix[4096];                      /* "<folder>/<name>": the pack's files are "<prefix>-<track>.pcm" */
++    bool on;                                /* a Link's Awakening ROM and a pack */
++    lozr_reader_t r;                        /* the playing track */
++    lozr_reader_t fade;                     /* the track it took over from, fading out (a crossfade) */
++    unsigned fade_left, fade_len;           /* output samples */
++    double step;                            /* resampling: pack frames per output sample */
 +    int paused_track;                       /* the track the game's song interrupted, and where */
 +    uint32_t paused_frame;
 +    uint8_t song;                           /* the game's song the track is for */
 +    bool has[LOZR_MSU_ALT * 2];             /* the pack's tracks (read once: lozr_msu_init) */
++    int version;                            /* of the ROM's table */
 +    uint8_t table[LOZR_MSU_TABLE];          /* the ROM's song choices (lozr_msu_pick) */
 +} lozr_msu;
 +static int lozr_music_volume = 256;         /* of 256: a pack's songs (core option sameboy_lozr_music_volume) */
@@ -1295,23 +1318,34 @@ index 2cb699e..a406255 100644
 +    return true;
 +}
 +
++static void lozr_reader_close(lozr_reader_t *r)
++{
++    if (r->file) fclose(r->file);
++    r->file = NULL;
++    r->track = 0;
++}
++
 +/* At the game's load: a Link's Awakening ROM, and a pack in the ROM's folder or in a folder in it */
 +static void lozr_msu_init(const char *rom_path, const uint8_t *rom, size_t size)
 +{
-+    if (lozr_msu.file) fclose(lozr_msu.file);
++    lozr_reader_close(&lozr_msu.r);
++    lozr_reader_close(&lozr_msu.fade);
 +    memset(&lozr_msu, 0, sizeof(lozr_msu));
 +    if (!rom_path || size < 0x150 || (memcmp(rom + 0x134, "ZELDA", 5) != 0 && memcmp(rom + 0x134, "LADXR", 5) != 0)) {
 +        return;  /* (the randomizer titles its ROMs LADXR) */
 +    }
-+    bool table = false;                     /* the ROM's song choices: made with the Music pack setting */
-+    for (size_t i = 0; i + LOZR_MSU_TABLE <= size; i += 0x100) {
-+        if (memcmp(rom + i, "LoZRMSU1", 8) == 0) {
++    /* the ROM's song choices: made with the Music pack setting ("LoZRMSU1": no dungeon, 2D or cave choices) */
++    for (size_t i = 0; i + LOZR_MSU_TABLE_V1 <= size && !lozr_msu.version; i += 0x100) {
++        if (memcmp(rom + i, "LoZRMSU2", 8) == 0 && i + LOZR_MSU_TABLE <= size) {
 +            memcpy(lozr_msu.table, rom + i, LOZR_MSU_TABLE);
-+            table = true;
-+            break;
++            lozr_msu.version = 2;
++        }
++        else if (memcmp(rom + i, "LoZRMSU1", 8) == 0) {
++            memcpy(lozr_msu.table, rom + i, LOZR_MSU_TABLE_V1);
++            lozr_msu.version = 1;
 +        }
 +    }
-+    if (!table) return;
++    if (!lozr_msu.version) return;
 +    char folder[4096];
 +    snprintf(folder, sizeof(folder), "%s", rom_path);
 +    char *slash = strrchr(folder, '/');
@@ -1353,29 +1387,46 @@ index 2cb699e..a406255 100644
 +        lozr_msu.has[track] = stat(path, &st) == 0 && st.st_size > 8;
 +        count += lozr_msu.has[track];
 +    }
-+    log_cb(RETRO_LOG_INFO, "LoZR: MSU-1 pack %s, %u tracks\n", lozr_msu.prefix, count);
++    log_cb(RETRO_LOG_INFO, "LoZR: MSU-1 pack %s, %u tracks (song table %d)\n", lozr_msu.prefix, count, lozr_msu.version);
 +}
 +
-+/* The tracks for a song where Link is (the first the pack has plays; 0 ends the list), and whether it loops. A track
-+   number is A Link to the Past's (the randomizer's numbers: 35-46 its dungeons, 47-58 their bosses). */
 +/* The tracks for a song where Link is (the first the pack has plays; 0 ends the list), and whether it loops: from the
 +   ROM's song choices (the randomizer's Music pack setting, patches/music.py writeMusicPackTable): per song 3 tracks and
-+   flags (1: plays once, 2: in Yarna Desert the desert's tracks first, 4: in a dungeon its boss track first), the
-+   desert's tracks, the boss track of D1-D8 and the Color Dungeon. A track number is A Link to the Past's. */
-+static bool lozr_msu_pick(uint8_t song, uint8_t room, uint8_t map, bool indoor, int out[4])
++   flags (1: plays once, 2: in Yarna Desert the desert's tracks first, 4: in a dungeon its boss track first, 8: its
++   miniboss track first, 16: in a 2D room the 2D track first (the dungeon's, or the one outside dungeons), 32: in a
++   room without enemies the calm track first), and the tracks those flags choose. */
++static bool lozr_msu_pick(uint8_t song, uint8_t room, uint8_t map, bool indoor, bool side_view, int out[4])
 +{
 +    const uint8_t *table = lozr_msu.table;
 +    memset(out, 0, 4 * sizeof(int));
 +    if (song >= LOZR_MSU_SONGS) return true;
 +    const uint8_t *row = table + 8 + song * 4;
++    const uint8_t *desert = table + 8 + LOZR_MSU_SONGS * 4;
 +    unsigned n = 0;
 +    if ((row[3] & 2) && !indoor && (room & 0xCE) == 0xCE) {            /* Yarna Desert */
-+        const uint8_t *desert = table + 8 + LOZR_MSU_SONGS * 4;
 +        for (unsigned i = 0; i < 3 && desert[i] && n < 3; i++) out[n++] = desert[i];
 +    }
-+    if ((row[3] & 4) && indoor && (map < 8 || map == 0xFF)) {          /* a dungeon's boss */
-+        const uint8_t *boss = table + 8 + LOZR_MSU_SONGS * 4 + 4 + (map == 0xFF ? 8 : map) * 4;
-+        if (boss[0]) out[n++] = boss[0];
++    bool dungeon = indoor && (map <= 8 || map == 0xFF);
++    if (lozr_msu.version == 1) {
++        if ((row[3] & 4) && indoor && (map < 8 || map == 0xFF)) {      /* a dungeon's boss */
++            const uint8_t *boss = desert + 4 + (map == 0xFF ? 8 : map) * 4;
++            if (boss[0]) out[n++] = boss[0];
++        }
++    }
++    else {
++        const uint8_t *place = desert + 4 + (map == 0xFF ? 9 : map) * 4;     /* boss, miniboss, 2D */
++        const uint8_t *other = desert + 4 + LOZR_MSU_DUNGEONS * 4;          /* 2D outside dungeons, calm */
++        const uint8_t *calm = other + 4;
++        if ((row[3] & 4) && dungeon && place[0] && n < 3) out[n++] = place[0];
++        if ((row[3] & 8) && dungeon && place[1] && n < 3) out[n++] = place[1];
++        if ((row[3] & 16) && side_view && n < 3) {
++            if (dungeon && place[2]) out[n++] = place[2];
++            else if (!dungeon && other[0]) out[n++] = other[0];
++        }
++        if ((row[3] & 32) && indoor && map != 0xFF && other[1] && n < 3) {
++            unsigned id = (map >= 0x06 && map < 0x1A ? 0x100 : 0) + room;     /* rooms $100-$2FF */
++            if (calm[id >> 3] & (1 << (id & 7))) out[n++] = other[1];
++        }
 +    }
 +    for (unsigned i = 0; i < 3 && row[i] && n < 3; i++) out[n++] = row[i];
 +    return !(row[3] & 1);
@@ -1383,15 +1434,15 @@ index 2cb699e..a406255 100644
 +
 +static void lozr_msu_close(void)
 +{
-+    if (lozr_msu.file) fclose(lozr_msu.file);
-+    lozr_msu.file = NULL;
-+    lozr_msu.track = 0;
++    lozr_reader_close(&lozr_msu.r);
++    lozr_reader_close(&lozr_msu.fade);
++    lozr_msu.fade_left = 0;
 +}
 +
-+static bool lozr_msu_open(int track, bool loop, uint32_t frame)
++static bool lozr_reader_open(lozr_reader_t *r, int track, bool loop, uint32_t frame)
 +{
 +    char path[4200];
-+    lozr_msu_close();
++    lozr_reader_close(r);
 +    lozr_msu_path(path, sizeof(path), track);
 +    FILE *f = fopen(path, "rb");
 +    if (!f) return false;
@@ -1402,55 +1453,68 @@ index 2cb699e..a406255 100644
 +    }
 +    fseek(f, 0, SEEK_END);
 +    long size = ftell(f);
-+    lozr_msu.frames = size > 8 ? (uint32_t)((size - 8) / 4) : 0;
-+    lozr_msu.loop_frame = head[4] | head[5] << 8 | head[6] << 16 | (uint32_t)head[7] << 24;
-+    if (lozr_msu.loop_frame >= lozr_msu.frames) lozr_msu.loop_frame = 0;
-+    if (frame >= lozr_msu.frames) frame = 0;
++    r->frames = size > 8 ? (uint32_t)((size - 8) / 4) : 0;
++    r->loop_frame = head[4] | head[5] << 8 | head[6] << 16 | (uint32_t)head[7] << 24;
++    if (r->loop_frame >= r->frames) r->loop_frame = 0;
++    if (frame >= r->frames) frame = 0;
 +    fseek(f, 8 + (long)frame * 4, SEEK_SET);
-+    lozr_msu.file = f;
-+    lozr_msu.track = track;
-+    lozr_msu.loop = loop;
-+    lozr_msu.frame = frame;
-+    lozr_msu.buf_n = lozr_msu.buf_pos = 0;
-+    lozr_msu.cur[0] = lozr_msu.cur[1] = lozr_msu.nxt[0] = lozr_msu.nxt[1] = 0;
-+    lozr_msu.frac = 1;
++    r->file = f;
++    r->track = track;
++    r->loop = loop;
++    r->frame = frame;
++    r->buf_n = r->buf_pos = 0;
++    r->cur[0] = r->cur[1] = r->nxt[0] = r->nxt[1] = 0;
++    r->frac = 1;
 +    return true;
 +}
 +
-+/* The next frame of the track (0 after its end) */
-+static void lozr_msu_read(int16_t out[2])
++/* The next frame of a track (0 after its end) */
++static void lozr_reader_read(lozr_reader_t *r, int16_t out[2])
 +{
 +    out[0] = out[1] = 0;
-+    if (!lozr_msu.file) return;
-+    if (lozr_msu.buf_pos >= lozr_msu.buf_n) {
-+        if (lozr_msu.frame >= lozr_msu.frames) {
-+            if (!lozr_msu.loop) {                   /* played once: it stays the track, silent */
-+                fclose(lozr_msu.file);
-+                lozr_msu.file = NULL;
++    if (!r->file) return;
++    if (r->buf_pos >= r->buf_n) {
++        if (r->frame >= r->frames) {
++            if (!r->loop) {                         /* played once: it stays the track, silent */
++                fclose(r->file);
++                r->file = NULL;
 +                return;
 +            }
-+            lozr_msu.frame = lozr_msu.loop_frame;
-+            fseek(lozr_msu.file, 8 + (long)lozr_msu.frame * 4, SEEK_SET);
++            r->frame = r->loop_frame;
++            fseek(r->file, 8 + (long)r->frame * 4, SEEK_SET);
 +        }
 +        unsigned want = LOZR_MSU_BUF;
-+        if (want > lozr_msu.frames - lozr_msu.frame) want = lozr_msu.frames - lozr_msu.frame;
++        if (want > r->frames - r->frame) want = r->frames - r->frame;
 +        uint8_t raw[LOZR_MSU_BUF * 4];
-+        size_t got = fread(raw, 4, want, lozr_msu.file);
++        size_t got = fread(raw, 4, want, r->file);
 +        if (!got) {
-+            fclose(lozr_msu.file);
-+            lozr_msu.file = NULL;
++            fclose(r->file);
++            r->file = NULL;
 +            return;
 +        }
 +        for (size_t i = 0; i < got * 2; i++) {
-+            lozr_msu.buf[i] = (int16_t)(raw[i * 2] | raw[i * 2 + 1] << 8);
++            r->buf[i] = (int16_t)(raw[i * 2] | raw[i * 2 + 1] << 8);
 +        }
-+        lozr_msu.buf_n = (unsigned)got;
-+        lozr_msu.buf_pos = 0;
-+        lozr_msu.frame += (uint32_t)got;
++        r->buf_n = (unsigned)got;
++        r->buf_pos = 0;
++        r->frame += (uint32_t)got;
 +    }
-+    out[0] = lozr_msu.buf[lozr_msu.buf_pos * 2];
-+    out[1] = lozr_msu.buf[lozr_msu.buf_pos * 2 + 1];
-+    lozr_msu.buf_pos++;
++    out[0] = r->buf[r->buf_pos * 2];
++    out[1] = r->buf[r->buf_pos * 2 + 1];
++    r->buf_pos++;
++}
++
++/* A track's sample for one output sample (linear between its frames) */
++static void lozr_reader_sample(lozr_reader_t *r, double v[2])
++{
++    r->frac += lozr_msu.step;
++    while (r->frac >= 1) {
++        r->frac -= 1;
++        r->cur[0] = r->nxt[0];
++        r->cur[1] = r->nxt[1];
++        lozr_reader_read(r, r->nxt);
++    }
++    for (unsigned c = 0; c < 2; c++) v[c] = r->cur[c] + (r->nxt[c] - r->cur[c]) * r->frac;
 +}
 +
 +/* Loud mixes are rounded off rather than clipped: above 3/4 of full scale, a quarter of the rest */
@@ -1462,45 +1526,90 @@ index 2cb699e..a406255 100644
 +    return s < 0 ? -a : a;
 +}
 +
-+/* The track's sample for one output sample (linear between its frames), added to the game's (its sounds at their
-+   volume while a pack song plays) */
++/* The track's sample (crossfaded from the one it took over from), added to the game's (its sounds at their volume
++   while a pack song plays) */
 +static void lozr_msu_mix(GB_gameboy_t *gb, GB_sample_t *sample)
 +{
 +    if (!gb->lozr_music_mute) return;
-+    if (!lozr_msu.file) {
++    if (!lozr_msu.r.file) {
 +        sample->left = lozr_limit(sample->left * lozr_sfx_volume / 256);
 +        sample->right = lozr_limit(sample->right * lozr_sfx_volume / 256);
 +        return;
 +    }
 +    if (!lozr_msu.step) lozr_msu.step = (double)LOZR_MSU_RATE / GB_get_sample_rate(gb);
-+    lozr_msu.frac += lozr_msu.step;
-+    while (lozr_msu.frac >= 1) {
-+        lozr_msu.frac -= 1;
-+        lozr_msu.cur[0] = lozr_msu.nxt[0];
-+        lozr_msu.cur[1] = lozr_msu.nxt[1];
-+        lozr_msu_read(lozr_msu.nxt);
++    double v[2];
++    lozr_reader_sample(&lozr_msu.r, v);
++    if (lozr_msu.fade_left) {                       /* equal power: sin/cos over the crossfade */
++        double old[2], t = 1.0 - (double)lozr_msu.fade_left / lozr_msu.fade_len;
++        lozr_reader_sample(&lozr_msu.fade, old);
++        double in = sin(t * M_PI / 2), out = cos(t * M_PI / 2);
++        for (unsigned c = 0; c < 2; c++) v[c] = v[c] * in + old[c] * out;
++        if (!--lozr_msu.fade_left) lozr_reader_close(&lozr_msu.fade);
 +    }
 +    for (unsigned c = 0; c < 2; c++) {
-+        double v = lozr_msu.cur[c] + (lozr_msu.nxt[c] - lozr_msu.cur[c]) * lozr_msu.frac;
-+        int s = lozr_limit((c ? sample->right : sample->left) * lozr_sfx_volume / 256 + (int)(v * lozr_music_volume / 256));
++        int s = lozr_limit((c ? sample->right : sample->left) * lozr_sfx_volume / 256 + (int)(v[c] * lozr_music_volume / 256));
 +        if (c) sample->right = s;
 +        else sample->left = s;
 +    }
 +}
 +
-+/* Where the frame of the playing track is (its file position minus what is buffered) */
++/* Where the frame of a track is (its file position minus what is buffered) */
++static uint32_t lozr_reader_position(const lozr_reader_t *r)
++{
++    return r->frame - (r->buf_n - r->buf_pos);
++}
++
 +static uint32_t lozr_msu_position(void)
 +{
-+    return lozr_msu.frame - (lozr_msu.buf_n - lozr_msu.buf_pos);
++    return lozr_reader_position(&lozr_msu.r);
++}
++
++/* Versions of one song made to be swapped (a pack's "sync set": the same loop frame and length, on the same timeline):
++   the new one takes over where the playing one is, crossfaded */
++static bool lozr_msu_swap(int track, bool loop)
++{
++    lozr_reader_t *r = &lozr_msu.r;
++    if (!r->file || !r->loop || !loop) return false;
++    char path[4200];
++    lozr_msu_path(path, sizeof(path), track);
++    FILE *f = fopen(path, "rb");
++    if (!f) return false;
++    uint8_t head[8];
++    bool ok = fread(head, 1, 8, f) == 8 && memcmp(head, "MSU1", 4) == 0;
++    fseek(f, 0, SEEK_END);
++    long size = ftell(f);
++    fclose(f);
++    uint32_t loop_frame = head[4] | head[5] << 8 | head[6] << 16 | (uint32_t)head[7] << 24;
++    if (!ok || size <= 8 || (uint32_t)((size - 8) / 4) != r->frames || loop_frame != r->loop_frame) return false;
++    /* the playing one fades out from where it is; the new one starts at the same frame and resampling point */
++    lozr_reader_close(&lozr_msu.fade);
++    lozr_msu.fade = *r;
++    r->file = NULL;
++    /* (the old one holds frames p-2 and p-1 for resampling, p comes next: the new one reads p-1 now, in step) */
++    uint32_t frame = lozr_reader_position(&lozr_msu.fade);
++    if (frame) frame--;
++    if (!lozr_reader_open(r, track, loop, frame)) {
++        *r = lozr_msu.fade;
++        lozr_msu.fade.file = NULL;
++        return false;
++    }
++    /* the new one reads its frame at the same moment the old one would have: in step, both resample alike */
++    r->cur[0] = lozr_msu.fade.cur[0];
++    r->cur[1] = lozr_msu.fade.cur[1];
++    lozr_reader_read(r, r->nxt);
++    r->frac = lozr_msu.fade.frac;
++    lozr_msu.fade_len = lozr_msu.fade_left = lozr_msu.step ? (unsigned)(LOZR_MSU_FADE / lozr_msu.step) : LOZR_MSU_FADE;
++    return true;
 +}
 +
 +/* The game's song (or Link's place for it) changed: the track for it, or the game's music */
 +static void lozr_msu_song(GB_gameboy_t *gb, uint8_t song, bool asked)
 +{
 +    uint8_t room = gb->hram[0xF6 - 0x80], map = gb->hram[0xF7 - 0x80];   /* hMapRoom, hMapId */
++    bool side_view = gb->hram[0xF9 - 0x80] != 0;        /* hIsSideScrolling */
 +    bool indoor = gb->ram[0x1000 + 0xBA5] != 0;          /* wIsIndoor ($DBA5, bank 1) */
 +    int tracks[4];
-+    bool loop = lozr_msu_pick(song, room, map, indoor, tracks);
++    bool loop = lozr_msu_pick(song, room, map, indoor, side_view, tracks);
 +    int track = 0;
 +    for (unsigned i = 0; i < 4 && tracks[i]; i++) {
 +        if (lozr_msu_has(tracks[i])) {
@@ -1508,8 +1617,8 @@ index 2cb699e..a406255 100644
 +            break;
 +        }
 +    }
-+    if (!asked && track == lozr_msu.track) return;
-+    if (track && track == lozr_msu.track && lozr_msu.file) {       /* the same track: it goes on */
++    if (!asked && track == lozr_msu.r.track) return;
++    if (track && track == lozr_msu.r.track && lozr_msu.r.file) {   /* the same track: it goes on */
 +        lozr_msu.song = song;
 +        gb->lozr_music_mute = true;
 +        return;
@@ -1518,8 +1627,8 @@ index 2cb699e..a406255 100644
 +        if (song == 0xFF) {
 +            lozr_msu.paused_track = 0;
 +        }
-+        else if (lozr_msu.file && lozr_msu.loop) {
-+            lozr_msu.paused_track = lozr_msu.track;
++        else if (lozr_msu.r.file && lozr_msu.r.loop) {
++            lozr_msu.paused_track = lozr_msu.r.track;
 +            lozr_msu.paused_frame = lozr_msu_position();
 +        }
 +        lozr_msu_close();
@@ -1527,10 +1636,16 @@ index 2cb699e..a406255 100644
 +        gb->lozr_music_mute = false;
 +        return;
 +    }
++    if (gb->lozr_music_mute && lozr_msu_swap(track, loop)) {      /* another version of the same song */
++        lozr_msu.paused_track = 0;
++        lozr_msu.song = song;
++        return;
++    }
 +    uint32_t frame = 0;
 +    if (track == lozr_msu.paused_track) frame = lozr_msu.paused_frame;
 +    lozr_msu.paused_track = 0;
-+    if (!lozr_msu_open(track, loop, frame)) {
++    lozr_msu_close();
++    if (!lozr_reader_open(&lozr_msu.r, track, loop, frame)) {
 +        gb->lozr_music_mute = false;
 +        return;
 +    }
@@ -1569,7 +1684,14 @@ index 2cb699e..a406255 100644
 +    lozr_msu_close();
 +    lozr_msu.paused_track = 0;
 +    gb->lozr_music_mute = false;
++    /* wActiveMusicIndex is the song as the playing bank numbers it: back to the game's number. Bank $1B
++       (wActiveMusicTable $D3CE set) plays $01-$10, $31-$40 as $11-$20 and $61-$6F as $21-$2F; bank $1E plays
++       $11-$30 as $01-$20 and $41-$60 as $21-$40 */
 +    uint8_t song = gb->ram[0x1000 + 0x369];
++    if (song && song != 0xFF) {
++        if (gb->ram[0x1000 + 0x3CE]) song += song > 0x20 ? 0x40 : song > 0x10 ? 0x20 : 0;
++        else song += song > 0x20 ? 0x20 : 0x10;
++    }
 +    if (song) lozr_msu_song(gb, song, true);
 +}
 +
@@ -1581,7 +1703,7 @@ index 2cb699e..a406255 100644
      unsigned index = 0;
      if (gb == &gameboy[1]) {
          index = 1;
-@@ -412,7 +788,11 @@ static void set_variable_visibility(void)
+@@ -412,7 +906,11 @@ static void set_variable_visibility(void)
              (strcmp(key, "sameboy_border")                  == 0) ||
              (strcmp(key, "sameboy_high_pass_filter_mode")   == 0) ||
              (strcmp(key, "sameboy_audio_interference")      == 0) ||
@@ -1594,7 +1716,7 @@ index 2cb699e..a406255 100644
              option_display_singlecart.key = key;
              environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display_singlecart);
          }
-@@ -726,6 +1106,7 @@ static void init_for_current_model(unsigned id)
+@@ -726,6 +1224,7 @@ static void init_for_current_model(unsigned id)
      }
      GB_set_log_callback(&gameboy[i], gb_log_callback);
      geometry_updated = true;
@@ -1602,7 +1724,7 @@ index 2cb699e..a406255 100644
  
      GB_set_boot_rom_load_callback(&gameboy[i], boot_rom_load);
  
-@@ -748,6 +1129,7 @@ static void init_for_current_model(unsigned id)
+@@ -748,6 +1247,7 @@ static void init_for_current_model(unsigned id)
  #endif
      }
      GB_apu_set_sample_callback(&gameboy[i], audio_callback);
@@ -1610,7 +1732,7 @@ index 2cb699e..a406255 100644
      GB_set_rumble_callback(&gameboy[i], rumble_callback);
  
      /* todo: attempt to make these more generic */
-@@ -959,6 +1341,32 @@ static void check_variables()
+@@ -959,6 +1459,32 @@ static void check_variables()
              GB_set_interference_volume(&gameboy[0], atoi(var.value) / 100.0);
          }
  
@@ -1643,7 +1765,7 @@ index 2cb699e..a406255 100644
          var.key = "sameboy_rumble";
          var.value = NULL;
          if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
-@@ -1346,7 +1754,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
+@@ -1346,7 +1872,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
  void retro_get_system_info(struct retro_system_info *info)
  {
      memset(info, 0, sizeof(*info));
@@ -1652,7 +1774,7 @@ index 2cb699e..a406255 100644
  #ifdef GIT_VERSION
      info->library_version  = GB_VERSION GIT_VERSION;
  #else
-@@ -1471,6 +1879,10 @@ void retro_run(void)
+@@ -1471,6 +1997,10 @@ void retro_run(void)
          GB_update_keys_status(&gameboy[0], 0);
          GB_update_keys_status(&gameboy[1], 1);
      }
@@ -1663,7 +1785,7 @@ index 2cb699e..a406255 100644
      else if (emulated_devices == 1 && (model[0] == GB_MODEL_SGB_PAL || model[0] == GB_MODEL_SGB_NTSC || model[0] == GB_MODEL_SGB2)) {
          for (unsigned i = 0; i < 4; i++) {
              GB_update_keys_status(&gameboy[0], i);
-@@ -1494,6 +1906,7 @@ void retro_run(void)
+@@ -1494,6 +2024,7 @@ void retro_run(void)
      }
      else {
          GB_run_frame(&gameboy[0]);
@@ -1671,7 +1793,7 @@ index 2cb699e..a406255 100644
      }
  
      if (emulated_devices == 2) {
-@@ -1599,6 +2012,7 @@ bool retro_load_game(const struct retro_game_info *info)
+@@ -1599,6 +2130,7 @@ bool retro_load_game(const struct retro_game_info *info)
          init_for_current_model(i);
          GB_load_rom_from_buffer(&gameboy[i], content_data, content_size);
      }
@@ -1679,7 +1801,7 @@ index 2cb699e..a406255 100644
  
      bool achievements = true;
      environ_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
-@@ -1619,6 +2033,7 @@ bool retro_load_game(const struct retro_game_info *info)
+@@ -1619,6 +2151,7 @@ bool retro_load_game(const struct retro_game_info *info)
  
  void retro_unload_game(void)
  {
@@ -1687,7 +1809,7 @@ index 2cb699e..a406255 100644
      for (int i = 0; i < emulated_devices; i++) {
          log_cb(RETRO_LOG_INFO, "Unloading GB: %d\n", emulated_devices);
          GB_free(&gameboy[i]);
-@@ -1756,6 +2171,7 @@ bool retro_unserialize(const void *data, size_t size)
+@@ -1756,6 +2289,7 @@ bool retro_unserialize(const void *data, size_t size)
          size -= state_size;
          data = ((uint8_t *)data) + state_size;
      }

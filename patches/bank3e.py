@@ -49,12 +49,18 @@ def addBank3E(rom, seed, settings):
     asm.processFile(os.path.join(my_path, "bank3e.asm"), "main.asm", base_address=0x4000, bank=0x3E)
     # 3E:3000-32FF (between the seed and settings at 2F00 and the multiworld flags at 3300): wallets
     asm.processFile(os.path.join(my_path, "bank3e.asm"), "wallet.asm", base_address=0x7000, bank=0x3E)
+    # 3E:3620-37FF (between the multiworld flags and the dropped key types): code moved out of the main section
+    asm.processFile(os.path.join(my_path, "bank3e.asm"), "extra.asm", base_address=0x7620, bank=0x3E)
     asm.link()
     for section in asm.getSections():
         assert section.bank == 0x3E
         if section.base_address == 0x7000:
             assert len(section.data) <= 0x300, hex(len(section.data))
             rom.banks[section.bank][0x3000:0x3000 + len(section.data)] = section.data
+            continue
+        if section.base_address == 0x7620:
+            assert len(section.data) <= 0x1E0, hex(len(section.data))
+            rom.banks[section.bank][0x3620:0x3620 + len(section.data)] = section.data
             continue
         assert section.base_address == 0x4000
         assert len(section.data) < 0x2F00, hex(len(section.data))

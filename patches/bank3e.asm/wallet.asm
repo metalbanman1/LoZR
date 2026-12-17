@@ -136,12 +136,23 @@ GiveSilverArrows:
     ret
 
 ; The damage type of an attack, in $C19E (wAttackDamageType). patches/swords.py
-SwordDamageTypeBoosted:
-    ; spin attack, dash, red tunic or piece of power
-    ld   e, $01
+SwordBeamDamageType:
+    ; the sword beam: as the sword, never boosted
+    ld   e, $00
     jr   SwordDamageTypeMain
 SwordDamageType:
+    ; a sword hit: boosted by a spin attack, a dash, the red tunic or a piece of power
     ld   e, $00
+    ld   a, [$DC0F] ; red tunic
+    ld   hl, $D47C  ; piece of power
+    or   [hl]
+    and  $01
+    ld   hl, $C121  ; spin attack
+    or   [hl]
+    ld   hl, $C14A  ; dash
+    or   [hl]
+    jr   z, SwordDamageTypeMain
+    inc  e
 SwordDamageTypeMain:
     ld   a, [$DB4E] ; sword level
     and  a
@@ -261,6 +272,19 @@ SwordDamageTypes:
     db   $01, $02 ; L2
     db   $03, $04 ; L3
     db   $0D, $0E ; L4
+
+DethlHit:
+    ; 15:6F30 (patches/swords.py): the last form of the Nightmare ignores hits until Link has the silver arrows
+    ld   a, [$DB6D]
+    and  $04 ; silver arrows
+    jr   nz, .hurt
+    ld   hl, $C410 ; wEntitiesIgnoreHitsCountdownTable
+    add  hl, bc
+    ld   [hl], $02
+.hurt:
+    ld   a, $3E ; the trampoline comes back to the bank it saved (wCurrentBank): this one
+    ld   [$DBAF], a
+    jp   $3B39 ; DefaultEnemyDamageCollisionHandler_trampoline
 
 ArrowDamageType:
     ld   a, [$DB6D]

@@ -230,8 +230,6 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.music.shiftedMusic(rom)
     elif settings.music == 'ffa':
         patches.music.importMusic(rom, rnd, 'ffa')
-    elif settings.music == 'msu':
-        patches.music.writeMusicPackTable(rom)
     if settings.noflash:
         patches.aesthetics.removeFlashingLights(rom)
     if settings.hardmode == "oracle":
@@ -390,6 +388,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.chestcolors.chestColors(rom, item_list)
     if args.doubletrouble:
         patches.enemies.doubleTrouble(rom)
+    if settings.music == 'msu':  # after the enemies are placed: the caves without enemies
+        patches.music.writeMusicPackTable(rom)
     if settings.freecamera:  # last: it copies the final overworld rooms
         patches.freecamera.addFreeCamera(rom)
     progress.report(95, "Finishing the ROM")

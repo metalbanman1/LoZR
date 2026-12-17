@@ -107,7 +107,7 @@ def addWallets(rom):
         ret
     """, STUB_ADDR, labels)
     rom.patch(0x02, STUB_ADDR - 0x4000, "00" * (len(stubs) // 2), stubs)
-    assert STUB_ADDR + len(stubs) // 2 <= 0x7D00
+    assert STUB_ADDR + len(stubs) // 2 <= 0x7CEC  # the witch's hut song from there (patches/music.py)
     far_stub = labels["FarStub"]
     tick_stub = labels["TickStub"]
 

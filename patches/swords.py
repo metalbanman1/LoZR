@@ -45,25 +45,40 @@ def patchSwords(rom):
         for damage_class in range(8):
             bank3e[amount_table - 0x4000 + level * 8 + damage_class] = bank3[AMOUNT_TABLE + damage_type * 8 + damage_class]
 
-    # The damage type of a sword hit: sword level - 1, +1 when boosted. Now from a table (bank 3E SwordDamageType)
-    rom.patch(0x03, 0x31B6, ASM("""
+    # The damage type of a sword hit: sword level - 1, +1 when boosted (spin, dash, red tunic, piece of power). Now
+    # from a table (bank 3E SwordDamageType). The rst 8 trampoline comes back to the bank in wCurrentBank, and here
+    # that is the bank of the enemy's code (its collision handler is called with a callsb): it is set to 3 for the call
+    rom.patch(0x03, 0x31A2, ASM("""
+        ld   a, [$DC0F]
+        and  $01
+        jr   nz, $05
+        ld   a, [$D47C]
+        and  $01
+        ld   hl, $C121
+        or   [hl]
+        ld   hl, $C14A
+        or   [hl]
         ld   a, [wSwordLevel]
         jr   z, $01
         inc  a
         dec  a
         ld   [$C19E], a
     """), ASM("""
+        ld   a, [$DBAF]
+        push af
+        ld   a, $03
+        ld   [$DBAF], a
         ld   a, $24 ; SwordDamageType
-        jr   z, $02
-        ld   a, $25 ; SwordDamageTypeBoosted
         rst  8
+        pop  af
+        ld   [$DBAF], a
     """), fill_nop=True)
     # The sword beam did the L2 damage: now the damage of the sword
     rom.patch(0x19, 0x0568, ASM("""
         ld   a, $01
         ld   [$C19E], a
     """), ASM("""
-        ld   a, $24 ; SwordDamageType
+        ld   a, $25 ; SwordBeamDamageType
         rst  8
     """), fill_nop=True)
     # Sword beams from the L2 sword up (was: only the L2 sword)
@@ -82,15 +97,5 @@ def patchSilverArrows(rom, needed_for_nightmare):
     """), fill_nop=True)
 
     if needed_for_nightmare:
-        # The last form of the Nightmare (Dethl) ignores hits until Link has the silver arrows
-        rom.patch(0x15, 0x2F30, ASM("call $3B39"), ASM("call $7FE0"))
-        rom.patch(0x15, 0x3FE0, "00" * 16, ASM("""
-            ld   a, [$DB6D]
-            and  $%02X
-            jr   nz, DethlHurt
-            ld   hl, $C410 ; wEntitiesIgnoreHitsCountdownTable
-            add  hl, bc
-            ld   [hl], $02
-        DethlHurt:
-            jp   $3B39 ; DefaultEnemyDamageCollisionHandler_trampoline
-        """ % (1 << SILVER_ARROWS_BIT), 0x7FE0), fill_nop=True)
+        # The last form of the Nightmare (Dethl) ignores hits until Link has the silver arrows (bank 3E DethlHit)
+        rom.patch(0x15, 0x2F30, ASM("call $3B39"), ASM("ld a, $27\nrst 8"))

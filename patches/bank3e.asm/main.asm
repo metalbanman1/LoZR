@@ -41,8 +41,9 @@ MainJumpTable:
         dw   DroppedRupeeRenderFar                ; 22
         dw   DroppedRupeePickFar                  ; 23
         dw   SwordDamageType                      ; 24 (patches/swords.py)
-        dw   SwordDamageTypeBoosted               ; 25
+        dw   SwordBeamDamageType                  ; 25
         dw   ArrowDamageType                      ; 26
+        dw   DethlHit                             ; 27
 
 FreeCameraLoop:
         ; 00:39EE: the entity loop, in the free camera bank (patches/freecamera.py EntityLoop)
