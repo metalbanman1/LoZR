@@ -41,7 +41,7 @@ STATE = 0xDB9F
 
 # Rooms where every palette is taken: one palette's few tiles (a lamp, a chest's lower half, a block) move to the
 # palette closest in color, which frees it for the marked spots. (room: (palette freed, palette its tiles take))
-MERGES = {0x136: (3, 2), 0x152: (2, 3), 0x172: (1, 2), 0x2B0: (3, 6), 0x2D6: (2, 3)}
+MERGES = {0x136: (3, 2), 0x152: (3, 6), 0x172: (1, 2), 0x2B0: (3, 6), 0x2D6: (3, 2)}
 # Room $176 (D4): its one palette 1 object, a block at the edge of the shallow water that no way uses, goes
 REMOVED_BLOCK = (0x176, 8, 4, 0xA6, 0x1B)
 
