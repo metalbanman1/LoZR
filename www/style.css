@@ -92,6 +92,19 @@ html.dark img.pixelart, html.dark canvas {
 .inputcontainerparent {
     padding: 1px 5px;
 }
+.hascorenote {
+    display: flex;
+    flex-direction: column;
+}
+.hascorenote > .inputcontainer {
+    height: auto;
+    flex: 1 1 auto;
+}
+.corenote {
+    font-size: 0.8em;
+    padding: 2px 6px;
+    opacity: 0.8;
+}
 .tooltip::after {
     white-space: pre-wrap;
     width: 90%;

@@ -266,6 +266,16 @@ function updateSettingsVisibility() {
     }
 }
 
+// Settings that need the LoZR core (the custom SameBoy) for their full effect (settings.py needs_core): a note under them
+function updateCoreNotes() {
+    for (var s of options) {
+        if (!s.needs_core || !ID(s.key) || !ID("corenote-" + s.key)) continue;
+        var value = ID(s.key).value;
+        var needs = Array.isArray(s.needs_core) ? s.needs_core.includes(value) : value != String(s.default);
+        ID("corenote-" + s.key).classList.toggle("hidden", !needs);
+    }
+}
+
 function updateGfxModImage() {
     if (!ID('gfxmod')) return;
     var gfxmod = ID('gfxmod').value
@@ -425,7 +435,7 @@ function buildUI(filter_function, collapsible) {
             }
             last_cat = s.category;
         }
-        html += `<div class="col-sm-12 col-md-6 col-lg-4 inputcontainerparent">`;
+        html += `<div class="col-sm-12 col-md-6 col-lg-4 inputcontainerparent${s.needs_core ? " hascorenote" : ""}">`;
         html += `<div class="inputcontainer tooltip bottom" aria-label="${s.description.trim().replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}">`;
         html += `<label for='${s.key}'>${s.label}:</label>`;
         var opts = s.options
@@ -455,7 +465,10 @@ function buildUI(filter_function, collapsible) {
         } else {
             html += `<input id='${s.key}' name='${s.key}' placeholder='${s.placeholder?s.placeholder:""}'>`;
         }
-        html += `</div></div>`;
+        html += `</div>`;
+        if (s.needs_core)
+            html += `<div class="corenote hidden" id="corenote-${s.key}">Needs the LoZR core for the full effect.</div>`;
+        html += `</div>`;
     }
     html += `</div>`;
     ID("settings").innerHTML += html;
@@ -463,7 +476,7 @@ function buildUI(filter_function, collapsible) {
     syncSuperWeaponBoxes();
     for(var s of options) {
         if (ID(s.key)) {
-            ID(s.key).oninput = function() { updateSettingsString(); updateSettingsVisibility(); }
+            ID(s.key).oninput = function() { updateSettingsString(); updateSettingsVisibility(); updateCoreNotes(); }
             if (s.key == 'gfxmod') ID(s.key).oninput = function(e) {
                 if (ID('gfxmod').value == 'custom') ID('customgfxfile').click();
                 updateGfxModImage();
@@ -474,6 +487,7 @@ function buildUI(filter_function, collapsible) {
     updateGfxModImage();
     updateSettingsString();
     updateSettingsVisibility();
+    updateCoreNotes();
     checkStoredRom();
     if (!storedRomArray) updateForm();
 

@@ -9,7 +9,7 @@ class Setting:
                  category: str, short_key: str, label: str, *,
                  description: str, aesthetic: bool = False, options: Optional[List[Tuple[str, str, str]]] = None,
                  default: Optional[Union[bool, float, str]] = None, placeholder: Optional[str] = None,
-                 visible_if: Optional[List[str]] = None):
+                 visible_if: Optional[List[str]] = None, needs_core: Union[bool, List[str]] = False):
         if options:
             assert default in [option_key for option_key, option_short, option_label in options], f"{default} not in {options}"
             short_options = set()
@@ -28,6 +28,8 @@ class Setting:
         self.default = default
         self.placeholder = placeholder
         self.visible_if = visible_if
+        # The LoZR RetroArch core (the custom SameBoy) is needed: True for any value but the default, or the values
+        self.needs_core = needs_core
 
         self.value = default
 
@@ -71,7 +73,14 @@ class Setting:
             result["placeholder"] = self.placeholder
         if self.visible_if:
             result["visible_if"] = self.visible_if
+        if self.needs_core:
+            result["needs_core"] = self.needs_core
         return result
+
+    def needsCore(self):
+        if isinstance(self.needs_core, list):
+            return self.value in self.needs_core
+        return bool(self.needs_core) and self.value != self.default
 
 
 class Settings:
@@ -437,10 +446,10 @@ In the editor: A types, B deletes, Start saves, Select cancels. Notes are kept p
                 description='''Up to 6 more buttons that each use an item: X, Y, L, R, L2 and R2 with the "SameBoy (Extra Buttons)" RetroArch core, or hold Select and press A, B, Left, Right, Up or Down on any emulator.
 On the pause screen, highlight an item and press the button (or Select + button) to bind it; bindings are kept per save file. The HUD shows the items on Y and X.
 Tapping Select still opens the map; on the pause screen a Select tap toggles the status panel.''',
-                aesthetic=True),
+                aesthetic=True, needs_core=True),
             Setting('dashbutton', 'User options', '_B', 'Dash button', options=[('', '', 'None'), ('x', 'x', 'X'), ('y', 'y', 'Y'), ('l1', 'l', 'L1'), ('r1', 'r', 'R1'), ('l2', 'L', 'L2'), ('r2', 'R', 'R2')], default='',
                 description='Hold this button to dash right away, once you have the Pegasus Boots (or from the start with Pseudo boots). Turns on the extra item buttons; the button is not used for an item.',
-                aesthetic=True),
+                aesthetic=True, needs_core=True),
             Setting('quickdash', 'User options', 'J', 'Quick dash/jump', options=[('none', '', 'Disabled'), ('dash', 'd', 'Dash'), ('jump', 'j', 'Jump'), ('both', 'b', 'Dash and jump')], default='none',
                 description='''Double tap a direction to use an item without equipping it, once you own it.
 [Dash] Run with the Pegasus Boots.
@@ -451,7 +460,7 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
                 aesthetic=True),
             Setting('freecamera', 'User options', '_F', 'Free camera (test)', default=False,
                 description='Test: around Mabe Village (the 9 screens around the village square) the view follows Link and shows the screens next to you.',
-                aesthetic=True),
+                aesthetic=True, needs_core=True),
             Setting('quicklift', 'User options', 'y', 'Quick lift', default=False,
                 description='Push against a heavy rock for a moment to lift it, once you own the Power Bracelet. No need to equip the bracelet. A or B throws it.',
                 aesthetic=True),
@@ -491,7 +500,7 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
 [Tone shifted] Tone shifts the musics, making it sound different
 [FinalFantasyAdventure] Imports various songs from Final Fantasy Adventure
 [Music pack] Plays the songs of a music pack, set up in the app (Cadence of Hyrule). Needs the LoZR RetroArch core.""",
-                aesthetic=True),
+                aesthetic=True, needs_core=['msu']),
         ]
         self.__by_key = {s.key: s for s in self.__all}
 
@@ -622,6 +631,10 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
 
     def toJson(self):
         return [s.toJson() for s in self.__all]
+
+    def needsCore(self):
+        """The settings set to a value that needs the LoZR RetroArch core"""
+        return [s for s in self.__all if s.needsCore()]
 
     def __iter__(self):
         return iter(self.__all)

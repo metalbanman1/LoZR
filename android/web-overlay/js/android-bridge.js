@@ -266,6 +266,7 @@
                     loadShortSettingsString(code);
                     updateSettingsString();
                     if (window.updateSettingsVisibility) updateSettingsVisibility();
+                    if (window.updateCoreNotes) updateCoreNotes();
                     if (window.updateGfxModImage) updateGfxModImage();
                 } catch (e) {
                     error.textContent = "That code could not be loaded: " + e;

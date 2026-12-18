@@ -2394,7 +2394,8 @@ var options =
   "label": "Extra item buttons",
   "description": "Up to 6 more buttons that each use an item: X, Y, L, R, L2 and R2 with the \"SameBoy (Extra Buttons)\" RetroArch core, or hold Select and press A, B, Left, Right, Up or Down on any emulator.\nOn the pause screen, highlight an item and press the button (or Select + button) to bind it; bindings are kept per save file. The HUD shows the items on Y and X.\nTapping Select still opens the map; on the pause screen a Select tap toggles the status panel.",
   "aesthetic": true,
-  "default": false
+  "default": false,
+  "needs_core": true
  },
  {
   "key": "dashbutton",
@@ -2440,7 +2441,8 @@ var options =
     "short": "R",
     "label": "R2"
    }
-  ]
+  ],
+  "needs_core": true
  },
  {
   "key": "quickdash",
@@ -2489,7 +2491,8 @@ var options =
   "label": "Free camera (test)",
   "description": "Test: around Mabe Village (the 9 screens around the village square) the view follows Link and shows the screens next to you.",
   "aesthetic": true,
-  "default": false
+  "default": false,
+  "needs_core": true
  },
  {
   "key": "quicklift",
@@ -2919,6 +2922,9 @@ var options =
     "short": "m",
     "label": "Music pack"
    }
+  ],
+  "needs_core": [
+   "msu"
   ]
  }
 ]
