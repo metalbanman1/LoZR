@@ -7,21 +7,27 @@ Everything runs locally and offline: the randomizer runs inside the page (Pyodid
   * From source: `python desktop/lozr.py`. The first run builds the page into desktop/web with
     android/prepare_assets.py, which downloads Pyodide and mini.css once (checked against their published hashes).
     `--rebuild` builds it again, for example after changing the randomizer.
+
+The tracker page (tracker.html) reads the running game from RetroArch through this server: /api/memory asks
+RetroArch over its network commands (Settings > Network > Network Commands, UDP port 55355).
 """
 
 import argparse
 import http.server
+import json
 import os
 import socket
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 
 DESKTOP_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_DIR = os.path.dirname(DESKTOP_DIR)
 SOURCE_WEB_DIR = os.path.join(DESKTOP_DIR, "web")
 PORT = 8642  # fixed, so the browser keeps the page's settings between runs
+RETROARCH_PORT = 55355  # RetroArch's network commands
 
 MIME_TYPES = {
     ".wasm": "application/wasm",
@@ -47,7 +53,57 @@ def web_dir(rebuild):
     return SOURCE_WEB_DIR
 
 
-def make_handler(directory):
+class RetroArch:
+    """RetroArch's network commands, over UDP: the running game and its memory (one range per command, which every
+    RetroArch version with READ_CORE_MEMORY takes)."""
+    def __init__(self, port):
+        self.address = ("127.0.0.1", port)
+        self.lock = threading.Lock()
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.settimeout(0.25)
+
+    def _ask(self, command):
+        # (stale replies of an earlier, timed out command are dropped first)
+        self.sock.setblocking(False)
+        try:
+            while True:
+                self.sock.recv(65536)
+        except (BlockingIOError, OSError):
+            pass
+        self.sock.settimeout(0.25)
+        self.sock.sendto(command.encode("ascii") + b"\n", self.address)
+        return self.sock.recv(65536).decode("ascii", "replace")
+
+    def status(self):
+        """"PLAYING" or "PAUSED", and the game's file name; None when RetroArch does not answer or runs no game."""
+        with self.lock:
+            try:
+                reply = self._ask("GET_STATUS").split()
+            except OSError:
+                return None
+        if len(reply) < 3 or reply[1] not in ("PLAYING", "PAUSED"):
+            return None
+        fields = " ".join(reply[2:]).split(",")  # system, file name, crc32=... (newer versions)
+        crc = next((f[6:] for f in fields[2:] if f.startswith("crc32=")), None)
+        return {"state": reply[1], "game": fields[1] if len(fields) > 1 else "", "crc32": crc}
+
+    def read(self, address, length):
+        """The bytes at a system address (WRAM $C000-$DFFF, cartridge RAM $A000-$BFFF...), or None."""
+        with self.lock:
+            try:
+                reply = self._ask("READ_CORE_MEMORY %x %d" % (address, length)).split("\n")[0].split()
+            except OSError:
+                return None
+        if len(reply) < 3 or reply[1] == "ERROR" or reply[2] == "-1":
+            return None
+        try:
+            data = bytes(int(b, 16) for b in reply[2:2 + length])
+        except ValueError:
+            return None
+        return data if len(data) == length else None
+
+
+def make_handler(directory, retroarch):
     class Handler(http.server.SimpleHTTPRequestHandler):
         extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, **MIME_TYPES}
 
@@ -60,6 +116,33 @@ def make_handler(directory):
 
         def log_message(self, format, *args):
             pass  # keep the window quiet
+
+        def _json(self, value):
+            body = json.dumps(value).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            # /api/memory {"reads": [[address, length], ...]} -> {"status": ..., "data": [hex or null, ...]}
+            if self.path != "/api/memory":
+                self.send_error(404)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                reads = json.loads(self.rfile.read(length) or b"{}").get("reads", [])
+                reads = [(int(a), int(n)) for a, n in reads][:64]
+            except (ValueError, TypeError, AttributeError):
+                self.send_error(400)
+                return
+            status = retroarch.status()
+            data = []
+            for address, count in reads:
+                chunk = retroarch.read(address, count) if status and 0 < count <= 4096 else None
+                data.append(chunk.hex() if chunk is not None else None)
+            self._json({"status": status, "data": data, "time": time.time()})
 
     return Handler
 
@@ -80,11 +163,14 @@ def main():
     parser.add_argument("--port", type=int, default=PORT, help="port of the local web server (default %d)" % PORT)
     parser.add_argument("--no-browser", action="store_true", help="don't open the browser")
     parser.add_argument("--rebuild", action="store_true", help="build the page again (running from source)")
+    parser.add_argument("--retroarch-port", type=int, default=RETROARCH_PORT,
+                        help="UDP port of RetroArch's network commands, for the tracker (default %d)" % RETROARCH_PORT)
     args = parser.parse_args()
 
     directory = web_dir(args.rebuild)
     port = free_port(args.port)
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), make_handler(directory))
+    retroarch = RetroArch(args.retroarch_port)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), make_handler(directory, retroarch))
     url = "http://127.0.0.1:%d/" % server.server_address[1]
     print("LoZR is running at %s" % url, flush=True)
     print("Close this window (or press Ctrl+C) to quit.", flush=True)
