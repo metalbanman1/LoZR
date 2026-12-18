@@ -44,6 +44,7 @@ class WorldSetup:
         self.goal_count = 8
         self.bingo_goals = None
         self.pots = []  # pot sanity: (room, x, y, index, dungeon) (logic/pots.py, patches/pots.py)
+        self.enemies = []  # enemy sanity: (room, order, x, y, index, dungeon, entity) (logic/enemies.py, patches/enemydrops.py)
         self.sign_maze = None
         self.multichest = RUPEES_20
         self.map = None  # Randomly generated map data
@@ -241,6 +242,7 @@ class WorldSetup:
                     values.remove(self.miniboss_mapping[key])
 
         self.pots = pickPots(settings, rnd)
+        self.enemies = pickEnemies(settings, rnd, self.miniboss_mapping, len(self.pots))
         self.goal = settings.goal
         if settings.goal in {"maze"}:
             self.goal = settings.goal
@@ -322,6 +324,8 @@ class WorldSetup:
         self.lostwoods_hint = patches.lostwoods.readHint(rom)
         import patches.pots
         self.pots = patches.pots.readPots(rom)
+        import patches.enemydrops
+        self.enemies = patches.enemydrops.readEnemies(rom)
         import patches.enemizer
         self.enemy_swaps = patches.enemizer.readSwaps(rom)
         import patches.shop
@@ -365,4 +369,46 @@ def pickPots(settings, rnd):
         count = {"rare": 1, "common": 1, "many": (len(spots) + 1) // 2}.get(density, len(spots))
         for room, x, y, dungeon, kind in sorted(rnd.sample(spots, count)):
             picked.append((room, x, y, len(picked), dungeon, kind))
+    return picked
+
+
+# Enemies that drop a check of their own when killed: none of enemy sanity's (one kill, one item): the Kanalet crow's
+# and the Mad Bomber's Golden Leaves (room, entity)
+OWN_DROPS = {(0x058, 0x7A), (0x05A, 0x93)}
+
+
+def pickEnemies(settings, rnd, miniboss_mapping, start):
+    # Enemy sanity: which placed enemies (and minibosses) hold checks, as (room, order, x, y, index, dungeon or None,
+    # entity); their indexes follow the pots' (they share the numbering). Per room, as the pots: rare: one enemy in a
+    # third of the rooms; common: one in each; many: half of the room's; insanity: all. A miniboss is a room alone.
+    density = getattr(settings, "enemysanity", "")
+    if not density or settings.overworld != "normal":
+        return []
+    from locations.enemyList import DUNGEON_ENEMIES, CAVE_ENEMIES, MINIBOSS_WARPS
+    from locations.overworldEnemies import overworldEnemies
+    groups = []
+    for room, (dungeon, enemies) in sorted(DUNGEON_ENEMIES.items()):
+        groups.append([(room, order, x, y, dungeon, e) for order, x, y, e in enemies])
+    by_room = {}
+    for room, order, x, y, e, near in overworldEnemies(settings.lostwoods) + CAVE_ENEMIES:
+        if (room, e) in OWN_DROPS:
+            continue
+        by_room.setdefault(room, []).append((room, order, x, y, None, e))
+    for room in sorted(by_room):
+        groups.append(by_room[room])
+    for target, name in sorted(miniboss_mapping.items(), key=lambda kv: str(kv[0])):
+        if name.startswith("NIGHTMARE") or target == "armos_temple":  # (its room drops the Face Key)
+            continue
+        room = patches.enemies.MINIBOSS_ROOMS[target]
+        x, y, e = patches.enemies.MINIBOSS_ENTITIES[name][0]
+        dungeon = target + 1 if isinstance(target, int) else (0 if target in ("c1", "c2") else None)
+        groups.append([(room, MINIBOSS_WARPS[room], x, y, dungeon, e)])
+    picked = []
+    for spots in groups:
+        if density == "rare" and rnd.randrange(3) != 0:
+            continue
+        count = {"rare": 1, "common": 1, "many": (len(spots) + 1) // 2}.get(density, len(spots))
+        for room, order, x, y, dungeon, e in sorted(rnd.sample(spots, count)):
+            picked.append((room, order, x, y, start + len(picked), dungeon, e))
+    assert start + len(picked) <= 2048
     return picked

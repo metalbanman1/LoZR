@@ -180,6 +180,8 @@ class ItemPool:
         fillers = (RUPEES_20, ARROWS_10, RUPEES_50, SINGLE_ARROW)
         for n in range(len(logic.world_setup.pots)):
             self.add(fillers[n % len(fillers)])
+        for n in range(len(logic.world_setup.enemies)):  # and for each enemy with a check (logic/enemies.py)
+            self.add(fillers[n % len(fillers)])
         for spot in logic.iteminfo_list:  # and the marks of their dungeons' checks (a pot reached once all are)
             if "_POT_CLEAR" in spot.nameId:
                 self.add(spot.nameId)

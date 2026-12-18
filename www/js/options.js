@@ -697,6 +697,42 @@ var options =
   ]
  },
  {
+  "key": "enemysanity",
+  "category": "Dungeon Items",
+  "short_key": "_y",
+  "label": "Enemy drops",
+  "description": "Enemies hold checks. Defeat one to drop its item.\n[Rare] One enemy in some rooms.\n[Common] One enemy in every room with enemies.\n[Many] Half the enemies.\n[Insanity] Every enemy.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Normal"
+   },
+   {
+    "key": "rare",
+    "short": "r",
+    "label": "Rare"
+   },
+   {
+    "key": "common",
+    "short": "c",
+    "label": "Common"
+   },
+   {
+    "key": "many",
+    "short": "m",
+    "label": "Many"
+   },
+   {
+    "key": "insanity",
+    "short": "i",
+    "label": "Insanity"
+   }
+  ]
+ },
+ {
   "key": "potcolor",
   "category": "Dungeon Items",
   "short_key": "-p",
@@ -816,6 +852,78 @@ var options =
     "key": "off",
     "short": "n",
     "label": "Off"
+   }
+  ]
+ },
+ {
+  "key": "enemycolor",
+  "category": "Dungeon Items",
+  "short_key": "-y",
+  "label": "Enemy glow",
+  "description": "Enemies that still hold a check glow in this color.",
+  "aesthetic": false,
+  "default": "purple",
+  "options": [
+   {
+    "key": "purple",
+    "short": "",
+    "label": "Purple"
+   },
+   {
+    "key": "red",
+    "short": "r",
+    "label": "Red"
+   },
+   {
+    "key": "gold",
+    "short": "g",
+    "label": "Gold"
+   },
+   {
+    "key": "blue",
+    "short": "b",
+    "label": "Blue"
+   },
+   {
+    "key": "white",
+    "short": "w",
+    "label": "White"
+   },
+   {
+    "key": "off",
+    "short": "n",
+    "label": "Off"
+   }
+  ]
+ },
+ {
+  "key": "enemymarker",
+  "category": "Dungeon Items",
+  "short_key": "-Y",
+  "label": "Enemy marker",
+  "description": "Place a marker on each enemy that still has a drop.",
+  "aesthetic": false,
+  "default": "none",
+  "options": [
+   {
+    "key": "none",
+    "short": "",
+    "label": "None"
+   },
+   {
+    "key": "star",
+    "short": "s",
+    "label": "Star"
+   },
+   {
+    "key": "question",
+    "short": "q",
+    "label": "Question mark"
+   },
+   {
+    "key": "item",
+    "short": "i",
+    "label": "The drop"
    }
   ]
  },

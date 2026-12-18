@@ -147,15 +147,16 @@ def _valid(room, re, types, replacements):
     return True
 
 
-def _pickRoom(rnd, settings, room, re, types, to_replace, pool, req, target=None):
+def _pickRoom(rnd, settings, room, re, types, to_replace, pool, req, target=None, same_req=False):
     """Replacements for the enemy types of one room, or {} when nothing fits the sprite slots.
-    target: the tier for the room with the Ramp difficulty."""
+    target: the tier for the room with the Ramp difficulty. same_req: an overworld room with an enemy that holds a
+    check (patches/enemydrops.py): replacements the logic kills the same way, as indoors."""
     def filtered(e, slots, any_tier, slack):
         return [c for c in pool
                 if (any_tier or _tierAllowed(settings.enemydifficulty, ENEMIES[e][0], ENEMIES[c][0], target, slack))
                 and (c in WATER) == (e in WATER)
                 and not (c == VIRE and room in NO_VIRE_ROOMS)
-                and (room < 0x100 or (req[e] is not None and req[c] == req[e]))
+                and ((room < 0x100 and not same_req) or (req[e] is not None and req[c] == req[e]))
                 and (slots is None or _fits(slots, c, re))]
 
     def candidatesFor(e, slots):
@@ -302,6 +303,9 @@ def randomizeEnemies(rom, rnd, settings, enemy_swaps=None, logic=None):
     shared = {}
     dungeon_of = dungeonRooms(rom) if enemy_swaps is not None else {}
     tiers = roomTiers(rom, logic) if settings.enemydifficulty == 'ramp' and logic is not None else {}
+    # Enemy sanity: the overworld rooms with an enemy that holds a check, and the rooms sharing their entity list
+    check_rooms = {e[0] for e in logic.world_setup.enemies} if logic is not None else set()
+    check_keys = {(False, tuple(RoomEditor(rom, room).entities), tiers.get(room)) for room in check_rooms if room < 0x100}
     for room in rooms:
         re = RoomEditor(rom, room)
         types = {e for x, y, e in re.entities}
@@ -323,7 +327,7 @@ def randomizeEnemies(rom, rnd, settings, enemy_swaps=None, logic=None):
         key = (room >= 0x100, tuple(re.entities), tiers.get(room))
         replacements = shared.get(key)
         if replacements is None or not _valid(room, re, types, replacements):
-            replacements = _pickRoom(rnd, settings, room, re, types, to_replace, pool, req, tiers.get(room))
+            replacements = _pickRoom(rnd, settings, room, re, types, to_replace, pool, req, tiers.get(room), key in check_keys)
             shared.setdefault(key, replacements)
         if replacements:
             re.entities = [(x, y, replacements.get(e, e)) for x, y, e in re.entities]

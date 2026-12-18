@@ -10,6 +10,7 @@ from . import dungeon8
 from . import dungeonColor
 from . import dungeonChain
 from . import pots
+from . import enemies
 from .requirements import AND, OR, COUNT, COUNTS, FOUND, RequirementsSettings
 from .location import Location
 from locations.items import *
@@ -71,6 +72,7 @@ class Logic:
                 dungeons[8] = dungeon8.Dungeon8(configuration_options, world_setup, _dr(8), back_entrance_heartpiece=0x0E0)
             for n, d in dungeons.items():
                 pots.addDungeonPots(d, n, world_setup.pots)  # pot sanity (logic/pots.py)
+                enemies.addDungeonEnemies(d, n, world_setup.enemies, _dr(n))  # enemy sanity (logic/enemies.py)
                 world.updateIndoorLocation("d%d" % n, d.entrance)
 
         if configuration_options.overworld in {"alttp"}:
@@ -181,6 +183,8 @@ class Logic:
 
         if world_setup.pots and configuration_options.overworld == "normal":
             pots.addOverworldSpots(world, r, world_setup.pots, configuration_options)  # bush and rock sanity (logic/pots.py)
+        if world_setup.enemies and configuration_options.overworld == "normal":
+            enemies.addOverworldEnemies(world, r, world_setup.enemies, configuration_options)  # enemy sanity (logic/enemies.py)
 
         self.world = world
         self.start = world.start

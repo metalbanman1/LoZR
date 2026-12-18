@@ -24,30 +24,40 @@ def dungeonLocations(entrance, dungeon):
 SPLIT_ROOMS = {0x122, 0x139, 0x176, 0x1CE, 0x23A, 0x25F}
 
 
-def addDungeonPots(dungeon_obj, dungeon, pots):
-    pots = [p[:5] for p in pots if p[4] == dungeon and p[5] == "pot"]
-    if not pots:
-        return
+def dungeonRooms(dungeon_obj, dungeon):
+    # The dungeon's Locations, and per room the Location of a check there
     locs = dungeonLocations(dungeon_obj.entrance, dungeon)
     by_room = {}
     for loc in locs:
         for ii in loc.items:
             if ii.room is not None and not isinstance(ii, KeyLocation):
                 by_room.setdefault(ii.room, loc)
-    clear = None
+    return locs, by_room
+
+
+def dungeonClear(dungeon_obj, dungeon, locs):
+    # The safe rule: every check of the dungeon can be reached (a mark at each; shared by pots and enemies)
+    if getattr(dungeon_obj, "spot_clear", None) is None:
+        names = []
+        for n, loc in enumerate(sorted((l for l in locs if any(not isinstance(ii, KeyLocation) for ii in l.items)), key=lambda l: repr(l.items))):
+            name = "D%d_POT_CLEAR%d" % (dungeon, n)
+            loc.add(KeyLocation(name))
+            names.append(name)
+        dungeon_obj.spot_clear = AND(*names)
+    return dungeon_obj.spot_clear
+
+
+def addDungeonPots(dungeon_obj, dungeon, pots):
+    pots = [p[:5] for p in pots if p[4] == dungeon and p[5] == "pot"]
+    if not pots:
+        return
+    locs, by_room = dungeonRooms(dungeon_obj, dungeon)
     for room, x, y, index, d in pots:
         source = by_room.get(room) if room not in SPLIT_ROOMS else None
         if source is not None:
             req = POWER_BRACELET
         else:
-            if clear is None:
-                names = []
-                for n, loc in enumerate(sorted((l for l in locs if any(not isinstance(ii, KeyLocation) for ii in l.items)), key=lambda l: repr(l.items))):
-                    name = "D%d_POT_CLEAR%d" % (dungeon, n)
-                    loc.add(KeyLocation(name))
-                    names.append(name)
-                clear = AND(POWER_BRACELET, *names)
-            source, req = dungeon_obj.entrance, clear
+            source, req = dungeon_obj.entrance, AND(POWER_BRACELET, dungeonClear(dungeon_obj, dungeon, locs))
         source.connect(Location(dungeon=dungeon).add(Pot(room, x, y, index, d, "pot")), req, back=False)
 
 

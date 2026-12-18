@@ -34,6 +34,18 @@ MainLoop:
     ld   [$DE04], a
     call $0BD7
 #ENDIF
+#IF ENEMY_CHECKS
+    ; Enemies that still hold a check: a miniboss room's check, their glow (patches/enemydrops.py EnemyFrame)
+    ld   a, ENEMY_BANK
+    ld   [$DE01], a
+    ld   a, $40
+    ld   [$DE02], a
+    ld   a, $06
+    ld   [$DE03], a
+    ld   a, $3E
+    ld   [$DE04], a
+    call $0BD7
+#ENDIF
     ; Check if the world subtype is the normal one
     ld   a, [$DB96]
     cp   $07

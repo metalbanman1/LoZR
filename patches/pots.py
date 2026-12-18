@@ -22,6 +22,8 @@ def addPots(rom, pots):
     code = binascii.unhexlify(ASM("""
     jp   PotLookup              ; $4000
     jp   PotTake                ; $4003
+    jp   PotSpawnAt             ; $4006
+    jp   PotItem                ; $4009
 
 PotLookup:
     ; d: the room's group, e: the room, c: the tile (YX). A check there not taken yet pops out of it
@@ -57,6 +59,30 @@ PotLookup:
     inc  hl
     inc  hl
     jr   .loop
+
+PotSpawnAt:
+    ; bc: a check's index (an enemy's: patches/enemydrops.py). Its item, if not taken yet: h 1, de the new entity
+    call PotBit
+    ld   a, [hl]
+    and  d
+    jr   nz, .no
+    ld   hl, $6000
+    add  hl, bc
+    ld   a, [hl]
+    call PotSpawn
+    jr   c, .no
+    ld   h, $01
+    ret
+.no:
+    ld   h, $00
+    ret
+
+PotItem:
+    ; bc: a check's index. e: its item (the enemies' item marker: patches/enemydrops.py)
+    ld   hl, $6000
+    add  hl, bc
+    ld   e, [hl]
+    ret
 
 PotSpawn:
     ; a: the item, bc: the spot's index. A dropped key (entity $30) showing the item, on the spot's tile

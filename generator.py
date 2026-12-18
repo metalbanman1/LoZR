@@ -11,6 +11,7 @@ import mapgen
 import patches.overworld
 import patches.chestcolors
 import patches.spotcolors
+import patches.enemydrops
 import patches.bosssouls
 import patches.swords
 import patches.dungeon
@@ -107,7 +108,15 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
     assembler.const("SWORD_MAX_LEVEL", 4 if settings.swords4 else 2)
     mix = settings.goal == "mix"
-    assembler.const("POT_CHECKS", 1 if logic.world_setup.pots else 0)  # patches/pots.py
+    assembler.const("POT_CHECKS", 1 if logic.world_setup.pots or logic.world_setup.enemies else 0)  # patches/pots.py
+    assembler.const("ENEMY_CHECKS", 1 if logic.world_setup.enemies else 0)  # patches/enemydrops.py
+    enemy_draw = settings.enemycolor != "off" or settings.enemymarker != "none"
+    assembler.const("ENEMY_DRAW", 1 if logic.world_setup.enemies and enemy_draw else 0)  # (the glow, the marker)
+    assembler.const("ENEMY_BANK", patches.enemydrops.ENEMY_BANK)
+    bingo_kills = settings.goal in ("bingo", "bingo-double", "bingo-triple", "bingo-full") or (mix and settings.mix_bingo)
+    assembler.const("ENEMY_NEXT_BANK", 0x0D if bingo_kills else 0x03)  # the drop handler: bingo's (patches/bingo.py) or the game's
+    assembler.const("ENEMY_NEXT_HI", 0x70 if bingo_kills else 0x55)
+    assembler.const("ENEMY_NEXT_LO", 0x00 if bingo_kills else 0xCF)
     assembler.const("POT_BANK", locations.pot.POT_BANK)
     spot_colored = any(c != "off" for c in (settings.potcolor, settings.bushcolor, settings.rockcolor))
     assembler.const("SPOT_COLORS", 1 if logic.world_setup.pots and spot_colored else 0)  # patches/spotcolors.py
@@ -376,8 +385,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     else:
         patches.goal.setRequiredInstrumentCount(rom, world_setup.goal_count)
 
-    if world_setup.pots:
-        patches.pots.addPots(rom, world_setup.pots)  # pot sanity
+    if world_setup.pots or world_setup.enemies:
+        patches.pots.addPots(rom, world_setup.pots)  # pot sanity (and the enemies' items: patches/enemydrops.py)
 
     # Patch the generated logic into the rom
     patches.chest.setMultiChest(rom, world_setup.multichest)
@@ -412,6 +421,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     spot_colors = {kind: color for kind, color in (("pot", settings.potcolor), ("bush", settings.bushcolor), ("rock", settings.rockcolor)) if color != "off"}
     if logic.world_setup.pots and spot_colors:  # (after the chest colors: their palettes are taken)
         patches.spotcolors.spotColors(rom, logic.world_setup.pots, spot_colors, chest_entries)
+    if logic.world_setup.enemies:  # (after the enemizer: it finds each enemy by its tile)
+        patches.enemydrops.addEnemyDrops(rom, logic.world_setup.enemies, settings.enemycolor, settings.enemymarker)
     if args.doubletrouble:
         patches.enemies.doubleTrouble(rom)
     if settings.music == 'msu':  # after the enemies are placed: the caves without enemies

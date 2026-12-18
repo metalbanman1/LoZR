@@ -48,6 +48,9 @@ MainJumpTable:
         dw   PotSave                              ; 29
         dw   PotPick                              ; 2A (droppedKey.py: a dropped key, or a pot's item)
         dw   DungeonNameOnce                      ; 2B (core.py dungeonNameOnce)
+        dw   EnemyKilled                          ; 2C (patches/enemydrops.py, enemies.asm)
+        dw   EnemyDraw                            ; 2D
+        dw   EnemyRoom                            ; 2E
 
 FreeCameraLoop:
         ; 00:39EE: the entity loop, in the free camera bank (patches/freecamera.py EntityLoop)

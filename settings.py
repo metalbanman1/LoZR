@@ -219,12 +219,22 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
 [Common] One in every room that has them.
 [Many] Half of them.
 [Insanity] All of them."""),
+            Setting('enemysanity', 'Dungeon Items', '_y', 'Enemy drops', options=[('', '', 'Normal'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('insanity', 'i', 'Insanity')], default='',
+                description="""Enemies hold checks. Defeat one to drop its item.
+[Rare] One enemy in some rooms.
+[Common] One enemy in every room with enemies.
+[Many] Half the enemies.
+[Insanity] Every enemy."""),
             Setting('potcolor', 'Dungeon Items', '-p', 'Pot color', options=[('purple', '', 'Purple'), ('red', 'r', 'Red'), ('gold', 'g', 'Gold'), ('blue', 'b', 'Blue'), ('white', 'w', 'White'), ('off', 'n', 'Off')], default='purple',
                 description='Pots that still hold a check are drawn in this color.'),
             Setting('bushcolor', 'Dungeon Items', '-q', 'Bush color', options=[('purple', '', 'Purple'), ('red', 'r', 'Red'), ('gold', 'g', 'Gold'), ('blue', 'b', 'Blue'), ('white', 'w', 'White'), ('off', 'n', 'Off')], default='purple',
                 description='Bushes and crystals that still hold a check are drawn in this color.'),
             Setting('rockcolor', 'Dungeon Items', '-r', 'Rock color', options=[('purple', '', 'Purple'), ('red', 'r', 'Red'), ('gold', 'g', 'Gold'), ('blue', 'b', 'Blue'), ('white', 'w', 'White'), ('off', 'n', 'Off')], default='purple',
                 description='Rocks that still hold a check are drawn in this color.'),
+            Setting('enemycolor', 'Dungeon Items', '-y', 'Enemy glow', options=[('purple', '', 'Purple'), ('red', 'r', 'Red'), ('gold', 'g', 'Gold'), ('blue', 'b', 'Blue'), ('white', 'w', 'White'), ('off', 'n', 'Off')], default='purple',
+                description='Enemies that still hold a check glow in this color.'),
+            Setting('enemymarker', 'Dungeon Items', '-Y', 'Enemy marker', options=[('none', '', 'None'), ('star', 's', 'Star'), ('question', 'q', 'Question mark'), ('item', 'i', 'The drop')], default='none',
+                description='Place a marker on each enemy that still has a drop.'),
             Setting('chestcolors', 'Dungeon Items', '_c', 'Chests match contents', default=False,
                 description='Gold chests hold important items, blue chests hold keys. Others look normal.'),
             Setting('randomstartlocation', 'Entrances', 'r', 'Random start location', default=False,
@@ -539,7 +549,7 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
                 print("Warning: %s (setting adjusted automatically)" % message)
                 setattr(self, setting, new_value)
 
-        for key in ("potsanity", "bushsanity", "rocksanity", "cavesanity"):
+        for key in ("potsanity", "bushsanity", "rocksanity", "cavesanity", "enemysanity"):
             if getattr(self, key) and self.overworld != "normal":
                 dis(key, getattr(self, key), "", "Pot, bush and rock checks need the normal overworld")
         if self.goal == "mix":
