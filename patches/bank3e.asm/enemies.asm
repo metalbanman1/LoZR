@@ -56,9 +56,11 @@ EnemyKilled:
     ld   a, l
     and  a
     jr   z, .place
-    ld   a, [$DBA8]             ; (the miniboss's check dropped this visit: EnemyFrame)
-    or   $40
-    ld   [$DBA8], a
+    ld   hl, $C3E0              ; (the miniboss's check dropped this visit: bit 6 of its room's E_RMINI,
+    add  hl, bc                 ; patches/enemydrops.py: EnemyFrame)
+    ld   l, [hl]
+    ld   h, $B7
+    set  6, [hl]
 .place:
     ld   a, ENEMY_BANK
     ld   [$DE01], a
@@ -95,8 +97,8 @@ EnemyKilled:
     ld   [$DE04], a
     jp   $0BD7
 
-; rst 8 $2E, from LoadRoomEntities (00:37FE): first what it did (callsb UpdateRecentRoomsList, 01:5F02), then wDBAB:
-; the room's enemies with a check (EnemyMask)
+; rst 8 $2E, from LoadRoomEntities (00:37FE): first what it did (callsb UpdateRecentRoomsList, 01:5F02), then the
+; room's enemies with a check (EnemyMask)
 EnemyRoom:
     ld   a, $01
     ld   [$DE01], a

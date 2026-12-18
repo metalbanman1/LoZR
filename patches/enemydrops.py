@@ -10,11 +10,12 @@
 #
 # The game: DidKillEnemy (00:3F50) calls EnemyKilled (rst 8 $2C, patches/bank3e.asm/enemies.asm) in place of the
 # drop handler: the item pops out where the enemy was (EnemyPlace: on a floor, else at Link). LoadRoomEntities
-# (00:37FE) calls EnemyRoom ($2E): wDBAB marks the room's enemies with a check (load orders 0-7), bit 7 of wDBA8 its
-# miniboss (EnemyMask). The sprite renderers' end (00:3C69, 00:3D47) calls EnemyDraw ($2D, then EnemyDraw here): the
-# marked ones' sprites take the glow's palette and their marker goes in front of them. EnemyFrame (every frame, from
-# MainLoop) drops a miniboss's check once its room's fight is over (some leave without dying); the glow and the star
-# borrow sprite palettes (5, 7 or 6, whichever no other sprite uses) and give them back.
+# (00:37FE, for the free camera's neighbour rooms too) calls EnemyRoom ($2E): EnemyMask notes the room's enemies with
+# a check (E_RMASK: load orders 0-7, E_RMINI: its miniboss, by room). The sprite renderers' end (00:3C69, 00:3D47)
+# calls EnemyDraw ($2D, then EnemyDraw here): a marked enemy's sprites (by its room, wEntitiesRoomTable) take the
+# glow's palette and its marker goes in front of them. EnemyFrame (every frame, from MainLoop) drops a miniboss's
+# check once its room's fight is over (some leave without dying); the glow and the star borrow sprite palettes (5, 7
+# or 6, whichever no other sprite uses) and give them back.
 import binascii
 import math
 from assembler import ASM
@@ -119,16 +120,24 @@ def addEnemyDrops(rom, enemies, color, marker):
 E_SEEN := $B530                 ; SRAM: a marked enemy was drawn (this frame)
 E_USED := $B531                 ; the palettes the other sprites used (a bit each)
 E_BASE := $B532                 ; the marked enemy's own palette
-E_MROOM := $B535                ; the room of wDBAB's marks (EnemyMask)
+E_LROOM := $B533                ; EnemyMask: the room it marks; E_LRING: its entry in E_RING
+E_LRING := $B534
 E_SPIN := $B536                 ; the star's frame (0-119)
 E_DRAWN := $B537                ; the entities whose marker was drawn this frame (2 bytes, a bit each)
-E_ITEMS := $B539                ; the items of the room's marked enemies, by load order (0-7; 8: the miniboss)
-E_WHICH := $B542                ; the marked enemy being drawn: its place in E_ITEMS
+E_WHICH := $B542                ; the marked enemy being drawn: its load order ($FF: the miniboss)
+E_DROOM := $B535                ; and its room
+E_RINGPOS := $B539              ; the next entry of E_RING
 E_TEMP := $B543                 ; its marker's sprites (2 x 4 bytes)
 E_TOP := $B54B                  ; the box of its sprites: the top, the left, the right (Box)
 E_LEFT := $B54C
 E_RIGHT := $B54D
 E_SIGN := $B54E                 ; $5A once these are set up (MarkFrame)
+E_RMASK := $B600                ; per room (of the map group Link is in): its enemies (load orders 0-7) whose check is
+                                ; not taken yet (EnemyMask, as the room's entities load; the free camera loads the
+                                ; rooms around Link's too)
+E_RMINI := $B700                ; per room: bit 7 its miniboss holds a check, bit 6 it dropped it this visit
+E_RING := $B800                 ; the items (the item marker) of the last 16 rooms loaded: group, room, the
+                                ; miniboss's, load orders 0-7 (11 bytes each)
 GLOWS := $B550                  ; the glow's palette (0: none), the room it was borrowed in (2 bytes), its colors
 STARS := $B560                  ; the star's
 
@@ -184,14 +193,48 @@ EnemyFind:
     ret
 
 EnemyMask:
-    ; the room Link is in: wDBAB its enemies (load orders 0-7) whose check is not taken yet; bit 7 of wDBA8: its
-    ; miniboss's; E_MROOM: the room; E_ITEMS: their items (SRAM on)
+    ; the room whose entities load (hMapRoom; the free camera's neighbours too): E_RMASK its enemies (load orders
+    ; 0-7) whose check is not taken yet, E_RMINI its miniboss's; for the item marker their items (E_RING). The first
+    ; time this session (wDBA8 bit 0): all cleared (SRAM on)
+    ld   a, [$DBA8]
+    and  $01
+    jr   nz, .ready
+    ld   hl, E_RMASK
+    ld   bc, $03B0              ; ($2B0 bytes: E_RMASK, E_RMINI, E_RING)
+.clear:
+    xor  a
+    ld   [hl+], a
+    dec  c
+    jr   nz, .clear
+    dec  b
+    jr   nz, .clear
+    ld   [E_RINGPOS], a
+    ld   a, $01
+    ld   [$DBA8], a
+.ready:
     call RoomDE
     ld   a, e
-    ld   [E_MROOM], a
-    xor  a
-    ld   [$DBAB], a
-    ld   [$DBA8], a
+    ld   [E_LROOM], a
+    ld   l, a
+    ld   h, HIGH(E_RMASK)
+    ld   [hl], $00
+    inc  h
+    ld   [hl], $00
+    ld   a, [MARKER]
+    cp   $02
+    jr   nz, .noRing
+    ld   a, [E_RINGPOS]         ; a new E_RING entry
+    ld   c, a
+    inc  a
+    and  $0F
+    ld   [E_RINGPOS], a
+    call RingEntry
+    ld   a, l
+    ld   [E_LRING], a
+    ld   [hl], d
+    inc  hl
+    ld   [hl], e
+.noRing:
     ld   hl, TABLE_
 .loop:
     ld   a, [hl+]
@@ -219,12 +262,13 @@ EnemyMask:
     and  d
     jr   nz, .taken
     call MaskItem
+    ld   a, [E_LROOM]
+    ld   l, a
     ld   a, e
     inc  a
     jr   nz, .order
-    ld   a, [$DBA8]             ; the miniboss
-    or   $80
-    ld   [$DBA8], a
+    ld   h, HIGH(E_RMINI)       ; the miniboss
+    set  7, [hl]
     jr   .taken
 .order:
     ld   d, $01
@@ -236,9 +280,10 @@ EnemyMask:
     dec  a
     jr   nz, .shift
 .set:
-    ld   a, [$DBAB]
+    ld   h, HIGH(E_RMASK)
+    ld   a, [hl]
     or   d
-    ld   [$DBAB], a
+    ld   [hl], a
 .taken:
     pop  hl
     pop  de
@@ -252,8 +297,21 @@ EnemyMask:
     inc  hl
     jr   .skip2
 
+RingEntry:
+    ; c: an entry of E_RING (0-15). hl: its address
+    ld   a, c
+    add  a, a
+    ld   l, a
+    add  a, a
+    add  a, a
+    add  a, l
+    add  a, c                   ; (11 bytes each)
+    ld   l, a
+    ld   h, HIGH(E_RING)
+    ret
+
 MaskItem:
-    ; bc: the check of the enemy with load order e ($FF: the miniboss). Its item in E_ITEMS (for the item marker)
+    ; bc: the check of the enemy with load order e ($FF: the miniboss). Its item in E_RING (for the item marker)
     ld   a, [MARKER]
     cp   $02
     ret  nz
@@ -274,15 +332,24 @@ MaskItem:
     push de
     ld   d, a
     ld   a, e
-    cp   $FF
-    jr   nz, .order
-    ld   a, $08
-.order:
-    add  a, LOW(E_ITEMS)
+    call RingSlot
+    ld   hl, E_LRING
+    add  a, [hl]
     ld   l, a
-    ld   h, HIGH(E_ITEMS)
+    ld   h, HIGH(E_RING)
     ld   [hl], d
     pop  de
+    ret
+
+RingSlot:
+    ; a: a load order ($FF: the miniboss). a: its byte in an E_RING entry
+    inc  a
+    jr   z, .mini
+    inc  a
+    inc  a
+    ret
+.mini:
+    ld   a, $02
     ret
 
 TakenBit:
@@ -311,18 +378,23 @@ TakenBit:
 
 EnemyFrame:
     ; every frame (MainLoop). A miniboss room whose fight is over (wRoomEventEffectExecuted: its trigger) and whose
-    ; miniboss's check has not dropped this visit (bit 6 of wDBA8: EnemyKilled drops it where it dies): it pops
+    ; miniboss's check has not dropped this visit (E_RMINI bit 6: EnemyKilled drops it where it dies): it pops
     ; out at Link (some minibosses leave without dying: the Grim Creeper; a check not picked up comes back so)
-    ld   a, [$DBA8]
+    ld   a, [$DBA8]             ; (E_RMASK and E_RMINI set up)
+    and  $01
+    jr   z, MarkFrame
+    call $27D0                  ; EnableSRAM
+    ldh  a, [$FFF6]             ; hMapRoom
+    ld   l, a
+    ld   h, HIGH(E_RMINI)
+    ld   a, [hl]
     and  $C0
     cp   $80
     jr   nz, MarkFrame
     ld   a, [$C18F]             ; wRoomEventEffectExecuted
     and  a
     jr   z, MarkFrame
-    ld   a, [$DBA8]
-    or   $40
-    ld   [$DBA8], a
+    set  6, [hl]
     ld   c, $FF
     ldh  a, [$FFF6]
     ld   b, a
@@ -586,13 +658,10 @@ GlowColors:
 
 EnemyDraw:
     ; bc: an entity just drawn (patches/bank3e.asm/enemies.asm EnemyDraw), its sprites from wOAMNextAvailableSlot on.
-    ; A marked enemy's take the glow's palette (not while it flashes from a hit) and it gets its marker; the other
-    ; entities' palettes are noted (E_USED: MarkFrame borrows palettes none uses)
-    ld   a, [$DBA8]
-    and  $80
-    ld   d, a
-    ld   a, [$DBAB]
-    or   d
+    ; A marked enemy (by its room: E_RMASK, E_RMINI) gets the glow's palette (not while it flashes from a hit) and
+    ; its marker; the other entities' palettes are noted (E_USED: MarkFrame borrows palettes none uses)
+    ld   a, [$DBA8]             ; (E_RMASK and E_RMINI set up)
+    and  $01
     ret  z
     ld   hl, $C340              ; wEntitiesPhysicsFlagsTable: the number of sprites
     add  hl, bc
@@ -601,20 +670,21 @@ EnemyDraw:
     ret  z
     ld   e, a
     call $27D0                  ; EnableSRAM
-    ld   hl, $C3E0              ; wEntitiesRoomTable: an entity of the marks' room (the free camera loads others)
+    ld   hl, $C3E0              ; wEntitiesRoomTable: its room (the free camera's neighbours' too)
     add  hl, bc
-    ld   a, [E_MROOM]
-    cp   [hl]
-    jr   nz, .other
-    ld   a, d
-    and  a
+    ld   a, [hl]
+    ld   [E_DROOM], a
+    ld   l, a
+    ld   h, HIGH(E_RMINI)
+    ld   a, [hl]
+    and  $80
     jr   z, .order
     call IsMiniboss             ; the room's miniboss holds a check: any entity of a miniboss's type
-    ld   a, $08
+    ld   a, $FF
     jr   c, .marked
 .order:
-    ld   a, [$DBAB]
-    ld   d, a
+    ld   h, HIGH(E_RMASK)
+    ld   d, [hl]
     ld   hl, $C460              ; wEntitiesLoadOrderTable
     add  hl, bc
     ld   a, [hl]
@@ -680,7 +750,7 @@ Marker:
     ; spawned parts are of its type too)
     ld   d, a
     ld   a, [E_WHICH]
-    cp   $08
+    inc  a
     jr   nz, .one
     ld   hl, $C460              ; wEntitiesLoadOrderTable ($FF: spawned)
     add  hl, bc
@@ -948,11 +1018,7 @@ Mid16:
 ItemSprite:
     ; E_TEMP + 2, 3: the sprite of the marked enemy's item, as RenderChestItem draws it; a large item's two: E_TEMP
     ; + 2, 3, 6, 7 and carry
-    ld   a, [E_WHICH]
-    add  a, LOW(E_ITEMS)
-    ld   l, a
-    ld   h, HIGH(E_ITEMS)
-    ld   a, [hl]
+    call RingItem
     bit  7, a
     jr   nz, .large
     cp   $72                    ; the wallet: the one it gives
@@ -1015,6 +1081,44 @@ ItemSprite:
     ld   a, [hl]
     ld   [E_TEMP + 7], a
     scf
+    ret
+
+RingItem:
+    ; a: the item of the marked enemy being drawn (E_DROOM, E_WHICH): from the newest E_RING entry of its room
+    ; (none: $00, nothing)
+    push bc
+    push de
+    call RoomDE
+    ld   a, [E_RINGPOS]
+    ld   c, a
+    ld   b, 16
+.loop:
+    ld   a, c
+    dec  a
+    and  $0F
+    ld   c, a
+    call RingEntry
+    ld   a, [hl+]
+    cp   d
+    jr   nz, .next
+    ld   a, [E_DROOM]
+    cp   [hl]
+    jr   z, .found
+.next:
+    dec  b
+    jr   nz, .loop
+    xor  a
+    jr   .done
+.found:
+    dec  hl
+    ld   a, [E_WHICH]
+    call RingSlot
+    add  a, l
+    ld   l, a
+    ld   a, [hl]
+.done:
+    pop  de
+    pop  bc
     ret
 
 UsedBit:
