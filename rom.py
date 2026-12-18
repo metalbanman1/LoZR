@@ -9,6 +9,12 @@ class ROM:
         self.banks = []
         for n in range(0x40):
             self.banks.append(bytearray(filestream.read(0x4000)))
+        # A randomized 2 MB ROM (patches/freecamera.py expandRom): its other banks too (the pot table, for a dump)
+        while len(self.banks) < 0x80:
+            data = filestream.read(0x4000)
+            if len(data) < 0x4000:
+                break
+            self.banks.append(bytearray(data))
 
     def patch(self, bank_nr, addr, old, new, *, fill_nop=False):
         new = h2b(new)

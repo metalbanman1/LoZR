@@ -603,7 +603,9 @@ def randomizeGoals(rnd, options):
     return goals[:25]
 
 
-def setBingoGoal(rom, goals, mode):
+def setBingoGoal(rom, goals, mode, mixed=False):
+    # mixed: one of the mix and match goals (patches/goal.py setMixGoal): a done board sets bit 0 of $D97F (the
+    # room status of room $17F, an unused D4 room) and the game goes on
     assert len(goals) == 25
 
     for goal in goals:
@@ -758,15 +760,15 @@ init:
 checkGoalDone:
     ld   a, $02
     ld   [wState], a
-    ; Check if the egg event is already triggered
-    ld   a, [$D806]
-    and  $10
-    ret  nz
+    ; Check if the egg event is already triggered (mixed: if the bingo is done)
+    {done_check}
 
     call checkAnyGoal
     ret  c
 
     ; Goal done, give a message and goto state to finish the game
+    ld   hl, $D97F
+    set  0, [hl]
     ld   a, $04
     ld   [wState], a
     ld   a, $E7 
@@ -902,12 +904,7 @@ finishGame:
     and  a
     ret  z
     
-    ; Goto "credits"
-    xor  a
-    ld   [$DB96], a 
-    inc  a
-    ld   [$DB95], a
-    ret
+    {finish}
 
 multiA24:
     ld   c, a
@@ -1103,7 +1100,9 @@ checkGoalDiagonal1:
     ret
 
 messageTable:
-""".format(inc_counter="jr nz, 3 \n pop de \n inc d \n push de", req_rows=REQUIRED_ROWS[mode]) +
+""".format(inc_counter="jr nz, 3 \n pop de \n inc d \n push de", req_rows=REQUIRED_ROWS[mode],
+           done_check="ld a, [$D97F]\n and $01\n ret nz" if mixed else "ld a, [$D806]\n and $10\n ret nz",
+           finish="jp exitMural" if mixed else 'xor a\n ld [$DB96], a\n inc a\n ld [$DB95], a\n ret  ; Goto "credits"') +
     "\n".join(["dw message_%d" % (n) for n in range(25)]) + "\n" +
     "\n".join(["message_%d:\n  db m\"%s\"" % (n, goal.description) for n, goal in
                enumerate(goals)]) + "\n" +
@@ -1114,7 +1113,7 @@ messageTable:
     "\n".join(["dw goalcheck_%d" % (n) for n in range(25)]) + "\n" +
     "\n".join(["goalcheck_%d:\n  %s\n" % (n, goal.code) for n, goal in
                enumerate(goals)]) + "\n", 0x4000), fill_nop=True)
-    rom.texts[0xE7] = formatText("BINGO!\nPress any button to finish.")
+    rom.texts[0xE7] = formatText("BINGO!" if mixed else "BINGO!\nPress any button to finish.")
 
     # Patch the game to call a bit of our code when an enemy is killed by patching into the drop item handling
     rom.patch(0x00, 0x3F50, ASM("ld a, $03\nld [$C113], a\nld [$2100], a\ncall $55CF"), ASM("""
@@ -1133,21 +1132,22 @@ done:   ; Return to normal item drop handler
         jp   $080F ; switch bank
     """, 0x7000), fill_nop=True)
 
-    # Patch Dethl to warp you outside
-    rom.patch(0x15, 0x0682, 0x069B, ASM("""
-        ld   a, $0B
-        ld   [$DB95], a
-        call $0C7D
+    if not mixed:  # the bingo wins: Dethl does not, and the egg is open
+        # Patch Dethl to warp you outside
+        rom.patch(0x15, 0x0682, 0x069B, ASM("""
+            ld   a, $0B
+            ld   [$DB95], a
+            call $0C7D
 
-        ld   a, $07
-        ld   [$DB96], a
-    """), fill_nop=True)
-    re = RoomEditor(rom, 0x274)
-    re.objects += [ObjectWarp(0, 0, 0x06, 0x58, 0x40)] * 4
-    re.store(rom)
-    # Patch the egg to be always open
-    rom.patch(0x00, 0x31f5, ASM("ld a, [$D806]\nand $10\njr z, $25"), ASM(""), fill_nop=True)
-    rom.patch(0x20, 0x2dea, ASM("ld a, [$D806]\nand $10\njr z, $29"), ASM(""), fill_nop=True)
+            ld   a, $07
+            ld   [$DB96], a
+        """), fill_nop=True)
+        re = RoomEditor(rom, 0x274)
+        re.objects += [ObjectWarp(0, 0, 0x06, 0x58, 0x40)] * 4
+        re.store(rom)
+        # Patch the egg to be always open
+        rom.patch(0x00, 0x31f5, ASM("ld a, [$D806]\nand $10\njr z, $25"), ASM(""), fill_nop=True)
+        rom.patch(0x20, 0x2dea, ASM("ld a, [$D806]\nand $10\njr z, $29"), ASM(""), fill_nop=True)
 
     # Patch unused entity 4C into our bingo board.
     rom.patch(0x03, 0x004C, "41", "82")
@@ -1171,23 +1171,24 @@ done:   ; Return to normal item drop handler
     re.updateOverlay()
     re.store(rom)
 
-    # Remove the egg event from the egg room (no bomb triggers for you!)
-    re = RoomEditor(rom, 0x006)
-    re.entities = []
-    re.store(rom)
+    if not mixed:  # the bingo wins: Dethl does not, and the egg is open
+        # Remove the egg event from the egg room (no bomb triggers for you!)
+        re = RoomEditor(rom, 0x006)
+        re.entities = []
+        re.store(rom)
 
-    rom.texts[0xCF] = formatText("""
-        Bingo!
-        Young lad, I mean... #####, the hero!
-        You have bingo!
-        You have proven your wisdom, courage and power!
-        ... ... ... ...
-        As part of the Wind Fish's spirit, I am the guardian of his dream world...
-        But one day, we decided to have a bingo game.
-        Then you, #####, came to win the bingo...
-        Thank you, #####...
-        My work is done...
-        The Wind Fish will wake soon.
-        Good bye...Bingo!
-    """)
-    rom.texts[0xCE] = rom.texts[0xCF]
+        rom.texts[0xCF] = formatText("""
+            Bingo!
+            Young lad, I mean... #####, the hero!
+            You have bingo!
+            You have proven your wisdom, courage and power!
+            ... ... ... ...
+            As part of the Wind Fish's spirit, I am the guardian of his dream world...
+            But one day, we decided to have a bingo game.
+            Then you, #####, came to win the bingo...
+            Thank you, #####...
+            My work is done...
+            The Wind Fish will wake soon.
+            Good bye...Bingo!
+        """)
+        rom.texts[0xCE] = rom.texts[0xCF]

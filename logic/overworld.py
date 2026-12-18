@@ -247,7 +247,7 @@ class World:
         self._addEntrance("prairie_madbatter", bay_madbatter_connector_outside, bay_madbatter, None)
 
         seashell_mansion = Location("Seashell Mansion")
-        if options.goal != "seashells":
+        if options.goal != "seashells" and not (options.goal == "mix" and options.mix_seashells):
             Location().add(SeashellMansionBonus(0)).connect(seashell_mansion, COUNT(SEASHELL, 5))
             Location().add(SeashellMansionBonus(1)).connect(seashell_mansion, COUNT(SEASHELL, 10))
             Location().add(SeashellMansion(0x2E9)).connect(seashell_mansion, COUNT(SEASHELL, 20))
@@ -852,7 +852,7 @@ class ALttP:
         self._addEntrance("start_house", start_area, start_house, None)
         Location().add(Song(0x0A5)).connect(start_area, AND(OCARINA, r.bush))  # Marins song
         seashell_mansion = Location()
-        if options.goal != "seashells":
+        if options.goal != "seashells" and not (options.goal == "mix" and options.mix_seashells):
             Location().add(SeashellMansionBonus(0)).connect(seashell_mansion, COUNT(SEASHELL, 5))
             Location().add(SeashellMansionBonus(1)).connect(seashell_mansion, COUNT(SEASHELL, 10))
             Location().add(SeashellMansion(0x2E9)).connect(seashell_mansion, COUNT(SEASHELL, 20))

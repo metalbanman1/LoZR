@@ -1,0 +1,69 @@
+# Pot sanity (settings potsanity): the pots world_setup.pots picked (worldSetup.py), each a check in the logic.
+# A pot in a room with another check is reached with that check (and the Power Bracelet, to lift it); a pot in a
+# room with none, once every check of its dungeon can be reached (safe: never too soon).
+from .requirements import AND, OR, POWER_BRACELET, FLIPPERS, SWORD
+from .location import Location
+from locations.pot import Pot
+from locations.keyLocation import KeyLocation
+
+
+def dungeonLocations(entrance, dungeon):
+    seen = {entrance}
+    todo = [entrance]
+    while todo:
+        loc = todo.pop()
+        for other, req in loc.connections:
+            if other not in seen and other.dungeon == dungeon:
+                seen.add(other)
+                todo.append(other)
+    return seen
+
+
+def addDungeonPots(dungeon_obj, dungeon, pots):
+    pots = [p[:5] for p in pots if p[4] == dungeon and p[5] == "pot"]
+    if not pots:
+        return
+    locs = dungeonLocations(dungeon_obj.entrance, dungeon)
+    by_room = {}
+    for loc in locs:
+        for ii in loc.items:
+            if ii.room is not None and not isinstance(ii, KeyLocation):
+                by_room.setdefault(ii.room, loc)
+    clear = None
+    for room, x, y, index, d in pots:
+        source = by_room.get(room)
+        if source is not None:
+            req = POWER_BRACELET
+        else:
+            if clear is None:
+                names = []
+                for n, loc in enumerate(sorted((l for l in locs if any(not isinstance(ii, KeyLocation) for ii in l.items)), key=lambda l: repr(l.items))):
+                    name = "D%d_POT_CLEAR%d" % (dungeon, n)
+                    loc.add(KeyLocation(name))
+                    names.append(name)
+                clear = AND(POWER_BRACELET, *names)
+            source, req = dungeon_obj.entrance, clear
+        source.connect(Location(dungeon=dungeon).add(Pot(room, x, y, index, d, "pot")), req, back=False)
+
+
+def addOverworldSpots(world, r, pots, options):
+    # A bush or rock of the overworld, or a pot, rock or bush of a cave or house: reached from the outside of the
+    # entrances locations/overworldSpots.py lists (the inside of those locations/indoorSpots.py lists)
+    # (found by flooding the overworld's tiles), with what the way there takes (level 1: bushes cut, 2: rocks lifted
+    # too, 3: swimming, 4: all of them) and what the spot takes (a bush cut, a rock lifted)
+    from locations.overworldSpots import overworldSpots
+    from locations.indoorSpots import INDOOR_SPOTS
+    near_of = {(room, x, y): near for room, x, y, kind, near in overworldSpots(options.lostwoods) + INDOOR_SPOTS}
+    level_req = {0: None, 1: r.bush, 2: AND(r.bush, POWER_BRACELET), 3: FLIPPERS, 4: AND(r.bush, POWER_BRACELET, FLIPPERS)}
+    for room, x, y, index, dungeon, kind in pots:
+        if dungeon is not None:
+            continue
+        spot = Location().add(Pot(room, x, y, index, None, kind))
+        cut = r.bush if room < 0x100 else SWORD  # (indoor "bushes" are crystals: only the sword breaks them)
+        take = cut if kind == "bush" else POWER_BRACELET
+        for entrance, level in near_of[(room, x, y)]:
+            way = level_req[level]
+            if room >= 0x100 and level in (1, 2):
+                way = SWORD if level == 1 else AND(SWORD, POWER_BRACELET)
+            req = take if way is None else AND(take, way)
+            world.entrances[entrance].location.connect(spot, req, back=False)

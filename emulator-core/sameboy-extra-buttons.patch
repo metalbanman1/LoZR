@@ -1183,7 +1183,7 @@ index 752311c..69ed1cf 100644
          if (gb->speed_switch_countdown == cycles) {
              gb->cgb_double_speed ^= true;
 diff --git a/libretro/libretro.c b/libretro/libretro.c
-index 2cb699e..2028a9f 100644
+index 2cb699e..6c86f78 100644
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
 @@ -92,6 +92,9 @@ static retro_input_state_t input_state_cb;
@@ -1227,7 +1227,7 @@ index 2cb699e..2028a9f 100644
  static void rumble_callback(GB_gameboy_t *gb, double amplitude)
  {
      if (!rumble.set_rumble_state) return;
-@@ -259,8 +286,475 @@ static void upload_output_audio_buffer()
+@@ -259,8 +286,526 @@ static void upload_output_audio_buffer()
      }
  }
  
@@ -1255,7 +1255,13 @@ index 2cb699e..2028a9f 100644
 +#define LOZR_MSU_DUNGEONS 10
 +#define LOZR_MSU_TABLE (8 + LOZR_MSU_SONGS * 4 + 4 + LOZR_MSU_DUNGEONS * 4 + 4 + 64)
 +#define LOZR_MSU_FOLDER "LoZR music"        /* the folder the LoZR app puts a pack in (first choice) */
-+#define LOZR_MSU_FADE 2205                  /* output samples of a crossfade (50 ms at 44.1 kHz; scaled to the rate) */
++/* Fades, in 44.1 kHz samples (scaled to the output rate): versions of one song swapped (50 ms), one song to another
++   (1.5 s, crossfaded), a song to silence or the game's music (out: 1 s, 0.3 s for the game's: a jingle starts at
++   once), and a song going on after the game's (in: 0.3 s) */
++#define LOZR_MSU_FADE 2205
++#define LOZR_MSU_FADE_SONG 66150
++#define LOZR_MSU_FADE_STOP 44100
++#define LOZR_MSU_FADE_SHORT 13230
 +
 +/* A track being read */
 +typedef struct {
@@ -1274,7 +1280,8 @@ index 2cb699e..2028a9f 100644
 +    bool on;                                /* a Link's Awakening ROM and a pack */
 +    lozr_reader_t r;                        /* the playing track */
 +    lozr_reader_t fade;                     /* the track it took over from, fading out (a crossfade) */
-+    unsigned fade_left, fade_len;           /* output samples */
++    unsigned in_left, in_len;               /* output samples: r fading in (equal power, sin) */
++    unsigned out_left, out_len;             /* fade fading out (cos); 0: fade is done */
 +    double step;                            /* resampling: pack frames per output sample */
 +    int paused_track;                       /* the track the game's song interrupted, and where */
 +    uint32_t paused_frame;
@@ -1284,7 +1291,8 @@ index 2cb699e..2028a9f 100644
 +    uint8_t table[LOZR_MSU_TABLE];          /* the ROM's song choices (lozr_msu_pick) */
 +} lozr_msu;
 +static int lozr_music_volume = 256;         /* of 256: a pack's songs (core option sameboy_lozr_music_volume) */
-+static int lozr_sfx_volume = 128;           /* of 256: the game's sounds while a pack song plays (..._sfx_volume) */
++static int lozr_sfx_volume = 128;           /* of 256: the game's sounds while a pack song plays (..._sound_volume:
++                                               100% is half the game's own level, even with a song at 100%) */
 +
 +static void lozr_msu_path(char *out, size_t size, int track)
 +{
@@ -1436,7 +1444,45 @@ index 2cb699e..2028a9f 100644
 +{
 +    lozr_reader_close(&lozr_msu.r);
 +    lozr_reader_close(&lozr_msu.fade);
-+    lozr_msu.fade_left = 0;
++    lozr_msu.in_left = lozr_msu.out_left = 0;
++}
++
++static unsigned lozr_msu_fade_samples(unsigned samples)
++{
++    unsigned n = lozr_msu.step ? (unsigned)(samples / lozr_msu.step) : samples;
++    return n ? n : 1;
++}
++
++/* A ramp's gain: in (0 to 1) or out (1 to 0), equal power */
++static double lozr_msu_gain(unsigned left, unsigned len, bool in)
++{
++    if (!left) return in ? 1 : 0;
++    double t = 1.0 - (double)left / len;
++    return in ? sin(t * M_PI / 2) : cos(t * M_PI / 2);
++}
++
++/* The playing track fades out from where its volume is (it takes the place of one still fading out, unless that
++   one is the louder: the playing one then stops), and the next one fades in */
++static void lozr_msu_fade_out(unsigned samples)
++{
++    double now = lozr_msu_gain(lozr_msu.in_left, lozr_msu.in_len, true);
++    if (lozr_msu.r.file && (!lozr_msu.out_left || now >= lozr_msu_gain(lozr_msu.out_left, lozr_msu.out_len, false))) {
++        lozr_reader_close(&lozr_msu.fade);
++        lozr_msu.fade = lozr_msu.r;
++        lozr_msu.r.file = NULL;
++        lozr_msu.out_len = lozr_msu_fade_samples(samples);
++        /* (cos from the playing volume: the ramp starts part way) */
++        lozr_msu.out_left = (unsigned)(lozr_msu.out_len * (1.0 - acos(now) / (M_PI / 2)));
++        if (!lozr_msu.out_left) lozr_reader_close(&lozr_msu.fade);
++    }
++    lozr_reader_close(&lozr_msu.r);
++    lozr_msu.in_left = 0;
++}
++
++/* The next track (opened in r) fades in */
++static void lozr_msu_fade_in(unsigned samples)
++{
++    lozr_msu.in_len = lozr_msu.in_left = lozr_msu_fade_samples(samples);
 +}
 +
 +static bool lozr_reader_open(lozr_reader_t *r, int track, bool loop, uint32_t frame)
@@ -1530,24 +1576,27 @@ index 2cb699e..2028a9f 100644
 +   while a pack song plays) */
 +static void lozr_msu_mix(GB_gameboy_t *gb, GB_sample_t *sample)
 +{
-+    if (!gb->lozr_music_mute) return;
-+    if (!lozr_msu.r.file) {
-+        sample->left = lozr_limit(sample->left * lozr_sfx_volume / 256);
-+        sample->right = lozr_limit(sample->right * lozr_sfx_volume / 256);
-+        return;
-+    }
 +    if (!lozr_msu.step) lozr_msu.step = (double)LOZR_MSU_RATE / GB_get_sample_rate(gb);
-+    double v[2];
-+    lozr_reader_sample(&lozr_msu.r, v);
-+    if (lozr_msu.fade_left) {                       /* equal power: sin/cos over the crossfade */
-+        double old[2], t = 1.0 - (double)lozr_msu.fade_left / lozr_msu.fade_len;
-+        lozr_reader_sample(&lozr_msu.fade, old);
-+        double in = sin(t * M_PI / 2), out = cos(t * M_PI / 2);
-+        for (unsigned c = 0; c < 2; c++) v[c] = v[c] * in + old[c] * out;
-+        if (!--lozr_msu.fade_left) lozr_reader_close(&lozr_msu.fade);
++    bool music = gb->lozr_music_mute;               /* a pack song (else the game's music, at its own volume) */
++    if (!music && !lozr_msu.out_left) return;
++    double v[2] = {0, 0};
++    if (music && lozr_msu.r.file) {
++        lozr_reader_sample(&lozr_msu.r, v);
++        double in = lozr_msu_gain(lozr_msu.in_left, lozr_msu.in_len, true);
++        if (lozr_msu.in_left) lozr_msu.in_left--;
++        v[0] *= in;
++        v[1] *= in;
 +    }
++    if (lozr_msu.out_left) {                        /* the track it took over from, fading out */
++        double old[2], out = lozr_msu_gain(lozr_msu.out_left, lozr_msu.out_len, false);
++        lozr_reader_sample(&lozr_msu.fade, old);
++        v[0] += old[0] * out;
++        v[1] += old[1] * out;
++        if (!--lozr_msu.out_left) lozr_reader_close(&lozr_msu.fade);
++    }
++    int game = music ? lozr_sfx_volume : 256;
 +    for (unsigned c = 0; c < 2; c++) {
-+        int s = lozr_limit((c ? sample->right : sample->left) * lozr_sfx_volume / 256 + (int)(v[c] * lozr_music_volume / 256));
++        int s = lozr_limit((c ? sample->right : sample->left) * game / 256 + (int)(v[c] * lozr_music_volume / 256));
 +        if (c) sample->right = s;
 +        else sample->left = s;
 +    }
@@ -1582,23 +1631,19 @@ index 2cb699e..2028a9f 100644
 +    uint32_t loop_frame = head[4] | head[5] << 8 | head[6] << 16 | (uint32_t)head[7] << 24;
 +    if (!ok || size <= 8 || (uint32_t)((size - 8) / 4) != r->frames || loop_frame != r->loop_frame) return false;
 +    /* the playing one fades out from where it is; the new one starts at the same frame and resampling point */
-+    lozr_reader_close(&lozr_msu.fade);
-+    lozr_msu.fade = *r;
-+    r->file = NULL;
++    int playing = r->track;
++    lozr_msu_fade_out(LOZR_MSU_FADE);
++    if (!lozr_msu.out_left || lozr_msu.fade.track != playing) return false;  /* (it stopped: it starts anew) */
 +    /* (the old one holds frames p-2 and p-1 for resampling, p comes next: the new one reads p-1 now, in step) */
 +    uint32_t frame = lozr_reader_position(&lozr_msu.fade);
 +    if (frame) frame--;
-+    if (!lozr_reader_open(r, track, loop, frame)) {
-+        *r = lozr_msu.fade;
-+        lozr_msu.fade.file = NULL;
-+        return false;
-+    }
++    if (!lozr_reader_open(r, track, loop, frame)) return false;
 +    /* the new one reads its frame at the same moment the old one would have: in step, both resample alike */
 +    r->cur[0] = lozr_msu.fade.cur[0];
 +    r->cur[1] = lozr_msu.fade.cur[1];
 +    lozr_reader_read(r, r->nxt);
 +    r->frac = lozr_msu.fade.frac;
-+    lozr_msu.fade_len = lozr_msu.fade_left = lozr_msu.step ? (unsigned)(LOZR_MSU_FADE / lozr_msu.step) : LOZR_MSU_FADE;
++    lozr_msu_fade_in(LOZR_MSU_FADE);
 +    return true;
 +}
 +
@@ -1631,7 +1676,8 @@ index 2cb699e..2028a9f 100644
 +            lozr_msu.paused_track = lozr_msu.r.track;
 +            lozr_msu.paused_frame = lozr_msu_position();
 +        }
-+        lozr_msu_close();
++        /* silence (the game's song $FF, or a song the game plays silent): a slow fade; the game's music: quick */
++        lozr_msu_fade_out(song == 0xFF ? LOZR_MSU_FADE_STOP : LOZR_MSU_FADE_SHORT);
 +        lozr_msu.song = song;
 +        gb->lozr_music_mute = false;
 +        return;
@@ -1642,13 +1688,18 @@ index 2cb699e..2028a9f 100644
 +        return;
 +    }
 +    uint32_t frame = 0;
-+    if (track == lozr_msu.paused_track) frame = lozr_msu.paused_frame;
++    bool resumed = track == lozr_msu.paused_track;
++    if (resumed) frame = lozr_msu.paused_frame;
 +    lozr_msu.paused_track = 0;
-+    lozr_msu_close();
++    /* another song: the playing one crossfades into it; after the game's music, a track going on from where it
++       was fades in quickly; from silence, it starts as it is (but for clicks) */
++    bool crossfade = lozr_msu.r.file != NULL;
++    lozr_msu_fade_out(LOZR_MSU_FADE_SONG);
 +    if (!lozr_reader_open(&lozr_msu.r, track, loop, frame)) {
 +        gb->lozr_music_mute = false;
 +        return;
 +    }
++    lozr_msu_fade_in(crossfade ? LOZR_MSU_FADE_SONG : resumed ? LOZR_MSU_FADE_SHORT : 441);
 +    if (!gb->lozr_music_mute) {
 +        /* the game's music stops: its channels off, but the ones a sound effect uses (wActiveJingle,
 +           wActiveWaveSfx, wActiveNoiseSfx: channels 1, 3, 4) */
@@ -1680,10 +1731,10 @@ index 2cb699e..2028a9f 100644
 +/* After loading a state: the song the game plays now (wActiveMusicIndex) */
 +static void lozr_msu_state_loaded(GB_gameboy_t *gb)
 +{
++    gb->lozr_music_mute = false;            /* (a state saved while a pack song played: the game's music, without a pack) */
 +    if (!lozr_msu.on) return;
 +    lozr_msu_close();
 +    lozr_msu.paused_track = 0;
-+    gb->lozr_music_mute = false;
 +    /* wActiveMusicIndex is the song as the playing bank numbers it: back to the game's number. Bank $1B
 +       (wActiveMusicTable $D3CE set) plays $01-$10, $31-$40 as $11-$20 and $61-$6F as $21-$2F; bank $1E plays
 +       $11-$30 as $01-$20 and $41-$60 as $21-$40 */
@@ -1703,7 +1754,7 @@ index 2cb699e..2028a9f 100644
      unsigned index = 0;
      if (gb == &gameboy[1]) {
          index = 1;
-@@ -412,7 +906,11 @@ static void set_variable_visibility(void)
+@@ -412,7 +957,11 @@ static void set_variable_visibility(void)
              (strcmp(key, "sameboy_border")                  == 0) ||
              (strcmp(key, "sameboy_high_pass_filter_mode")   == 0) ||
              (strcmp(key, "sameboy_audio_interference")      == 0) ||
@@ -1712,11 +1763,11 @@ index 2cb699e..2028a9f 100644
 +            (strcmp(key, "sameboy_extra_buttons")           == 0) ||
 +            (strcmp(key, "sameboy_overclock")               == 0) ||
 +            (strcmp(key, "sameboy_lozr_music_volume")       == 0) ||
-+            (strcmp(key, "sameboy_lozr_sfx_volume")         == 0)) {
++            (strcmp(key, "sameboy_lozr_sound_volume")       == 0)) {
              option_display_singlecart.key = key;
              environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display_singlecart);
          }
-@@ -726,6 +1224,7 @@ static void init_for_current_model(unsigned id)
+@@ -726,6 +1275,7 @@ static void init_for_current_model(unsigned id)
      }
      GB_set_log_callback(&gameboy[i], gb_log_callback);
      geometry_updated = true;
@@ -1724,7 +1775,7 @@ index 2cb699e..2028a9f 100644
  
      GB_set_boot_rom_load_callback(&gameboy[i], boot_rom_load);
  
-@@ -748,6 +1247,7 @@ static void init_for_current_model(unsigned id)
+@@ -748,6 +1298,7 @@ static void init_for_current_model(unsigned id)
  #endif
      }
      GB_apu_set_sample_callback(&gameboy[i], audio_callback);
@@ -1732,7 +1783,7 @@ index 2cb699e..2028a9f 100644
      GB_set_rumble_callback(&gameboy[i], rumble_callback);
  
      /* todo: attempt to make these more generic */
-@@ -959,6 +1459,32 @@ static void check_variables()
+@@ -959,6 +1510,32 @@ static void check_variables()
              GB_set_interference_volume(&gameboy[0], atoi(var.value) / 100.0);
          }
  
@@ -1749,10 +1800,10 @@ index 2cb699e..2028a9f 100644
 +        if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
 +            lozr_music_volume = atoi(var.value) * 256 / 100;
 +        }
-+        var.key = "sameboy_lozr_sfx_volume";
++        var.key = "sameboy_lozr_sound_volume";
 +        var.value = NULL;
 +        if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
-+            lozr_sfx_volume = atoi(var.value) * 256 / 100;
++            lozr_sfx_volume = atoi(var.value) * 128 / 100;
 +        }
 +
 +        var.key = "sameboy_overclock";
@@ -1765,7 +1816,7 @@ index 2cb699e..2028a9f 100644
          var.key = "sameboy_rumble";
          var.value = NULL;
          if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
-@@ -1346,7 +1872,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
+@@ -1346,7 +1923,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
  void retro_get_system_info(struct retro_system_info *info)
  {
      memset(info, 0, sizeof(*info));
@@ -1774,7 +1825,7 @@ index 2cb699e..2028a9f 100644
  #ifdef GIT_VERSION
      info->library_version  = GB_VERSION GIT_VERSION;
  #else
-@@ -1471,6 +1997,10 @@ void retro_run(void)
+@@ -1471,6 +2048,10 @@ void retro_run(void)
          GB_update_keys_status(&gameboy[0], 0);
          GB_update_keys_status(&gameboy[1], 1);
      }
@@ -1785,7 +1836,7 @@ index 2cb699e..2028a9f 100644
      else if (emulated_devices == 1 && (model[0] == GB_MODEL_SGB_PAL || model[0] == GB_MODEL_SGB_NTSC || model[0] == GB_MODEL_SGB2)) {
          for (unsigned i = 0; i < 4; i++) {
              GB_update_keys_status(&gameboy[0], i);
-@@ -1494,6 +2024,7 @@ void retro_run(void)
+@@ -1494,6 +2075,7 @@ void retro_run(void)
      }
      else {
          GB_run_frame(&gameboy[0]);
@@ -1793,7 +1844,7 @@ index 2cb699e..2028a9f 100644
      }
  
      if (emulated_devices == 2) {
-@@ -1599,6 +2130,7 @@ bool retro_load_game(const struct retro_game_info *info)
+@@ -1599,6 +2181,7 @@ bool retro_load_game(const struct retro_game_info *info)
          init_for_current_model(i);
          GB_load_rom_from_buffer(&gameboy[i], content_data, content_size);
      }
@@ -1801,7 +1852,7 @@ index 2cb699e..2028a9f 100644
  
      bool achievements = true;
      environ_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
-@@ -1619,6 +2151,7 @@ bool retro_load_game(const struct retro_game_info *info)
+@@ -1619,6 +2202,7 @@ bool retro_load_game(const struct retro_game_info *info)
  
  void retro_unload_game(void)
  {
@@ -1809,7 +1860,7 @@ index 2cb699e..2028a9f 100644
      for (int i = 0; i < emulated_devices; i++) {
          log_cb(RETRO_LOG_INFO, "Unloading GB: %d\n", emulated_devices);
          GB_free(&gameboy[i]);
-@@ -1756,6 +2289,7 @@ bool retro_unserialize(const void *data, size_t size)
+@@ -1756,6 +2340,7 @@ bool retro_unserialize(const void *data, size_t size)
          size -= state_size;
          data = ((uint8_t *)data) + state_size;
      }
@@ -1818,10 +1869,10 @@ index 2cb699e..2028a9f 100644
      return true;
  
 diff --git a/libretro/libretro_core_options.inc b/libretro/libretro_core_options.inc
-index 1c40e94..c9f6953 100644
+index 1c40e94..11aeb6c 100644
 --- a/libretro/libretro_core_options.inc
 +++ b/libretro/libretro_core_options.inc
-@@ -261,6 +261,93 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+@@ -261,6 +261,103 @@ struct retro_core_option_v2_definition option_defs_us[] = {
          },
          "rumble-enabled games"
      },
@@ -1873,10 +1924,10 @@ index 1c40e94..c9f6953 100644
 +        "100%"
 +    },
 +    {
-+        "sameboy_lozr_sfx_volume",
-+        "Audio - Sound Effects Volume (Music Pack)",
-+        "Sound Effects Volume (Music Pack)",
-+        "LoZR: the volume of the game's own sounds while a music pack song plays.",
++        "sameboy_lozr_sound_volume",
++        "Audio - Game Sounds Volume (Music Pack)",
++        "Game Sounds Volume (Music Pack)",
++        "LoZR: the game's sounds while a music pack song plays. 100% is balanced with the music at 100%.",
 +        NULL,
 +        "audio",
 +        {
@@ -1891,9 +1942,19 @@ index 1c40e94..c9f6953 100644
 +            { "80%", "80%" },
 +            { "90%", "90%" },
 +            { "100%", "100%" },
++            { "110%", "110%" },
++            { "120%", "120%" },
++            { "130%", "130%" },
++            { "140%", "140%" },
++            { "150%", "150%" },
++            { "160%", "160%" },
++            { "170%", "170%" },
++            { "180%", "180%" },
++            { "190%", "190%" },
++            { "200%", "200%" },
 +            { NULL, NULL },
 +        },
-+        "50%"
++        "100%"
 +    },
 +    {
 +        "sameboy_overclock",

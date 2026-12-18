@@ -3,7 +3,7 @@ var options =
  {
   "key": "seed",
   "category": "Main",
-  "short_key": "<",
+  "short_key": "_s",
   "label": "Seed",
   "description": "For multiple people to generate the same randomization result, enter the generated seed number here.\nNote, not all strings are valid seeds.",
   "aesthetic": false,
@@ -102,7 +102,7 @@ var options =
  {
   "key": "startitem1",
   "category": "Items",
-  "short_key": "[",
+  "short_key": "_1",
   "label": "Starting item 1",
   "description": "Start with this item. It's taken out of the item pool, and the logic counts it.",
   "aesthetic": false,
@@ -188,7 +188,7 @@ var options =
  {
   "key": "startitem2",
   "category": "Items",
-  "short_key": "]",
+  "short_key": "_2",
   "label": "Starting item 2",
   "description": "Start with this item. It's taken out of the item pool, and the logic counts it.",
   "aesthetic": false,
@@ -274,7 +274,7 @@ var options =
  {
   "key": "pseudoboots",
   "category": "Items",
-  "short_key": "?",
+  "short_key": "_b",
   "label": "Pseudo boots",
   "description": "Double tap a direction to run, even without the Pegasus Boots. The logic still expects the real boots.",
   "aesthetic": false,
@@ -283,7 +283,7 @@ var options =
  {
   "key": "goldenleaves",
   "category": "Items",
-  "short_key": "%",
+  "short_key": "_g",
   "label": "1 golden leaf",
   "description": "Only need 1 golden leaf for Richard.",
   "aesthetic": false,
@@ -292,7 +292,7 @@ var options =
  {
   "key": "traps",
   "category": "Items",
-  "short_key": "&",
+  "short_key": "_t",
   "label": "Traps",
   "description": "Some junk items become traps that look like real items. A trap takes 1 to 4 hearts (it can kill you) or 50 rupees.\n[Few] 5 traps.\n[Many] 15 traps.",
   "aesthetic": false,
@@ -353,7 +353,7 @@ var options =
  {
   "key": "seashellsensor",
   "category": "Items",
-  "short_key": "~",
+  "short_key": "_h",
   "label": "Seashell sensor",
   "description": "A sound plays when you enter a screen with a seashell spot you have not found yet.",
   "aesthetic": false,
@@ -537,7 +537,7 @@ var options =
  {
   "key": "keyrings",
   "category": "Dungeon Items",
-  "short_key": "#",
+  "short_key": "_k",
   "label": "Key rings",
   "description": "All of a dungeon's small keys are found as a single item.",
   "aesthetic": false,
@@ -546,16 +546,160 @@ var options =
  {
   "key": "bosssouls",
   "category": "Dungeon Items",
-  "short_key": "(",
+  "short_key": "_o",
   "label": "Boss souls",
   "description": "Bosses only spawn once you find their soul.",
   "aesthetic": false,
   "default": false
  },
  {
+  "key": "potsanity",
+  "category": "Dungeon Items",
+  "short_key": "_p",
+  "label": "Dungeon pots",
+  "description": "Pots in dungeons hold checks. Lift one to get its item (needs the Power Bracelet).\n[Rare] One pot in some rooms with pots.\n[Common] One pot in every room with pots.\n[Many] Half the pots.\n[Insanity] Every pot.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Normal"
+   },
+   {
+    "key": "rare",
+    "short": "r",
+    "label": "Rare"
+   },
+   {
+    "key": "common",
+    "short": "c",
+    "label": "Common"
+   },
+   {
+    "key": "many",
+    "short": "m",
+    "label": "Many"
+   },
+   {
+    "key": "insanity",
+    "short": "i",
+    "label": "Insanity"
+   }
+  ]
+ },
+ {
+  "key": "bushsanity",
+  "category": "Dungeon Items",
+  "short_key": "_q",
+  "label": "Overworld bushes",
+  "description": "Bushes outside hold checks. Cut or lift one to get its item.\n[Rare] One bush on some screens with bushes.\n[Common] One bush on every screen with bushes.\n[Many] Half the bushes.\n[Insanity] Every bush.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Normal"
+   },
+   {
+    "key": "rare",
+    "short": "r",
+    "label": "Rare"
+   },
+   {
+    "key": "common",
+    "short": "c",
+    "label": "Common"
+   },
+   {
+    "key": "many",
+    "short": "m",
+    "label": "Many"
+   },
+   {
+    "key": "insanity",
+    "short": "i",
+    "label": "Insanity"
+   }
+  ]
+ },
+ {
+  "key": "rocksanity",
+  "category": "Dungeon Items",
+  "short_key": "_r",
+  "label": "Overworld rocks",
+  "description": "Rocks and skulls outside hold checks. Lift one to get its item (needs the Power Bracelet).\n[Rare] One rock on some screens with rocks.\n[Common] One rock on every screen with rocks.\n[Many] Half the rocks.\n[Insanity] Every rock.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Normal"
+   },
+   {
+    "key": "rare",
+    "short": "r",
+    "label": "Rare"
+   },
+   {
+    "key": "common",
+    "short": "c",
+    "label": "Common"
+   },
+   {
+    "key": "many",
+    "short": "m",
+    "label": "Many"
+   },
+   {
+    "key": "insanity",
+    "short": "i",
+    "label": "Insanity"
+   }
+  ]
+ },
+ {
+  "key": "cavesanity",
+  "category": "Dungeon Items",
+  "short_key": "_u",
+  "label": "Caves and houses",
+  "description": "Pots, rocks and bushes in caves and houses hold checks.\n[Rare] One in some rooms.\n[Common] One in every room that has them.\n[Many] Half of them.\n[Insanity] All of them.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Normal"
+   },
+   {
+    "key": "rare",
+    "short": "r",
+    "label": "Rare"
+   },
+   {
+    "key": "common",
+    "short": "c",
+    "label": "Common"
+   },
+   {
+    "key": "many",
+    "short": "m",
+    "label": "Many"
+   },
+   {
+    "key": "insanity",
+    "short": "i",
+    "label": "Insanity"
+   }
+  ]
+ },
+ {
   "key": "chestcolors",
   "category": "Dungeon Items",
-  "short_key": "/",
+  "short_key": "_c",
   "label": "Chests match contents",
   "description": "Gold chests hold important items, blue chests hold keys. Others look normal.",
   "aesthetic": false,
@@ -744,7 +888,7 @@ var options =
   "category": "Gameplay",
   "short_key": "G",
   "label": "Goal",
-  "description": "Changes the goal of the game.\n[Vanilla] 8 instruments required to open the egg.\n[X instruments] A number of instruments required to open the egg.\n[X specific instruments] A number of specific instruments required to open the egg. The sign at Mt. Tamaranch will tell you what they are.\n[Egg already open] The egg is already open, just head for it once you have the items needed to defeat the boss.\n[Randomized instrument count] A random number of instruments required to open the egg, between 0 and 8.\n[Random short/long game] A random number of instruments required to open the egg, chosen between 0-4 and 5-8 respectively.\n[Seashell hunt] The egg will open once you collected 20 seashells. Instruments are replaced by seashells and shuffled.\n[Bingo] Generate a 5x5 bingo board with various goals. Complete one row/column or diagonal to win!\n[Double/Triple Bingo] Bingo, but need to complete multiple rows/columns/diagonals to win!\n[Bingo-25] Bingo, but need to fill the whole bingo card to win!\n[Sign Maze] Go on a long trip on the overworld sign maze to open the egg.\n[Triforce hunt] 30 Triforce Pieces replace junk items. Finding the 20th wins the game.",
+  "description": "Changes the goal of the game.\n[Vanilla] 8 instruments required to open the egg.\n[X instruments] A number of instruments required to open the egg.\n[X specific instruments] A number of specific instruments required to open the egg. The sign at Mt. Tamaranch will tell you what they are.\n[Egg already open] The egg is already open, just head for it once you have the items needed to defeat the boss.\n[Randomized instrument count] A random number of instruments required to open the egg, between 0 and 8.\n[Random short/long game] A random number of instruments required to open the egg, chosen between 0-4 and 5-8 respectively.\n[Seashell hunt] The egg will open once you collected 20 seashells. Instruments are replaced by seashells and shuffled.\n[Bingo] Generate a 5x5 bingo board with various goals. Complete one row/column or diagonal to win!\n[Double/Triple Bingo] Bingo, but need to complete multiple rows/columns/diagonals to win!\n[Bingo-25] Bingo, but need to fill the whole bingo card to win!\n[Sign Maze] Go on a long trip on the overworld sign maze to open the egg.\n[Triforce hunt] 30 Triforce Pieces replace junk items. Finding the 20th wins the game.\n[Mix and match] Pick your own goals below.",
   "aesthetic": false,
   "default": "vanilla",
   "options": [
@@ -770,12 +914,12 @@ var options =
    },
    {
     "key": "open-4",
-    "short": "<",
+    "short": "4",
     "label": "Random short game (0-4)"
    },
    {
     "key": "5-8",
-    "short": ">",
+    "short": "8",
     "label": "Random long game (5-8)"
    },
    {
@@ -812,7 +956,210 @@ var options =
     "key": "triforce",
     "short": "T",
     "label": "Triforce hunt (20/30)"
+   },
+   {
+    "key": "mix",
+    "short": "x",
+    "label": "Mix and match"
    }
+  ]
+ },
+ {
+  "key": "mix_instruments",
+  "category": "Gameplay",
+  "short_key": "1",
+  "label": "Goal: instruments",
+  "description": "Instruments to find.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "1",
+    "short": "1",
+    "label": "1 instrument"
+   },
+   {
+    "key": "2",
+    "short": "2",
+    "label": "2 instruments"
+   },
+   {
+    "key": "3",
+    "short": "3",
+    "label": "3 instruments"
+   },
+   {
+    "key": "4",
+    "short": "4",
+    "label": "4 instruments"
+   },
+   {
+    "key": "5",
+    "short": "5",
+    "label": "5 instruments"
+   },
+   {
+    "key": "6",
+    "short": "6",
+    "label": "6 instruments"
+   },
+   {
+    "key": "7",
+    "short": "7",
+    "label": "7 instruments"
+   },
+   {
+    "key": "8",
+    "short": "8",
+    "label": "8 instruments"
+   }
+  ],
+  "visible_if": [
+   "goal",
+   "mix"
+  ]
+ },
+ {
+  "key": "mix_seashells",
+  "category": "Gameplay",
+  "short_key": "2",
+  "label": "Goal: seashells",
+  "description": "Seashells to find. The Seashell Mansion gives a heart piece instead.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "10",
+    "short": "1",
+    "label": "10 seashells"
+   },
+   {
+    "key": "15",
+    "short": "5",
+    "label": "15 seashells"
+   },
+   {
+    "key": "20",
+    "short": "2",
+    "label": "20 seashells"
+   }
+  ],
+  "visible_if": [
+   "goal",
+   "mix"
+  ]
+ },
+ {
+  "key": "mix_triforce",
+  "category": "Gameplay",
+  "short_key": "3",
+  "label": "Goal: triforce pieces",
+  "description": "Find 20 of the 30 triforce pieces.",
+  "aesthetic": false,
+  "default": false,
+  "visible_if": [
+   "goal",
+   "mix"
+  ]
+ },
+ {
+  "key": "mix_bingo",
+  "category": "Gameplay",
+  "short_key": "4",
+  "label": "Goal: bingo",
+  "description": "Complete the bingo board in Marin's house, then look at it.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "bingo",
+    "short": "b",
+    "label": "Bingo"
+   },
+   {
+    "key": "bingo-double",
+    "short": "d",
+    "label": "Double bingo"
+   },
+   {
+    "key": "bingo-triple",
+    "short": "t",
+    "label": "Triple bingo"
+   },
+   {
+    "key": "bingo-full",
+    "short": "B",
+    "label": "Bingo-25"
+   }
+  ],
+  "visible_if": [
+   "goal",
+   "mix"
+  ]
+ },
+ {
+  "key": "mix_need",
+  "category": "Gameplay",
+  "short_key": "8",
+  "label": "Goals needed",
+  "description": "Win with all the goals above, or with any one of them.",
+  "aesthetic": false,
+  "default": "all",
+  "options": [
+   {
+    "key": "all",
+    "short": "",
+    "label": "All of them"
+   },
+   {
+    "key": "any",
+    "short": "a",
+    "label": "Any one"
+   }
+  ],
+  "visible_if": [
+   "goal",
+   "mix"
+  ]
+ },
+ {
+  "key": "mix_end",
+  "category": "Gameplay",
+  "short_key": "9",
+  "label": "When the goals are done",
+  "description": "Open the Wind Fish's egg (then beat the Nightmare), or win right away.",
+  "aesthetic": false,
+  "default": "egg",
+  "options": [
+   {
+    "key": "egg",
+    "short": "",
+    "label": "Open the egg"
+   },
+   {
+    "key": "win",
+    "short": "w",
+    "label": "Win right away"
+   }
+  ],
+  "visible_if": [
+   "goal",
+   "mix"
   ]
  },
  {
@@ -1044,7 +1391,7 @@ var options =
  {
   "key": "enemydifficulty",
   "category": "Enemizer",
-  "short_key": "@",
+  "short_key": "_d",
   "label": "Enemy difficulty",
   "description": "[Similar] Enemies swap with ones of the same strength.\n[Ramp] Weak enemies early, strong ones late.",
   "aesthetic": false,
@@ -1080,7 +1427,7 @@ var options =
  {
   "key": "annoyingenemies",
   "category": "Enemizer",
-  "short_key": "^",
+  "short_key": "_a",
   "label": "Annoying enemies",
   "description": "Like Like, Anti-Fairy, Pols Voice, Wizrobe, Bombites.",
   "aesthetic": false,
@@ -1101,7 +1448,7 @@ var options =
  {
   "key": "enemylocks",
   "category": "Enemizer",
-  "short_key": "|",
+  "short_key": "_l",
   "label": "Enemy item locks",
   "description": "Rooms that reward killing enemies can get enemies that need other items. The logic follows.",
   "aesthetic": false,
@@ -1110,7 +1457,7 @@ var options =
  {
   "key": "enemyhealth",
   "category": "Enemizer",
-  "short_key": "_",
+  "short_key": "_e",
   "label": "Enemy health",
   "description": "[Easier] 50-100%. [Harder] 100-300%. [Random] 50-300%.\n[Ramp] Normal at the start, up to 3x with 8 instruments.",
   "aesthetic": false,
@@ -1146,7 +1493,7 @@ var options =
  {
   "key": "enemydamage",
   "category": "Enemizer",
-  "short_key": "-",
+  "short_key": "_D",
   "label": "Enemy damage",
   "description": "[Easier] 50-100%. [Harder] 100-300%. [Random] 50-300%.\n[Ramp] Normal at the start, up to 3x with 8 instruments.",
   "aesthetic": false,
@@ -1315,7 +1662,7 @@ var options =
  {
   "key": "signmaze",
   "category": "Special",
-  "short_key": "=",
+  "short_key": "_m",
   "label": "Random signpost maze",
   "description": "Randomize the path to Mamu.",
   "aesthetic": false,
@@ -1324,7 +1671,7 @@ var options =
  {
   "key": "eggpath",
   "category": "Special",
-  "short_key": "$",
+  "short_key": "_E",
   "label": "Random egg path",
   "description": "The 4 routes through the Wind Fish's Egg get random directions and 4 to 16 steps. The book in the library (read it with the magnifying lens) shows the route like normal.",
   "aesthetic": false,
@@ -1333,7 +1680,7 @@ var options =
  {
   "key": "hints",
   "category": "Special",
-  "short_key": "*",
+  "short_key": "_H",
   "label": "Hints",
   "description": "What owl statues and library books tell you.\n[Off] No hints.\n[Vague] Riddles; the item could be one of a few.\n[Specific] Which item is where.\n[Hero] Way of the hero and foolish areas.\n[Mixed] A random mix of the above.",
   "aesthetic": false,
@@ -1440,7 +1787,7 @@ var options =
  {
   "key": "shopprices",
   "category": "Special",
-  "short_key": ";",
+  "short_key": "_P",
   "label": "Shop prices",
   "description": "Randomize the shop prices of key items.\n[Cheap] 10-100 rupees.\n[Mid] 100-300 rupees.\n[Expensive] 300-999 rupees.\n[Random] 0-999 rupees.",
   "aesthetic": false,
@@ -1502,7 +1849,7 @@ var options =
  {
   "key": "superweaponitems",
   "category": "Special",
-  "short_key": ":",
+  "short_key": "_w",
   "label": "Super weapon items",
   "description": "Which items get the upgrade.",
   "aesthetic": false,
@@ -1558,7 +1905,7 @@ var options =
  {
   "key": "lostwoods",
   "category": "Map",
-  "short_key": "+",
+  "short_key": "_W",
   "label": "Lost Woods",
   "description": "Add the classic lost woods puzzle to the mysterious woods entrance.",
   "aesthetic": false,
@@ -1567,7 +1914,7 @@ var options =
  {
   "key": "warpmenu",
   "category": "Map",
-  "short_key": ",",
+  "short_key": "_M",
   "label": "Warp menu",
   "description": "Manbo's Mambo opens the map: pick a warp hole or dungeon you've found.",
   "aesthetic": false,
@@ -1593,7 +1940,7 @@ var options =
  {
   "key": "checksonmap",
   "category": "Map",
-  "short_key": ".",
+  "short_key": "_C",
   "label": "Checks on map",
   "description": "The map shows how many checks are left in the area under the cursor.",
   "aesthetic": false,
@@ -1602,7 +1949,7 @@ var options =
  {
   "key": "mapnotes",
   "category": "Map",
-  "short_key": "!",
+  "short_key": "_N",
   "label": "Map notes",
   "description": "Write notes on the overworld map, e.g. to keep track of where entrances lead (Game Boy Color only).\nRest the map cursor on a cell to see its note; Select writes or changes it (B closes the map).\nIn the editor: A types, B deletes, Start saves, Select cancels. Notes are kept per save file.",
   "aesthetic": true,
@@ -1646,7 +1993,7 @@ var options =
  {
   "key": "dashbutton",
   "category": "User options",
-  "short_key": "{",
+  "short_key": "_B",
   "label": "Dash button",
   "description": "Hold this button to dash right away, once you have the Pegasus Boots (or from the start with Pseudo boots). Turns on the extra item buttons; the button is not used for an item.",
   "aesthetic": true,
@@ -1723,7 +2070,7 @@ var options =
  {
   "key": "fastwalk",
   "category": "User options",
-  "short_key": ")",
+  "short_key": "_f",
   "label": "Faster walking",
   "description": "Link walks a little faster (about 20%). Running and the Piece of Power stay the same.",
   "aesthetic": true,
@@ -1732,7 +2079,7 @@ var options =
  {
   "key": "freecamera",
   "category": "User options",
-  "short_key": "}",
+  "short_key": "_F",
   "label": "Free camera (test)",
   "description": "Test: around Mabe Village (the 9 screens around the village square) the view follows Link and shows the screens next to you.",
   "aesthetic": true,
@@ -1852,184 +2199,184 @@ var options =
    },
    {
     "key": "AgesGirl.bin",
-    "short": "AgesGirl.bin>",
+    "short": "AgesGirl.bin~",
     "label": "AgesGirl",
     "meta": "Zero Meaning"
    },
    {
     "key": "Bowwow.bin",
-    "short": "Bowwow.bin>",
+    "short": "Bowwow.bin~",
     "label": "Bowwow",
     "meta": "Linker"
    },
    {
     "key": "Braixen.bin",
-    "short": "Braixen.bin>",
+    "short": "Braixen.bin~",
     "label": "Braixen",
     "meta": "WildCard78"
    },
    {
     "key": "Bunny.bin",
-    "short": "Bunny.bin>",
+    "short": "Bunny.bin~",
     "label": "Bunny",
     "meta": "Linker"
    },
    {
     "key": "GrandmaUlrira.bin",
-    "short": "GrandmaUlrira.bin>",
+    "short": "GrandmaUlrira.bin~",
     "label": "GrandmaUlrira",
     "meta": "Zero Meaning"
    },
    {
     "key": "Kirby.bin",
-    "short": "Kirby.bin>",
+    "short": "Kirby.bin~",
     "label": "Kirby",
     "meta": "Zero Meaning"
    },
    {
     "key": "Kris.bin",
-    "short": "Kris.bin>",
+    "short": "Kris.bin~",
     "label": "Kris",
     "meta": "Mystical"
    },
    {
     "key": "LuckwurstJoe.bin",
-    "short": "LuckwurstJoe.bin>",
+    "short": "LuckwurstJoe.bin~",
     "label": "LuckwurstJoe",
     "meta": "Nekoni, LuckwurstJoe"
    },
    {
     "key": "Luigi.bin",
-    "short": "Luigi.bin>",
+    "short": "Luigi.bin~",
     "label": "Luigi",
     "meta": "Linker"
    },
    {
     "key": "MMLink.bin",
-    "short": "MMLink.bin>",
+    "short": "MMLink.bin~",
     "label": "MMLink",
     "meta": "Spikey-Valentine, Thunder Wool, and Techokami"
    },
    {
     "key": "Marin.bin",
-    "short": "Marin.bin>",
+    "short": "Marin.bin~",
     "label": "Marin",
     "meta": "Zero Meaning"
    },
    {
     "key": "MarinAlpha.bin",
-    "short": "MarinAlpha.bin>",
+    "short": "MarinAlpha.bin~",
     "label": "MarinAlpha",
     "meta": "Zero Meaning"
    },
    {
     "key": "Mario.bin",
-    "short": "Mario.bin>",
+    "short": "Mario.bin~",
     "label": "Mario",
     "meta": "Linker"
    },
    {
     "key": "Martha.bin",
-    "short": "Martha.bin>",
+    "short": "Martha.bin~",
     "label": "Martha",
     "meta": "Zero Meaning"
    },
    {
     "key": "Matty.bin",
-    "short": "Matty.bin>",
+    "short": "Matty.bin~",
     "label": "Matty",
     "meta": "Madam Materia"
    },
    {
     "key": "Meme.bin",
-    "short": "Meme.bin>",
+    "short": "Meme.bin~",
     "label": "Meme",
     "meta": "Linker"
    },
    {
     "key": "Moblin.bin",
-    "short": "Moblin.bin>",
+    "short": "Moblin.bin~",
     "label": "Moblin"
    },
    {
     "key": "NESLink.bin",
-    "short": "NESLink.bin>",
+    "short": "NESLink.bin~",
     "label": "NESLink",
     "meta": "Zero Meaning"
    },
    {
     "key": "Ninten.bin",
-    "short": "Ninten.bin>",
+    "short": "Ninten.bin~",
     "label": "Ninten",
     "meta": "Swordy"
    },
    {
     "key": "Noelle.bin",
-    "short": "Noelle.bin>",
+    "short": "Noelle.bin~",
     "label": "Noelle"
    },
    {
     "key": "Ralsei.bin",
-    "short": "Ralsei.bin>",
+    "short": "Ralsei.bin~",
     "label": "Ralsei",
     "meta": "Mystical"
    },
    {
     "key": "Richard.bin",
-    "short": "Richard.bin>",
+    "short": "Richard.bin~",
     "label": "Richard",
     "meta": "Linker"
    },
    {
     "key": "Ricky.bin",
-    "short": "Ricky.bin>",
+    "short": "Ricky.bin~",
     "label": "Ricky"
    },
    {
     "key": "Rooster.bin",
-    "short": "Rooster.bin>",
+    "short": "Rooster.bin~",
     "label": "Rooster",
     "meta": "Zero Meaning"
    },
    {
     "key": "Rosa.bin",
-    "short": "Rosa.bin>",
+    "short": "Rosa.bin~",
     "label": "Rosa",
     "meta": "Jill"
    },
    {
     "key": "Saria.bin",
-    "short": "Saria.bin>",
+    "short": "Saria.bin~",
     "label": "Saria",
     "meta": "MoonSuccubus"
    },
    {
     "key": "Sig.bin",
-    "short": "Sig.bin>",
+    "short": "Sig.bin~",
     "label": "Sig",
     "meta": "Madam Materia and Techokami"
    },
    {
     "key": "SpongeBob.bin",
-    "short": "SpongeBob.bin>",
+    "short": "SpongeBob.bin~",
     "label": "SpongeBob",
     "meta": "PK Kim"
    },
    {
     "key": "Subrosian.bin",
-    "short": "Subrosian.bin>",
+    "short": "Subrosian.bin~",
     "label": "Subrosian",
     "meta": "Zero Meaning"
    },
    {
     "key": "Tarin.bin",
-    "short": "Tarin.bin>",
+    "short": "Tarin.bin~",
     "label": "Tarin",
     "meta": "Linker"
    },
    {
     "key": "X.bin",
-    "short": "X.bin>",
+    "short": "X.bin~",
     "label": "X",
     "meta": "AhziDahaka"
    }
@@ -2082,7 +2429,7 @@ var options =
   "options": [
    {
     "key": "-1",
-    "short": "-",
+    "short": "n",
     "label": "Normal"
    },
    {

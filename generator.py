@@ -75,6 +75,8 @@ import patches.colorBook
 import hints
 import locations.keyLocation
 import locations.items
+import locations.pot
+import patches.pots
 
 
 # Function to generate a final rom, this patches the rom with all required patches
@@ -103,6 +105,16 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
     assembler.const("SWORD_MAX_LEVEL", 4 if settings.swords4 else 2)
+    mix = settings.goal == "mix"
+    assembler.const("POT_CHECKS", 1 if logic.world_setup.pots else 0)  # patches/pots.py
+    assembler.const("POT_BANK", locations.pot.POT_BANK)
+    assembler.const("GOAL_MIX", 1 if mix else 0)  # patches/bank3e.asm/goalmix.asm
+    assembler.const("GOAL_MIX_INSTRUMENTS", int(settings.mix_instruments or 0) if mix else 0)
+    assembler.const("GOAL_MIX_SEASHELLS", int(settings.mix_seashells or "0", 16) if mix else 0)  # (BCD)
+    assembler.const("GOAL_MIX_TRIFORCE", int(str(locations.items.TRIFORCE_PIECES_NEEDED), 16) if mix and settings.mix_triforce else 0)
+    assembler.const("GOAL_MIX_BINGO", 1 if mix and settings.mix_bingo else 0)
+    assembler.const("GOAL_MIX_ANY", 1 if settings.mix_need == "any" else 0)
+    assembler.const("GOAL_MIX_WIN", 1 if settings.mix_end == "win" else 0)
     assembler.const("DUNGEON_CHAIN", 1 if settings.overworld == 'dungeonchain' else 0)
     assembler.const("ITEM_DIALOGS", 1 if settings.textmode != 'notextbox' else 0)
     assembler.const("KEYSANITY_KEYS", 1 if settings.dungeon_keys == 'keysanity' else 0)
@@ -348,6 +360,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.maze.patchMaze(rom, world_setup.sign_maze[0], world_setup.sign_maze[1])
     elif world_setup.goal == "seashells":
         patches.goal.setSeashellGoal(rom, 20)
+    elif world_setup.goal == "mix":
+        patches.goal.setMixGoal(rom, settings, world_setup.bingo_goals)
     elif world_setup.goal == "triforce":
         patches.goal.setTriforceGoal(rom, locations.items.TRIFORCE_PIECES_NEEDED)
     elif world_setup.goal.startswith("="):
@@ -356,6 +370,9 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.goal.setRequiredInstrumentCount(rom, -1)
     else:
         patches.goal.setRequiredInstrumentCount(rom, world_setup.goal_count)
+
+    if world_setup.pots:
+        patches.pots.addPots(rom, world_setup.pots)  # pot sanity
 
     # Patch the generated logic into the rom
     patches.chest.setMultiChest(rom, world_setup.multichest)

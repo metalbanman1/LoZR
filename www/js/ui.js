@@ -306,7 +306,7 @@ function generateSettingsString(filter_function) {
                 for(var o of s.options) { if (o.key == e.value) { sss += s.short_key + o.short; } }
             }
         } else if (s.default != e.value) {
-            sss += s.short_key + e.value + ">";
+            sss += s.short_key + e.value + "~";
         }
         if(s.key == 'seed' || (s.default == e.value || (s.default && e.value=='true') || (!s.default && e.value=='false'))) {
             e.style['font-weight'] = 'normal'
@@ -338,10 +338,12 @@ function loadShortSettingsString(sss)
         if (typeof(s.default) == 'boolean') e.value = false;
     }
 
+    // Per setting its key (a letter or digit, or "_"/"-" and one), then its value (settings.py loadShortString)
     var idx = 0;
     while(idx < sss.length) {
-        var key = sss[idx];
-        idx += 1;
+        var keyLength = (sss[idx] == "_" || sss[idx] == "-") ? 2 : 1;
+        var key = sss.substr(idx, keyLength);
+        idx += keyLength;
         for(var s of options) {
             var e = ID(s.key);
             if (s.short_key != key) continue;
@@ -359,7 +361,8 @@ function loadShortSettingsString(sss)
                 }
                 if (!found && s.key == 'superweapons' && e) e.value = 'on';  // older codes: a bare "q"
             } else {
-                var end = sss.indexOf(">", idx);
+                var end = sss.indexOf("~", idx);
+                if (end < 0) end = sss.length;
                 if (e) e.value = sss.substr(idx, end - idx);
                 idx = end + 1;
             }

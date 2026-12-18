@@ -60,7 +60,7 @@ class ItemInfo:
             self.OPTIONS += ["TRAP_DAMAGE", "TRAP_RUPEES"]
             if getattr(options, "bosssouls", False):
                 self.OPTIONS += ["BOSS_SOUL%d" % (n + 1) for n in range(8)]
-            if getattr(options, "goal", None) == "triforce":
+            if getattr(options, "goal", None) == "triforce" or (getattr(options, "goal", None) == "mix" and getattr(options, "mix_triforce", False)):
                 self.OPTIONS += ["TRIFORCE_PIECE"]
 
         # Chests match contents: chests that can't be colored only hold junk

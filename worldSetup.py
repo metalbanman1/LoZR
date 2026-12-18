@@ -43,6 +43,7 @@ class WorldSetup:
         self.goal = "vanilla"
         self.goal_count = 8
         self.bingo_goals = None
+        self.pots = []  # pot sanity: (room, x, y, index, dungeon) (logic/pots.py, patches/pots.py)
         self.sign_maze = None
         self.multichest = RUPEES_20
         self.map = None  # Randomly generated map data
@@ -239,6 +240,7 @@ class WorldSetup:
                 if settings.miniboss == 'shuffle':
                     values.remove(self.miniboss_mapping[key])
 
+        self.pots = pickPots(settings, rnd)
         self.goal = settings.goal
         if settings.goal in {"maze"}:
             self.goal = settings.goal
@@ -264,7 +266,7 @@ class WorldSetup:
                     self.goal = 'open'
             else:
                 self.goal_count = int(settings.goalcount)
-        if self.goal in {"bingo", "bingo-double", "bingo-triple", "bingo-full"}:
+        if self.goal in {"bingo", "bingo-double", "bingo-triple", "bingo-full"} or (self.goal == "mix" and settings.mix_bingo):
             self.bingo_goals = bingo.randomizeGoals(rnd, settings)
 
         if settings.overworld == "dungeonchain":
@@ -318,8 +320,49 @@ class WorldSetup:
         self.goal = 8 # Better then nothing
         import patches.lostwoods
         self.lostwoods_hint = patches.lostwoods.readHint(rom)
+        import patches.pots
+        self.pots = patches.pots.readPots(rom)
         import patches.enemizer
         self.enemy_swaps = patches.enemizer.readSwaps(rom)
         import patches.shop
         self.shop_prices = patches.shop.readPrices(rom)
         self.dungeon_chain = [0, 1, 2, 3, 4, 5, 6, 7, 8]  # TODO Actually read this from rom
+
+
+def pickPots(settings, rnd):
+    # Pot, bush and rock sanity: which spots hold checks, as (room, x, y, index, dungeon or None, kind). Per room (a
+    # dungeon room's pots, an overworld screen's bushes or rocks): rare: one spot in a third of them; common: one in
+    # each; many: half of the room's; insanity: all
+    from locations.potList import DUNGEON_POTS
+    from locations.overworldSpots import overworldSpots
+    OVERWORLD_SPOTS = overworldSpots(settings.lostwoods)
+    if settings.overworld != "normal":
+        return []
+    groups = []
+    if getattr(settings, "potsanity", ""):
+        for room, (dungeon, spots) in sorted(DUNGEON_POTS.items()):
+            groups.append((settings.potsanity, [(room, x, y, dungeon, "pot") for x, y in spots]))
+    for kind, density in (("bush", getattr(settings, "bushsanity", "")), ("rock", getattr(settings, "rocksanity", ""))):
+        if not density:
+            continue
+        by_room = {}
+        for room, x, y, k, near in OVERWORLD_SPOTS:
+            if k == kind:
+                by_room.setdefault(room, []).append((room, x, y, None, kind))
+        for room in sorted(by_room):
+            groups.append((density, by_room[room]))
+    if getattr(settings, "cavesanity", ""):
+        from locations.indoorSpots import INDOOR_SPOTS
+        by_room = {}
+        for room, x, y, kind, near in INDOOR_SPOTS:
+            by_room.setdefault(room, []).append((room, x, y, None, kind))
+        for room in sorted(by_room):
+            groups.append((settings.cavesanity, by_room[room]))
+    picked = []
+    for density, spots in groups:
+        if density == "rare" and rnd.randrange(3) != 0:
+            continue
+        count = {"rare": 1, "common": 1, "many": (len(spots) + 1) // 2}.get(density, len(spots))
+        for room, x, y, dungeon, kind in sorted(rnd.sample(spots, count)):
+            picked.append((room, x, y, len(picked), dungeon, kind))
+    return picked

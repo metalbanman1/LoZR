@@ -170,11 +170,19 @@ class ItemPool:
             self.add(RUPEES_20, self.get(HEART_PIECE))
             self.remove(HEART_PIECE, self.get(HEART_PIECE))
 
-        if settings.goal == 'seashells':
-            self.remove(SEASHELL, 2)
+        if settings.goal == 'seashells' or (settings.goal == 'mix' and settings.mix_seashells):
+            self.remove(SEASHELL, 2)  # (the Seashell Mansion has 1 spot instead of 3)
 
         if settings.shopsanity != '':
             self.add(RUPEES_20, 16)
+
+        # Pot sanity (logic/pots.py): a filler item for each pot with a check
+        fillers = (RUPEES_20, ARROWS_10, RUPEES_50, SINGLE_ARROW)
+        for n in range(len(logic.world_setup.pots)):
+            self.add(fillers[n % len(fillers)])
+        for spot in logic.iteminfo_list:  # and the marks of their dungeons' checks (a pot reached once all are)
+            if "_POT_CLEAR" in spot.nameId:
+                self.add(spot.nameId)
 
         if settings.itempool == 'casual':
             self.add(SWORD)
@@ -440,7 +448,7 @@ class ItemPool:
                 self.add(f"KEYRING{n}")
                 self.add(RUPEES_20, count - 1)
 
-        if settings.goal == "triforce":
+        if settings.goal == "triforce" or (settings.goal == "mix" and settings.mix_triforce):
             # The goal comes first: other junk, then heart pieces, small rupees and spare seashells
             for n in range(TRIFORCE_PIECES_PLACED):
                 if not self.__replaceJunk(settings, TRIFORCE_PIECE, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, MEDICINE, HEART_PIECE, RUPEES_20, RUPEES_50, SEASHELL)):
@@ -495,6 +503,9 @@ class ItemPool:
             self.add(SEASHELL, 8)
             if self.get(SEASHELL) < 20:
                 raise RuntimeError("Not enough seashells (" + str(self.get(SEASHELL)) + ") available in itempool")
+
+        if settings.goal == "mix" and settings.mix_seashells and self.get(SEASHELL) < int(settings.mix_seashells):
+            raise RuntimeError("Not enough seashells (" + str(self.get(SEASHELL)) + ") available in itempool")
 
         if heart_container_type != HEART_CONTAINER:
             self.add(heart_container_type, self.get(HEART_CONTAINER))

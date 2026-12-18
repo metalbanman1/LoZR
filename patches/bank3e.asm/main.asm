@@ -44,6 +44,9 @@ MainJumpTable:
         dw   SwordBeamDamageType                  ; 25
         dw   ArrowDamageType                      ; 26
         dw   DethlHit                             ; 27
+        dw   PotLift                              ; 28 (patches/pots.py, pots.asm)
+        dw   PotSave                              ; 29
+        dw   PotPick                              ; 2A (droppedKey.py: a dropped key, or a pot's item)
 
 FreeCameraLoop:
         ; 00:39EE: the entity loop, in the free camera bank (patches/freecamera.py EntityLoop)
@@ -102,6 +105,9 @@ StartGameMarinMessage:
         ld   hl, $B010
         ldi  [hl], a ;check counter low
         ldi  [hl], a ;check counter high
+#IF POT_CHECKS
+        call PotNewGame
+#ENDIF
 
         ; Starting items (settings startitem1/startitem2, patches/controls.py setConstants)
         ld   a, START_ITEM_1

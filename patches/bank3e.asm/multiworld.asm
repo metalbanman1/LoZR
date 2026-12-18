@@ -65,6 +65,9 @@ MainLoop:
     ret
 .notWon:
 #ENDIF
+#IF GOAL_MIX
+    call GoalMixCheck           ; goalmix.asm
+#ENDIF
 
     ld   a, [wLinkSpawnDelay]
     and  a
