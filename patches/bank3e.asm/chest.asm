@@ -473,12 +473,12 @@ TrapDamage:
     ret
 
 AddTriforcePiece:
-    ; Count in BCD in $D97E (the room status of room $17E, an unused D4 room, so it is saved)
-    ld   a, [$D97E]
+    ; Count in BCD in $D9AE (the room status of room $1AE, an unused D5 room, so it is saved)
+    ld   a, [$D9AE]
     add  a, $01
     daa
     ret  c ; stop at 99
-    ld   [$D97E], a
+    ld   [$D9AE], a
     ret
 
 AddBossSoul:

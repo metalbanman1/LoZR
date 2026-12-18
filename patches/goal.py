@@ -63,12 +63,12 @@ noinc:
 
 
 def setTriforceGoal(rom, count):
-    # The instrument ceremony opens the egg once enough triforce pieces are found (the count is BCD in $D97E,
+    # The instrument ceremony opens the egg once enough triforce pieces are found (the count is BCD in $D9AE,
     # see AddTriforcePiece in patches/bank3e.asm/chest.asm); the instruments are not needed.
     setRequiredInstrumentCount(rom, 0)
     rom.texts[0x1A3] = formatText("You need %d {TRIFORCE_PIECE}s" % (count))
     rom.patch(0x19, 0x3F2B, 0x3F2B + 26, ASM("""
-        ld   a, [$D97E]
+        ld   a, [$D9AE]
         cp   $%02x
         jp   c, $4C1A ; not enough pieces
         jp   $4C0B    ; enough pieces

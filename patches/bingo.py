@@ -604,8 +604,8 @@ def randomizeGoals(rnd, options):
 
 
 def setBingoGoal(rom, goals, mode, mixed=False):
-    # mixed: one of the mix and match goals (patches/goal.py setMixGoal): a done board sets bit 0 of $D97F (the
-    # room status of room $17F, an unused D4 room) and the game goes on
+    # mixed: one of the mix and match goals (patches/goal.py setMixGoal): a done board sets bit 0 of $D9AF (the
+    # room status of room $1AF, an unused D5 room) and the game goes on
     assert len(goals) == 25
 
     for goal in goals:
@@ -767,7 +767,7 @@ checkGoalDone:
     ret  c
 
     ; Goal done, give a message and goto state to finish the game
-    ld   hl, $D97F
+    ld   hl, $D9AF
     set  0, [hl]
     ld   a, $04
     ld   [wState], a
@@ -1101,7 +1101,7 @@ checkGoalDiagonal1:
 
 messageTable:
 """.format(inc_counter="jr nz, 3 \n pop de \n inc d \n push de", req_rows=REQUIRED_ROWS[mode],
-           done_check="ld a, [$D97F]\n and $01\n ret nz" if mixed else "ld a, [$D806]\n and $10\n ret nz",
+           done_check="ld a, [$D9AF]\n and $01\n ret nz" if mixed else "ld a, [$D806]\n and $10\n ret nz",
            finish="jp exitMural" if mixed else 'xor a\n ld [$DB96], a\n inc a\n ld [$DB95], a\n ret  ; Goto "credits"') +
     "\n".join(["dw message_%d" % (n) for n in range(25)]) + "\n" +
     "\n".join(["message_%d:\n  db m\"%s\"" % (n, goal.description) for n, goal in

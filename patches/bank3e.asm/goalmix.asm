@@ -1,8 +1,8 @@
 ; Mix and match goal (patches/goal.py setMixGoal): each frame Link can act (MainLoop, multiworld.asm), count the goals
-; done; with all of them (or any one: GOAL_MIX_ANY), open the egg or win right away (GOAL_MIX_WIN). Bit 7 of $D97F
-; (the room status of room $17F, an unused D4 room): the egg was opened; bit 0: the bingo board was done
+; done; with all of them (or any one: GOAL_MIX_ANY), open the egg or win right away (GOAL_MIX_WIN). Bit 7 of $D9AF
+; (the room status of room $1AF, an unused D5 room): the egg was opened; bit 0: the bingo board was done
 GoalMixCheck:
-    ld   a, [$D97F]
+    ld   a, [$D9AF]
     bit  7, a
     ret  nz
     push bc
@@ -35,7 +35,7 @@ GoalMixCheck:
 #ENDIF
 #IF GOAL_MIX_TRIFORCE
     inc  e
-    ld   a, [$D97E]         ; triforce pieces (BCD, AddTriforcePiece)
+    ld   a, [$D9AE]         ; triforce pieces (BCD, AddTriforcePiece)
     cp   GOAL_MIX_TRIFORCE
     jr   c, .triforceDone
     inc  d
@@ -43,7 +43,7 @@ GoalMixCheck:
 #ENDIF
 #IF GOAL_MIX_BINGO
     inc  e
-    ld   a, [$D97F]
+    ld   a, [$D9AF]
     and  $01
     jr   z, .bingoDone
     inc  d
@@ -67,7 +67,7 @@ GoalMixCheck:
     ret
 #ELSE
     ; The egg opens (as the Ballad would), with the sound of a dungeon opening and a message
-    ld   hl, $D97F
+    ld   hl, $D9AF
     set  7, [hl]
     ld   hl, $D806
     set  4, [hl]

@@ -47,7 +47,7 @@ def addBank3E(rom, seed, settings):
     my_path = os.path.dirname(__file__)
     asm = Assembler()
     asm.processFile(os.path.join(my_path, "bank3e.asm"), "main.asm", base_address=0x4000, bank=0x3E)
-    # 3E:3000-32FF (between the seed and settings at 2F00 and the multiworld flags at 3300): wallets
+    # 3E:3000-32FF (between the seed and settings at 2F00 and the multiworld flags at 3300): wallets, dungeon names
     asm.processFile(os.path.join(my_path, "bank3e.asm"), "wallet.asm", base_address=0x7000, bank=0x3E)
     # 3E:3620-37FF (between the multiworld flags and the dropped key types): code moved out of the main section
     asm.processFile(os.path.join(my_path, "bank3e.asm"), "extra.asm", base_address=0x7620, bank=0x3E)

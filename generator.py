@@ -134,6 +134,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.core.bugfixPowderBagSprite(rom)
     patches.core.bugfixTreasureJingleInterruptedByKirby(rom)
     patches.core.fixEggDeathClearingItems(rom)
+    if settings.textmode != 'notextbox':  # (which removes the names: aesthetics.removeDungeonTexts)
+        patches.core.dungeonNameOnce(rom)
     patches.core.disablePhotoPrint(rom)
     patches.core.easyColorDungeonAccess(rom)
     patches.owl.removeOwlEvents(rom)

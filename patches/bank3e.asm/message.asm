@@ -30,7 +30,7 @@ BuildItemMessage:
     ld   a, $20
     ld   [de], a
     inc  de
-    ld   a, [$D97E] ; triforce pieces (BCD), in the room status of room $17E (an unused D4 room)
+    ld   a, [$D9AE] ; triforce pieces (BCD), in the room status of room $1AE (an unused D5 room)
     ld   c, a
     swap a
     and  $0F

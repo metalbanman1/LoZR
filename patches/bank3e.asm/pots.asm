@@ -5,7 +5,7 @@ POT_PEND    := $B300            ; 256 bytes (2048 spots)
 POT_SAVED   := $B400            ; 256 bytes
 POT_TAG     := $B500
 POT_SIGN    := $B501            ; $A5 once the bits are set up (a save from before has none: none taken)
-POT_SESSION := $D95D            ; the room status of room $15D (unused), saved with the game
+POT_SESSION := $D9DE            ; the room status of room $1DE (an unused D6 room; not one bingo's flags use), saved with the game
 
 ; rst 8 $28, from RevealObjectUnderObject_trampoline (00:2178): the object at tile [wC11A] (hObjectUnderEntity) is
 ; being taken away (cut, lifted, blown up...): first what the trampoline did (RevealObjectUnderObject, 14:5526), then
