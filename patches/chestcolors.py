@@ -132,9 +132,38 @@ def _roomMaps(rom):
     return maps, positions
 
 
+def attributeTable(rom, room, map_id):
+    """The bank and address of the room's object attributes, as the game picks them (GetBGAttributesAddressForObject,
+    1A:6576; roomInfo.py gets some caves wrong)."""
+    def pointer(offset):
+        return rom.banks[0x1A][offset] | (rom.banks[0x1A][offset + 1] << 8)
+    if room < 0x100:
+        return rom.banks[0x1A][0x2476 + room], pointer(0x1E76 + room * 2)
+    map_id = map_id or 0
+    if map_id == 0xFF:
+        return 0x23, 0x6000
+    low = room & 0xFF
+    if map_id <= 8:
+        return 0x23, pointer(0x2076 + map_id * 2)
+    offset = map_id * 2
+    if (map_id == 0x0A and low == 0xFD) or (map_id == 0x11 and low in (0xC0, 0xC1)):
+        offset = 0x1E
+    elif map_id == 0x0F and low == 0xA0:
+        offset = 0
+    elif map_id == 0x1F and low in (0xEB, 0xEC):
+        offset = 0x28
+    elif map_id == 0x10 and low == 0xE9:
+        offset = 0x26
+    elif map_id == 0x10 and low == 0xB5:
+        offset = 0x1FE
+    elif map_id == 0x16 and low in (0x6F, 0x7F, 0x8F):
+        return 0x23, pointer(0x2276 + offset)
+    return 0x24, pointer(0x2276 + offset)
+
+
 def _usedPalettes(rom, room, map_id):
-    info = RoomInfo(rom, room, map_id if map_id is not None else 0, False)
-    attrs = rom.banks[info.attribute_bank][info.attribute_addr - 0x4000:info.attribute_addr - 0x4000 + 0x400]
+    bank, addr = attributeTable(rom, room, map_id)
+    attrs = rom.banks[bank][addr - 0x4000:addr - 0x4000 + 0x400]
     used = set()
     for tile in RoomEditor(rom, room).getTileArray():
         for a in attrs[tile * 4:tile * 4 + 4]:

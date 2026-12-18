@@ -697,6 +697,129 @@ var options =
   ]
  },
  {
+  "key": "potcolor",
+  "category": "Dungeon Items",
+  "short_key": "-p",
+  "label": "Pot color",
+  "description": "Pots that still hold a check are drawn in this color.",
+  "aesthetic": false,
+  "default": "purple",
+  "options": [
+   {
+    "key": "purple",
+    "short": "",
+    "label": "Purple"
+   },
+   {
+    "key": "red",
+    "short": "r",
+    "label": "Red"
+   },
+   {
+    "key": "gold",
+    "short": "g",
+    "label": "Gold"
+   },
+   {
+    "key": "blue",
+    "short": "b",
+    "label": "Blue"
+   },
+   {
+    "key": "white",
+    "short": "w",
+    "label": "White"
+   },
+   {
+    "key": "off",
+    "short": "n",
+    "label": "Off"
+   }
+  ]
+ },
+ {
+  "key": "bushcolor",
+  "category": "Dungeon Items",
+  "short_key": "-q",
+  "label": "Bush color",
+  "description": "Bushes and crystals that still hold a check are drawn in this color.",
+  "aesthetic": false,
+  "default": "purple",
+  "options": [
+   {
+    "key": "purple",
+    "short": "",
+    "label": "Purple"
+   },
+   {
+    "key": "red",
+    "short": "r",
+    "label": "Red"
+   },
+   {
+    "key": "gold",
+    "short": "g",
+    "label": "Gold"
+   },
+   {
+    "key": "blue",
+    "short": "b",
+    "label": "Blue"
+   },
+   {
+    "key": "white",
+    "short": "w",
+    "label": "White"
+   },
+   {
+    "key": "off",
+    "short": "n",
+    "label": "Off"
+   }
+  ]
+ },
+ {
+  "key": "rockcolor",
+  "category": "Dungeon Items",
+  "short_key": "-r",
+  "label": "Rock color",
+  "description": "Rocks that still hold a check are drawn in this color.",
+  "aesthetic": false,
+  "default": "purple",
+  "options": [
+   {
+    "key": "purple",
+    "short": "",
+    "label": "Purple"
+   },
+   {
+    "key": "red",
+    "short": "r",
+    "label": "Red"
+   },
+   {
+    "key": "gold",
+    "short": "g",
+    "label": "Gold"
+   },
+   {
+    "key": "blue",
+    "short": "b",
+    "label": "Blue"
+   },
+   {
+    "key": "white",
+    "short": "w",
+    "label": "White"
+   },
+   {
+    "key": "off",
+    "short": "n",
+    "label": "Off"
+   }
+  ]
+ },
+ {
   "key": "chestcolors",
   "category": "Dungeon Items",
   "short_key": "_c",

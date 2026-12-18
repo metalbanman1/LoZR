@@ -10,6 +10,7 @@ import utils
 import mapgen
 import patches.overworld
 import patches.chestcolors
+import patches.spotcolors
 import patches.bosssouls
 import patches.swords
 import patches.dungeon
@@ -108,6 +109,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     mix = settings.goal == "mix"
     assembler.const("POT_CHECKS", 1 if logic.world_setup.pots else 0)  # patches/pots.py
     assembler.const("POT_BANK", locations.pot.POT_BANK)
+    spot_colored = any(c != "off" for c in (settings.potcolor, settings.bushcolor, settings.rockcolor))
+    assembler.const("SPOT_COLORS", 1 if logic.world_setup.pots and spot_colored else 0)  # patches/spotcolors.py
     assembler.const("GOAL_MIX", 1 if mix else 0)  # patches/bank3e.asm/goalmix.asm
     assembler.const("GOAL_MIX_INSTRUMENTS", int(settings.mix_instruments or 0) if mix else 0)
     assembler.const("GOAL_MIX_SEASHELLS", int(settings.mix_seashells or "0", 16) if mix else 0)  # (BCD)
@@ -403,8 +406,12 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings)
     patches.endscreen.updateEndScreen(rom)
     patches.aesthetics.updateSpriteData(rom)
+    chest_entries = []
     if settings.chestcolors:
-        patches.chestcolors.chestColors(rom, item_list)
+        chest_entries = patches.chestcolors.chestColors(rom, item_list)
+    spot_colors = {kind: color for kind, color in (("pot", settings.potcolor), ("bush", settings.bushcolor), ("rock", settings.rockcolor)) if color != "off"}
+    if logic.world_setup.pots and spot_colors:  # (after the chest colors: their palettes are taken)
+        patches.spotcolors.spotColors(rom, logic.world_setup.pots, spot_colors, chest_entries)
     if args.doubletrouble:
         patches.enemies.doubleTrouble(rom)
     if settings.music == 'msu':  # after the enemies are placed: the caves without enemies

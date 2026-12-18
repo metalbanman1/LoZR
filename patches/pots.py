@@ -176,7 +176,8 @@ PotBit:
     bank[0:0x100] = code.ljust(0x100, b"\x00")
 
     table = bytearray()
-    for room, x, y, index, dungeon, kind in pots:
+    for room, x, y, index, dungeon, kind in sorted(pots, key=lambda p: (p[0] >> 8 or 4, p[0] & 0xFF, p[2], p[1])):
+        # (sorted by room: patches/spotcolors.py finds a room's spots in one run)
         assert spotIsThere(rom, room, x, y, kind), "%s %d,%d gone from room %03X" % (kind, x, y, room)
         table += bytes([room >> 8 or 4, room & 0xFF, y << 4 | x, index & 0xFF, index >> 8])  # (group 4: the overworld)
     table += b"\x00"

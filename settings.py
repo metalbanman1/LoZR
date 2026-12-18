@@ -219,6 +219,12 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
 [Common] One in every room that has them.
 [Many] Half of them.
 [Insanity] All of them."""),
+            Setting('potcolor', 'Dungeon Items', '-p', 'Pot color', options=[('purple', '', 'Purple'), ('red', 'r', 'Red'), ('gold', 'g', 'Gold'), ('blue', 'b', 'Blue'), ('white', 'w', 'White'), ('off', 'n', 'Off')], default='purple',
+                description='Pots that still hold a check are drawn in this color.'),
+            Setting('bushcolor', 'Dungeon Items', '-q', 'Bush color', options=[('purple', '', 'Purple'), ('red', 'r', 'Red'), ('gold', 'g', 'Gold'), ('blue', 'b', 'Blue'), ('white', 'w', 'White'), ('off', 'n', 'Off')], default='purple',
+                description='Bushes and crystals that still hold a check are drawn in this color.'),
+            Setting('rockcolor', 'Dungeon Items', '-r', 'Rock color', options=[('purple', '', 'Purple'), ('red', 'r', 'Red'), ('gold', 'g', 'Gold'), ('blue', 'b', 'Blue'), ('white', 'w', 'White'), ('off', 'n', 'Off')], default='purple',
+                description='Rocks that still hold a check are drawn in this color.'),
             Setting('chestcolors', 'Dungeon Items', '_c', 'Chests match contents', default=False,
                 description='Gold chests hold important items, blue chests hold keys. Others look normal.'),
             Setting('randomstartlocation', 'Entrances', 'r', 'Random start location', default=False,

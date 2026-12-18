@@ -22,6 +22,18 @@ MainLoop:
     ld   a, [$DB95]
     cp   $0B
     ret  nz
+#IF SPOT_COLORS
+    ; Spots that still hold a check: their colors (patches/spotcolors.py SpotFrame, in POT_BANK)
+    ld   a, POT_BANK
+    ld   [$DE01], a
+    ld   a, $6C
+    ld   [$DE02], a
+    ld   a, $06
+    ld   [$DE03], a
+    ld   a, $3E
+    ld   [$DE04], a
+    call $0BD7
+#ENDIF
     ; Check if the world subtype is the normal one
     ld   a, [$DB96]
     cp   $07
