@@ -278,6 +278,7 @@ class RequirementsSettings:
         # trick directory
         self.throw_pot = POWER_BRACELET #TODO: rename: throw_kill throw pot or obstacle to kill enemies in obscure manner [*not* applicable for intended mechanics like opening doors, chests, or situations where killing enemy with pot is vanilla expectation (D2 pols voice)]
         self.throw_enemy = POWER_BRACELET # lift and throw stunned enemies to kill enemies
+        self.bomb_wall = OR(BOMB, PEGASUS_BOOTS) if options.bootsbreak else BOMB # open a bombable wall, cracked block or rubble cave door (setting bootsbreak: a dash with the real boots too), from where Link can stand in front of it
         self.midair_turn = OR(SWORD, BOW, MAGIC_ROD) # while in air, can be used to turn around
         self.running_turn = OR(BOW, MAGIC_ROD) # while dashing with pegasus boots in some rooms, pause and buffer bow/rod in another direction to continue running while facing the wrong way
         self.tight_jump = FEATHER # any jump that spans 2 pit/water tiles cardinally | also applies to jumps which have special requirements like abusing diagonal speed or wall clips

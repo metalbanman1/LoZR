@@ -281,6 +281,15 @@ var options =
   "default": false
  },
  {
+  "key": "bootsbreak",
+  "category": "Items",
+  "short_key": "_x",
+  "label": "Boots break walls",
+  "description": "Real boots break bombable walls. Changes logic.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
   "key": "goldenleaves",
   "category": "Items",
   "short_key": "_g",

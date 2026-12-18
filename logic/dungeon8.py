@@ -116,7 +116,7 @@ class Dungeon8:
         mimic_room.connect(before_a_passage, r.enemy_requirements["MIMIC"], back=None)
         before_a_passage.connect(after_a_passage, FEATHER)
         zamboni_pit_east.connect((zamboni_pit_east_drop2, zamboni_pit_west, miniboss3_room), back=False)
-        switch_room.connect((zamboni_pit_east, before_c_passage), BOMB)
+        switch_room.connect((zamboni_pit_east, before_c_passage), r.bomb_wall)
         switch_room.connect(switch_room_switch, r.hit_switch, back=False)
         miniboss3_room.connect((zamboni_pit_east, after_a_passage, pot_pit_room_doorway), r.miniboss_requirements["SMASHER"], back=False)
         after_a_passage.connect(miniboss3_room, POWER_BRACELET, back=False)
@@ -143,16 +143,16 @@ class Dungeon8:
         before_g_passage.connect(hidden_arrow_room, back=False)
         before_g_passage.connect(after_g_passage, AND(FEATHER, HOOKSHOT))
         hidden_arrow_room.connect(dodongo_area, r.enemy_requirements["HIDING_ZOL"], back=None)
-        hidden_arrow_room.connect(dark_east_spark, BOMB)
+        hidden_arrow_room.connect(dark_east_spark, r.bomb_wall)
         # dark
         dark_east_spark.connect(dark_east_zol, FEATHER)
         dark_east_zol.connect(dark_center, FOUND(KEY8, 4))
-        peahat_area.connect((dark_center, dark_west), AND(BOW, BOMB, FEATHER), back=AND(BOMB, FEATHER))
+        peahat_area.connect((dark_center, dark_west), AND(BOW, BOMB, FEATHER), back=AND(r.bomb_wall, FEATHER)) # (a dash from the dark side only: lava on the peahats' side)
         dark_center.connect(dark_west, r.enemy_requirements["SNAKE"], back=AND(r.enemy_requirements["SNAKE"], r.enemy_requirements["PEAHAT"]))
         dark_west.connect(dark_center_torches, FOUND(KEY8, 3))
         for location in (dark_center_torches, dark_center_pre_keyblock):
             location.connect(dark_center, None, back=False)
-        dark_west.connect(before_f_stairs, AND(BOMB, FEATHER), back=AND(BOW, BOMB, FEATHER))
+        dark_west.connect(before_f_stairs, AND(r.bomb_wall, FEATHER), back=AND(BOW, BOMB, FEATHER)) # (a dash from the dark side only: lava on the other)
         dark_center_torches.connect(dark_center_pre_keyblock, HOOKSHOT)
         dark_center_pre_keyblock.connect(before_d_passage, FOUND(KEY8, 7))
         # miniboss

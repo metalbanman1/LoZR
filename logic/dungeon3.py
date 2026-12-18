@@ -99,15 +99,15 @@ class Dungeon3:
         two_zol_stalfos_room.connect(two_zol_stalfos_room_clear, AND(r.enemy_requirements["ZOL"], r.enemy_requirements["STALFOS_AGGRESSIVE"]), back=False) #NOTE: requires 7 arrows to clear room, exceeds 10 from entrance with some itemsets
         two_zol_stalfos_room.connect(fenced_walkway, back=False)
         fenced_walkway.connect(fenced_walkway_chest7, AND("D3_ZOLS_CLEAR", "D3_STALFOS_CLEAR"), back=False)
-        fenced_walkway.connect(north_bombwall, BOMB, back=False)
+        fenced_walkway.connect(north_bombwall, r.bomb_wall, back=False)
         # main north
         timer_bombite_room.connect((after_b_stairs, three_zol_stalfos_room), AND(r.enemy_requirements["HIDING_ZOL"], r.enemy_requirements["TIMER_BOMBITE"]), back=None)
         three_zol_stalfos_room.connect(three_zol_stalfos_room_chest8, back=False)
-        three_zol_stalfos_room.connect(north_bombwall, BOMB, back=False)
+        three_zol_stalfos_room.connect(north_bombwall, r.bomb_wall, back=False)
         three_zol_stalfos_room.connect(bouncing_bombite_room, "D3_BOMBWALL")
         bouncing_bombite_room.connect(bouncing_bombite_room_drop_6, r.enemy_requirements["BOUNCING_BOMBITE"], back=False)
         # main east
-        after_b_stairs.connect(big_pit_room, BOMB)
+        after_b_stairs.connect(big_pit_room, r.bomb_wall)
         big_pit_room.connect(ledge_pre_pit, AND(FEATHER, PEGASUS_BOOTS))
         ledge_pre_pit.connect((after_b_stairs, big_pit_room), back=False)
         ledge_pre_pit.connect(ledge_post_pit, OR(HOOKSHOT, FEATHER), back=False) #NOTE: should two-block feather jump be hard?

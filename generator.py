@@ -13,6 +13,7 @@ import patches.chestcolors
 import patches.spotcolors
 import patches.enemydrops
 import patches.traps
+import patches.bootsbreak
 import patches.bosssouls
 import patches.swords
 import patches.dungeon
@@ -428,6 +429,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.spotcolors.spotColors(rom, logic.world_setup.pots, spot_colors, chest_entries)
     if settings.traps:
         patches.traps.addTraps(rom, settings)
+    if settings.bootsbreak:
+        patches.bootsbreak.addBootsBreak(rom)
     if logic.world_setup.enemies:  # (after the enemizer: it finds each enemy by its tile)
         patches.enemydrops.addEnemyDrops(rom, logic.world_setup.enemies, settings.enemycolor, settings.enemymarker, bool(settings.traps))
     if args.doubletrouble:

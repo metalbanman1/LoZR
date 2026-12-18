@@ -140,6 +140,8 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description="Start with this item. It's taken out of the item pool, and the logic counts it."),
             Setting('pseudoboots', 'Items', '_b', 'Pseudo boots', default=False,
                 description='Double tap a direction to run, even without the Pegasus Boots. The logic still expects the real boots.'),
+            Setting('bootsbreak', 'Items', '_x', 'Boots break walls', default=False,
+                description="Real boots break bombable walls. Changes logic."),
             Setting('goldenleaves', 'Items', '_g', '1 golden leaf', default=False,
                 description='Only need 1 golden leaf for Richard.'),
             Setting('traps', 'Items', '_t', 'Traps', options=[('', '', 'Off'), ('few', 'f', 'Few'), ('many', 'm', 'Many')], default='',
