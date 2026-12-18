@@ -118,6 +118,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     assembler.const("ENEMY_NEXT_HI", 0x70 if bingo_kills else 0x55)
     assembler.const("ENEMY_NEXT_LO", 0x00 if bingo_kills else 0xCF)
     assembler.const("POT_BANK", locations.pot.POT_BANK)
+    assembler.const("MEDICINE_REFUND", (logic.world_setup.medicine_price or 28) // 2)  # a spare medicine (chest.asm)
     spot_colored = any(c != "off" for c in (settings.potcolor, settings.bushcolor, settings.rockcolor))
     assembler.const("SPOT_COLORS", 1 if logic.world_setup.pots and spot_colored else 0)  # patches/spotcolors.py
     assembler.const("GOAL_MIX", 1 if mix else 0)  # patches/bank3e.asm/goalmix.asm
@@ -335,6 +336,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     if settings.shopsanity != '' or logic.world_setup.shop_prices:
         # After the other shop patches: the shopsanity messages read the prices from here too
         patches.shop.setShopPrices(rom, logic.world_setup.shop_prices or {})
+    if logic.world_setup.medicine_price:  # (after the texts: Crazy Tracy says her price)
+        patches.shop.setMedicinePrice(rom, logic.world_setup.medicine_price)
 
     if settings.hpmode == 'inverted':
         patches.health.setStartHealth(rom, 9)

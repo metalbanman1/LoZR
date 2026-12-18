@@ -117,7 +117,7 @@ class World:
         self._addEntrance("witch", forest, witch_hut, None)
         crazy_tracy_hut = Location("Outside Crazy Tracy's House").connect(forest, POWER_BRACELET)
         crazy_tracy_hut_inside = Location("Crazy Tracy's House")
-        Location("Medicine Purchase").add(KeyLocation("MEDICINE2")).connect(crazy_tracy_hut_inside, None, back=BUY(42))
+        Location("Medicine Purchase").add(KeyLocation("MEDICINE2")).connect(crazy_tracy_hut_inside, None, back=BUY(getattr(world_setup, "medicine_price", None) or 42))
         self._addEntrance("crazy_tracy", crazy_tracy_hut, crazy_tracy_hut_inside, None)
         start_house.connect(crazy_tracy_hut, AND(OCARINA, SONG2), back=False) # Manbo's Mambo into the pond outside Tracy
 

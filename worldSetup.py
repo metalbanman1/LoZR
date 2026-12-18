@@ -55,6 +55,7 @@ class WorldSetup:
         self.lostwoods_hint = None  # (source, owl text id), see patches.lostwoods.pickHint
         self.enemy_swaps = None  # {dungeon: {enemy: replacement}}, see patches.enemizer.pickDungeonSwaps
         self.shop_prices = None  # {shop room: [price of item 1, price of item 2]}, see patches.shop.pickPrices
+        self.medicine_price = None  # Crazy Tracy's (None: hers, 28 or 42), see patches.shop.pickMedicinePrice
 
     def getEntrancePool(self, settings, connectorsOnly=False):
         entrances = []
@@ -289,6 +290,7 @@ class WorldSetup:
         if settings.shopprices and settings.overworld in ("normal", "nodungeons"):
             import patches.shop
             self.shop_prices = patches.shop.pickPrices(rnd, settings.shopprices)
+            self.medicine_price = patches.shop.pickMedicinePrice(rnd, settings.shopprices)
 
     def _buildDungeonChain(self, settings, rnd):
         chainlength = int(settings.dungeonchainlength)
@@ -330,6 +332,7 @@ class WorldSetup:
         self.enemy_swaps = patches.enemizer.readSwaps(rom)
         import patches.shop
         self.shop_prices = patches.shop.readPrices(rom)
+        self.medicine_price = patches.shop.readMedicinePrice(rom)
         self.dungeon_chain = [0, 1, 2, 3, 4, 5, 6, 7, 8]  # TODO Actually read this from rom
 
 

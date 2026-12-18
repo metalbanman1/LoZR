@@ -317,9 +317,23 @@ Flippers:
     ret
 
 Medicine:
-    ld   a, $01
+    ld   a, [wHasMedicine]
+    and  a
+    jr   nz, .spare
+    inc  a
     ld   [wHasMedicine], a
     ret
+.spare:
+    ; one is held already: a full heal, and half of Crazy Tracy's price in rupees (patches/shop.py)
+    ld   a, [$DB93]             ; wAddHealthBuffer (16 hearts: all of them)
+    add  $80
+    jr   nc, .heal
+    ld   a, $FF
+.heal:
+    ld   [$DB93], a
+    xor  a
+    ld   h, MEDICINE_REFUND
+    jp   AddRupees
 
 TailKey:
     ld   a, $01

@@ -382,7 +382,7 @@ Turns all the phone booths into extra shops, and lowers the prices, and allows b
 [Important] Shops are guaranteed to have important items.
                 '''),
             Setting('shopprices', 'Special', '_P', 'Shop prices', options=[('', '', 'Vanilla'), ('cheap', 'c', 'Cheap'), ('mid', 'm', 'Mid'), ('expensive', 'e', 'Expensive'), ('random', 'r', 'Random')], default='',
-                description='''Randomize the shop prices of key items.
+                description='''Randomize the shop prices of key items. Crazy Tracy's medicine also scales at a reduced rate.
 [Cheap] 10-100 rupees.
 [Mid] 100-300 rupees.
 [Expensive] 300-999 rupees.

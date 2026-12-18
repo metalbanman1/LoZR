@@ -2020,7 +2020,7 @@ var options =
   "category": "Special",
   "short_key": "_P",
   "label": "Shop prices",
-  "description": "Randomize the shop prices of key items.\n[Cheap] 10-100 rupees.\n[Mid] 100-300 rupees.\n[Expensive] 300-999 rupees.\n[Random] 0-999 rupees.",
+  "description": "Randomize the shop prices of key items. Crazy Tracy's medicine also scales at a reduced rate.\n[Cheap] 10-100 rupees.\n[Mid] 100-300 rupees.\n[Expensive] 300-999 rupees.\n[Random] 0-999 rupees.",
   "aesthetic": false,
   "default": "",
   "options": [
