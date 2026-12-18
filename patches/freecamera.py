@@ -103,7 +103,10 @@ OW_CHANGED = 0x10  # OW_ROOM_STATUS_CHANGED
 
 
 # Indoors: caves (and Kanalet Castle) whose rooms are joined by walking off the edge, like the overworld
-INDOOR_MAPS = (0x0A, 0x11, 0x14, 0x1F)  # cave tilesets A, B, Kanalet Castle, the water caves (WORLD 1-4)
+INDOOR_MAPS = (0x0A, 0x11, 0x14, 0x1F, 0x10)  # cave tilesets A, B, Kanalet Castle, the water caves, houses (WORLD 1-5)
+# Houses: only the rooms of one house that Link walks between (the edges of other house rooms lead to unrelated ones:
+# the Seashell Mansion's hall to an Animal Village room; Animal Village house 1's other room is half a cave): Papahl's
+HOUSE_JOINS = {0x10: ((0x2A5, "R"),)}
 INDOOR_TILEMAP = (0x08, 0x43B0)  # IndoorObjectsTilemapCGB: 4 tiles per object
 INDOOR_ATTR_POINTERS = (0x1A, 0x5E76 + 0x400)  # BGAttributesPointers_IndoorsB, by map * 2 (bank $24)
 INDOOR_ATTR_BANK = 0x24
@@ -111,6 +114,10 @@ INDOOR_ATTR_SPECIAL = {(0x0A, 0xFD), (0x11, 0xC0), (0x11, 0xC1), (0x1F, 0xEB), (
 INDOOR_TILESETS = (0x20, 0x6EB3)  # IndoorsTilesetsTable by room, +$100 for the indoors B rooms; $FF: keep
 INDOOR_PALETTE_MAPS = (0x21, 0x4413)  # IndoorPaletteMaps by map - $0A: a palette per room
 INDOOR_PHYSICS = (0x08, 0x4AD4 + 0x100)  # Indoors1ObjectPhysicFlags
+OBJECT_VOID = 0xDF  # caves: the black outside the walls
+LAYOUTS = (0x14, 0x0220)  # MapLayout0..: per map below $0B, its 8x8 room ids (00:1909)
+INTERIOR_PALETTES = (0x21, 0x443F)  # InteriorPalettes: per palette index (IndoorPaletteMaps), its 8 BG palettes
+INDOOR_TILES = (0x2D, 0x5000)  # IndoorTiles (CGB bank): per tileset $100 bytes, to VRAM $9000 (00:062F)
 OBJECT_TORCH_UNLIT = 0xAB  # its room is dark until lit
 ROOM_TEMPLATES = (0x14, 0x4881)  # LoadRoomTemplate's handlers: ld bc, offsets / ld de, object ids
 
@@ -198,14 +205,30 @@ def indoorTiles(rom, map_id, objects):
 
 
 def _walkable(rom, obj):
+    """Link walks on it (not $DF: the black outside a cave's walls, which the game lets him walk on, between caves)"""
     flags = rom.banks[INDOOR_PHYSICS[0]][INDOOR_PHYSICS[1] - 0x4000 + obj]
-    return flags not in (0x01, 0x04, 0x50, 0x51, 0x60, 0xFE) and flags & 0xF0 not in (0x80, 0xD0)
+    return obj != OBJECT_VOID and flags not in (0x01, 0x04, 0x50, 0x51, 0x60, 0xFE) and flags & 0xF0 not in (0x80, 0xD0)
+
+
+def _exitDoor(rom, obj):
+    """A door out of a house or cave (its warp: the room's): on a room's edge it leads outside, not to the room next
+    to it on the map"""
+    return 0x7C <= rom.banks[INDOOR_PHYSICS[0]][INDOOR_PHYSICS[1] - 0x4000 + obj] <= 0x7F
 
 
 def caveMembers(rom, objects):
-    """{map: rooms} reachable on foot (inside rooms too) from the warps into each of INDOOR_MAPS, and the room
-    edges crossed {(room, direction)}. objects: room -> its objects."""
+    """{map: rooms} reachable on foot (inside rooms too) from the warps into each of INDOOR_MAPS, the room edges
+    crossed {(room, direction)} (not through a door out: _exitDoor; only to the room next to it by number: the
+    camera's), and {room: the maps of the warps into it}. objects: room -> its objects."""
     from roomEditor import RoomEditor, ObjectWarp
+    def neighbour(m, r, step):  # the room the game goes to: maps below $0B by their 8x8 layout (02:7A4C), else by number
+        if m >= 0x0B:
+            return r + step if step in (16, -16) or (r + step) >> 4 == r >> 4 else None
+        layout = rom.banks[LAYOUTS[0]][LAYOUTS[1] + m * 64:LAYOUTS[1] + m * 64 + 64]
+        if (r & 0xFF) not in layout:
+            return None
+        i = layout.index(r & 0xFF) + {1: 1, -1: -1, 16: 8, -16: -8}[step]
+        return (r & 0xF00) | layout[i] if 0 <= i < 64 and layout[i] else None
     areas = {}
     def area(room, cell):  # the walkable area of a room with that cell (a frozenset), or None
         if room not in areas:
@@ -233,13 +256,15 @@ def caveMembers(rom, objects):
         return None
     edges = {"R": (1, lambda i: i * 10 + 9, lambda i: i * 10, 8), "L": (-1, lambda i: i * 10, lambda i: i * 10 + 9, 8),
              "D": (16, lambda i: 70 + i, lambda i: i, 10), "U": (-16, lambda i: i, lambda i: 70 + i, 10)}
-    members, crossed = {}, set()
+    members, crossed, entered = {}, set(), {}
     for room in range(0x300):
         try:
             warps = [o for o in RoomEditor(rom, room).objects if isinstance(o, ObjectWarp)]
         except Exception:
             continue
         for warp in warps:
+            if warp.warp_type != 0:
+                entered.setdefault(warp.room, set()).add(warp.map_nr)
             if warp.warp_type == 0 or warp.map_nr not in INDOOR_MAPS or objects(warp.room) is None:
                 continue
             x, y = min(9, max(0, (warp.target_x - 8) // 16)), min(7, max(0, (warp.target_y - 16) // 16))
@@ -254,24 +279,29 @@ def caveMembers(rom, objects):
             while todo:
                 r, comp = todo.pop()
                 for direction, (step, mine, theirs, count) in edges.items():
-                    n = r + step
-                    if n >> 8 != r >> 8 or (direction in "RL" and n >> 4 != r >> 4) or objects(n) is None:
+                    n = neighbour(warp.map_nr, r, step)
+                    if n is None or n >> 8 != r >> 8 or objects(n) is None:
                         continue
+                    numbered = n == r + step and (direction not in "RL" or n >> 4 == r >> 4)
                     for i in range(count):
-                        if mine(i) in comp:
+                        if mine(i) in comp and not _exitDoor(rom, objects(r)[mine(i)]) \
+                                and not _exitDoor(rom, objects(n)[theirs(i)]):
                             other = area(n, theirs(i))
                             if other is not None:
-                                crossed.add((r, direction))
+                                if numbered:
+                                    crossed.add((r, direction))
                                 if (n, other) not in seen:
                                     seen.add((n, other))
                                     todo.append((n, other))
             members.setdefault(warp.map_nr, set()).update(r for r, _ in seen)
-    return members, crossed
+    return members, crossed, entered
 
 
 def indoorWorlds(rom):
     """Per world (INDOOR_MAPS): {room low byte: (objects, tiles, attributes)} of the rooms the free camera works in
-    (theirs alone, not dark, not side-scrolling), and their OpenMask (as the overworld's)."""
+    (theirs alone, not dark, not side-scrolling), their OpenMask (as the overworld's), their animated tiles groups
+    (areaMasks) and their rows of the emulator's per-room BG table (helper 8: each room shows with its own palettes,
+    tileset and animated tiles, so any rooms Link walks between fit together)."""
     cache = {}
     def objects(room):
         if room not in cache:
@@ -280,11 +310,19 @@ def indoorWorlds(rom):
             except Exception:
                 cache[room] = None
         return cache[room]
-    members, crossed = caveMembers(rom, objects)
+    members, crossed, entered = caveMembers(rom, objects)
     owners = {}
     for m, rooms in members.items():
         for r in rooms:
             owners.setdefault(r, set()).add(m)
+    for r, maps in entered.items():  # a room entered under another map is its house or cave, not this one's
+        if r in owners:
+            owners[r] |= maps
+    opposite = {"R": ("L", 1), "L": ("R", -1), "D": ("U", 16), "U": ("D", -16)}
+    for m, joins in HOUSE_JOINS.items():  # houses: only those
+        joined = set((r, d) for r, d in joins) | set((r + opposite[d][1], opposite[d][0]) for r, d in joins)
+        members[m] = set(r for r, d in joined) & members.get(m, set())
+        crossed = set(c for c in crossed if c[0] not in members[m] or c in joined)
     pages = rom.banks[ANIMATED_TILES[0]]
     def frames(group):
         page = ANIMATED_PAGES.get(group)
@@ -323,8 +361,15 @@ def indoorWorlds(rom):
             return seen.pop() if len(seen) == 1 else None
         animation = {r: RoomEditor(rom, r).animation_id for r in rooms}
         animated = {r: sum(1 << (t - 0x6C) for t in set(t for t, a in zip(rooms[r][1], rooms[r][2]) if 0x6C <= t <= 0x6F and not a & 0x08)) for r in rooms}
-        def fits(shown, r):  # (the animated tiles: per area)
-            return palette(shown) == palette(r) and effective(r) is not None and effective(r) == effective(shown)
+        def fits(shown, r):  # (the emulator draws each room with its own: RoomBg)
+            return True
+        def bgRow(r):  # the room's row of the per-room BG table (as roomBgTable's; its tiles: $100 bytes)
+            pointer = _read(rom, INTERIOR_PALETTES[0], INTERIOR_PALETTES[1] + palette(r) * 2, 2)
+            t = effective(r)
+            tiles = bytes([0, 0]) if t is None or t == 0xFF else bytes([INDOOR_TILES[0], (INDOOR_TILES[1] >> 8) + t])
+            page = ANIMATED_PAGES.get(animation[r])
+            anim = bytes([0, 0]) if page is None else bytes([ANIMATED_TILES[0], (ANIMATED_TILES[1] >> 8) + page])
+            return bytes([INTERIOR_PALETTES[0], pointer[0], pointer[1]]) + tiles + anim + bytes([1])
         masks = {}
         for r in rooms:
             x, y = r & 0x0F, (r >> 4) & 0x0F
@@ -342,12 +387,14 @@ def indoorWorlds(rom):
             masks[r] = mask
         areas, groups = {}, {}
         for high in set(r & 0xF00 for r in masks):  # one 16x16 map at a time
-            low, group = areaMasks({r & 0xFF: mask for r, mask in masks.items() if r & 0xF00 == high},
-                                   animationGroups({r & 0xFF: animated[r] for r in rooms if r & 0xF00 == high},
-                                                   {r & 0xFF: animation[r] for r in rooms if r & 0xF00 == high}, same))
+            own = {r & 0xFF: animation[r] for r in rooms if r & 0xF00 == high}
+            every = set(own.values())
+            groups_of = lambda rs: every  # (each room shows its own group: the emulator's)
+            groups_of.own = own
+            low, group = areaMasks({r & 0xFF: mask for r, mask in masks.items() if r & 0xF00 == high}, groups_of)
             areas.update({high + r: mask for r, mask in low.items()})
             groups.update({high + r: g for r, g in group.items()})
-        worlds.append((m, rooms, areas, groups))
+        worlds.append((m, rooms, areas, groups, {r: bgRow(r) for r in rooms}))
     return worlds
 
 
@@ -605,6 +652,7 @@ def exitMask(rom, room, variants):
 
 
 ROOM_BG_BANK = 0x57  # roomBgTable at $4000
+INDOOR_SHEETS_BANK = 0x58  # IndoorSheets: per world (INDOOR_MAPS), its rooms' sprite sheets (4 a room, $FF: kept), 1 KB
 
 
 def roomBgTable(rom, ts_base, ts_keep):
@@ -864,7 +912,7 @@ CODE = """
 SPRITE_NEED := $7B00       ; bank $40: per overworld room, the sprite sheet of each slot its entities use ($FF: none)
 TYPE_SLOTS := $7F00        ; bank $40: per entity type, the sprite slots it uses on the overworld (bits 0-3)
 SPR_TYPE  := $DDAE         ; the entity type for SpritesMissing
-WORLD     := $DDAF         ; 0: the overworld, 1-4: the caves of IndoorMapIds (their rooms: IndoorSlot, SlotOpen)
+WORLD     := $DDAF         ; 0: the overworld, 1-5: the caves and houses of IndoorMapIds (their rooms: IndoorSlot, SlotOpen)
 INDOOR_BANK := $%(indoor_bank)02X ; the indoor rooms' maps: 16 a bank, by slot (IndoorSlot)
 INDOOR_ATTR_BANK := $24    ; IndoorsBObjectsAttrmaps
 ; Rooms Link left keep what was done to them (dug holes, cut grass, lifted rocks...) until he is a full room away
@@ -1024,8 +1072,9 @@ FreeCamera:
     ld   [$DE04], a         ; wFarcallReturnBank
     ret
 
-; The emulator's per-room BG (helper 8, from the next frame's scroll): on in the overworld while the camera is,
-; but in the game's own scrolls (the room at the scroll origin: the current one); no colour line between rooms
+; The emulator's per-room BG (helper 8, from the next frame's scroll): on while the camera is (in the overworld and
+; the caves: each their table), but in the game's own scrolls (the room at the scroll origin: the current one); no
+; colour line between rooms
 RoomBg:
     ld   a, [HELPERS]
     and  a
@@ -1033,9 +1082,6 @@ RoomBg:
     ld   a, [ACTIVE]
     and  a
     jr   z, .send
-    ld   a, [WORLD]
-    and  a
-    jr   nz, .off
     ld   a, [$DB95]
     cp   $0B
     jr   nz, .off
@@ -1056,7 +1102,11 @@ RoomBg:
     ld   [PARAMS + 1], a
     xor  a
     ld   [PARAMS + 2], a
-    ld   a, $40
+    ld   a, [WORLD]         ; the table: the overworld's at $4000, a cave world's at $4000 + WORLD * $800
+    add  a, a
+    add  a, a
+    add  a, a
+    add  a, $40
     ld   [PARAMS + 3], a
     ld   a, ROOM_BG_BANK
     ld   [PARAMS + 4], a
@@ -1101,7 +1151,7 @@ FreeCameraMain:
     inc  b
     ld   c, a
     ld   a, b
-    cp   $05
+    cp   $%(worlds_end)02X
     ld   a, c
     jr   nz, .findMap
     jp   CameraOff
@@ -3485,7 +3535,7 @@ EdgeAhead:
     ld   [hl], a
     ret
 
-; a = WORLD (1-4), l = a room (low byte) -> a = its first slot ($FF: not a room of the camera's; IndoorSlots).
+; a = WORLD (1-5), l = a room (low byte) -> a = its first slot ($FF: not a room of the camera's; IndoorSlots).
 ; Keeps bc, de.
 IndoorSlotOf:
     push de
@@ -3512,7 +3562,7 @@ IndoorSlotOf:
     pop  de
     ret
 
-; a = WORLD (1-4), de = a room (low byte): its OpenMask indoors (SlotOpen of its first slot; 0: none). Keeps bc.
+; a = WORLD (1-5), de = a room (low byte): its OpenMask indoors (SlotOpen of its first slot; 0: none). Keeps bc.
 IndoorOpen:
     ld   l, e
     call IndoorSlotOf
@@ -5509,12 +5559,9 @@ PageAnimate:
     jp   AnimateSlot
 
 ; SHEET_TAG = entity c's sprite sheet tag: 1 + the window index of the room whose sheets it uses (SHEET_ROOM: the
-; one it came from, else its room), in the high nibble (ROOMCODE's); 0: not in the window, or indoors
+; one it came from, else its room), in the high nibble (ROOMCODE's); 0: not in the window
 SheetTag:
     ld   e, $00
-    ld   a, [WORLD]
-    and  a
-    jr   nz, .tag
     ld   hl, SHEET_ROOM
     add  hl, bc
     ld   a, [hl]
@@ -5587,6 +5634,19 @@ FlushStart:
     inc  de
     dec  c
     jr   nz, .config
+    ld   a, [WORLD]         ; indoors: its world's table of the rooms' sheets (IndoorSheets, 1 KB a world)
+    and  a
+    jr   z, .sheetsSet
+    dec  a
+    add  a, a
+    add  a, a
+    add  a, $40
+    ld   [PARAMS + 4], a
+    xor  a
+    ld   [PARAMS + 3], a
+    ld   a, $%(indoor_sheets_bank)02X
+    ld   [PARAMS + 2], a
+.sheetsSet:
     ld   a, $06
     ldh  [$FF7F], a
     ld   c, 15
@@ -5667,7 +5727,7 @@ FlushStart:
     ld   [hl], a
     ret
 
-SheetConfig:                ; helper 6: WINROOMS, SPRITE_NEED (bank, address), wLoadedEntitySpritesheets,
+SheetConfig:                ; helper 6: WINROOMS, SPRITE_NEED (bank, address; indoors IndoorSheets), wLoadedEntitySpritesheets,
     dw   WINROOMS           ; NpcTilesBankTable (bank 0), AdjustBankNumberForGBC's bit
     db   BANK_SELF
     dw   SPRITE_NEED, $C193, $2E6F
@@ -7985,13 +8045,9 @@ SpritesMissing:
     push de
     push bc
     ld   c, a               ; the room
-    ld   a, [WORLD]         ; (the overworld's: SPRITE_NEED)
-    and  a
-    jr   nz, .own
     ld   a, [HELPERS]
     and  a
     jr   nz, .have
-.own:
     ld   a, [SPR_TYPE]
     cp   $09                ; Link's things (bombs, arrows...): sprites that are always there
     jr   nc, .type
@@ -8917,12 +8973,28 @@ def addFreeCamera(rom):
     attr_addrs = [int.from_bytes(_read(rom, ATTR_POINTERS[0], ATTR_POINTERS[1] + room * 2, 2), "little") for room in range(256)]
     # indoors: the rooms of the caves, 16 a bank after the overworld's
     indoor_bank = MAPS_BANK + (slot[0] + ROOMS_PER_BANK - 1) // ROOMS_PER_BANK
-    indoor_slot, slots = [0xFF] * 1024, 0
-    indoor_anim = [0xFF] * 1024
+    indoor_slot, slots = [0xFF] * (256 * len(INDOOR_MAPS)), 0
+    indoor_anim = [0xFF] * (256 * len(INDOOR_MAPS))
     slot_open = []  # per slot: its room's IndoorOpen (by its first slot, IndoorSlot)
     slot_sprites, indoor_type_slots, slot_mask = bytearray(), bytearray(256), []
     indoor_placed = set()
-    for w, (m, rooms, masks, groups) in enumerate(indoorWorlds(rom)):
+    sheets_bank = rom.banks[INDOOR_SHEETS_BANK]
+    assert not any(sheets_bank), "bank $%02X in use" % INDOOR_SHEETS_BANK
+    bg_bank = rom.banks[ROOM_BG_BANK]
+    for w, (m, rooms, masks, groups, bg_rows) in enumerate(indoorWorlds(rom)):
+        # its rows of the per-room BG table (RoomBg: IndoorBg, $800 a world after the overworld's)
+        bg = bytearray(0x800)
+        for r, row in bg_rows.items():
+            bg[(r & 0xFF) * 8:(r & 0xFF) * 8 + 8] = row
+        at = 0x800 + w * 0x800
+        assert not any(bg_bank[at:at + 0x800]), "bank $%02X in use at $%04X" % (ROOM_BG_BANK, 0x4000 + at)
+        bg_bank[at:at + 0x800] = bg
+        # the sprite sheets each room loads (as the game, 00:0DFD): the emulator draws a neighbour's entities with
+        # them (helper 6, IndoorSheets)
+        table = bytearray([0xFF] * 0x400)
+        for r in rooms:
+            table[(r & 0xFF) * 4:(r & 0xFF) * 4 + 4] = bytes(rom.room_sprite_data_indoor[r - 0x100])
+        sheets_bank[w * 0x400:w * 0x400 + 0x400] = table
         for r, (objs, tiles, attrs) in sorted(rooms.items()):
             indoor_slot[w * 256 + (r & 0xFF)] = slots
             if groups[r] is not None:
@@ -8982,7 +9054,7 @@ def addFreeCamera(rom):
     data += table("SlotOpen", slot_open)
     data += table("IndoorSlots", [b for i, s in enumerate(indoor_slot) if s != 0xFF for b in (i // 256 + 1, i % 256, s)] + [0xFF])
     anim_list = []  # (world, room, 4 groups: AreaAnimation) of the rooms that need other animated tiles groups, then $FF
-    for world, values in enumerate([area_anim] + [indoor_anim[w * 256:w * 256 + 256] for w in range(4)]):
+    for world, values in enumerate([area_anim] + [indoor_anim[w * 256:w * 256 + 256] for w in range(len(INDOOR_MAPS))]):
         anim_list += [b for room, groups in enumerate(values) if groups != 0xFF for b in (world, room) + groups]
     data += table("AreaAnim", anim_list + [0xFF])
     unplacedTypes(indoor_type_slots, indoor_placed)
@@ -9005,7 +9077,8 @@ def addFreeCamera(rom):
     code = binascii.unhexlify(ASM(src % {"map_w": MAP_W, "map_h": MAP_H, "bank": BANK, "indoor_bank": indoor_bank, "zone_bank": ZONE_BANK, "room_bg_bank": ROOM_BG_BANK, "hostile": hostileTypes(),
                                          "maps_bank": MAPS_BANK, "rooms_per_bank": ROOMS_PER_BANK,
                                          "ow_tiles": OVERWORLD_TILEMAP[1], "ow_tiles_bank": OVERWORLD_TILEMAP[0],
-                                         "in_tiles": INDOOR_TILEMAP[1], "in_tiles_bank": INDOOR_TILEMAP[0],
+                                         "in_tiles": INDOOR_TILEMAP[1], "in_tiles_bank": INDOOR_TILEMAP[0], "worlds_end": len(INDOOR_MAPS) + 1,
+                                         "indoor_sheets_bank": INDOOR_SHEETS_BANK,
                                          "advance": hookLabel("ADVANCETRANSITION")} + data, CODE_ADDR,
                                   labels_result=code_labels))
     code_labels = {k.upper(): v for k, v in code_labels.items()}
