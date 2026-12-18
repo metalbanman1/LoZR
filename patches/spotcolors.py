@@ -40,8 +40,9 @@ STATE = 0xDB9F
 
 
 # Rooms where every palette is taken: one palette's few tiles (a lamp, a chest's lower half, a block) move to the
-# palette closest in color, which frees it for the marked spots. (room: (palette freed, palette its tiles take))
-MERGES = {0x136: (3, 2), 0x152: (3, 6), 0x172: (1, 2), 0x2B0: (3, 6), 0x2D6: (3, 2)}
+# palette closest in color, which frees it for the marked spots. (room: (palette freed, palette its tiles take,
+# objects that take another palette instead))
+MERGES = {0x136: (3, 2), 0x152: (3, 6, {0xAC: 2}), 0x172: (1, 2), 0x2B0: (3, 6), 0x2D6: (3, 2)}
 # Room $176 (D4): its one palette 1 object, a block at the edge of the shallow water that no way uses, goes
 REMOVED_BLOCK = (0x176, 8, 4, 0xA6, 0x1B)
 
@@ -92,11 +93,12 @@ def plans(rom, pots, colors, chest_entries):
         tiles = RoomEditor(rom, room).getTileArray()
         remaps = {}  # object -> its attributes, with the merged palette (always)
         if room in MERGES:
-            freed, to = MERGES[room]
+            freed, to, *own_to = MERGES[room]
             for obj in set(tiles):
                 quad = attrs[obj * 4:obj * 4 + 4]
                 if any(a & 7 == freed for a in quad):
-                    remaps[obj] = bytes((a & 0xF8) | to if a & 7 == freed else a for a in quad)
+                    t = own_to[0].get(obj, to) if own_to else to
+                    remaps[obj] = bytes((a & 0xF8) | t if a & 7 == freed else a for a in quad)
             taken.discard(freed)
         key = cc.KEY_OVERWORLD if room < 0x100 else maps[room]
         if (key, room & 0xFF) in chest_palette:
