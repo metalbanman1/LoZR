@@ -1,5 +1,5 @@
-**New in v0.12**
-- Enemy drops: enemies can hold checks, with a glow and markers.
-- Trap types: damage, freeze, rupoors, inverted controls, ambush, item lock.
-- Spare medicine heals and pays half its price.
-- Casual: wallets come full, up to 999.
+**New in v0.13**
+- Boots break bombable walls (setting).
+- Free camera in caves and houses.
+- Settings that need the LoZR core say so.
+- Fix: keyhole sanity with Quick Lift.
