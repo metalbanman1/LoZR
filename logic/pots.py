@@ -19,6 +19,11 @@ def dungeonLocations(entrance, dungeon):
     return seen
 
 
+# Rooms whose pots are cut off from the room's check (switch blocks, pits, deep water or walls between): the safe rule
+# (found by looking at every pot room; the rest are one open floor)
+SPLIT_ROOMS = {0x122, 0x139, 0x176, 0x1CE, 0x23A, 0x25F}
+
+
 def addDungeonPots(dungeon_obj, dungeon, pots):
     pots = [p[:5] for p in pots if p[4] == dungeon and p[5] == "pot"]
     if not pots:
@@ -31,7 +36,7 @@ def addDungeonPots(dungeon_obj, dungeon, pots):
                 by_room.setdefault(ii.room, loc)
     clear = None
     for room, x, y, index, d in pots:
-        source = by_room.get(room)
+        source = by_room.get(room) if room not in SPLIT_ROOMS else None
         if source is not None:
             req = POWER_BRACELET
         else:
