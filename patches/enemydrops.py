@@ -106,7 +106,7 @@ def glowTable(rom, color):
     return out
 
 
-def addEnemyDrops(rom, enemies, color, marker):
+def addEnemyDrops(rom, enemies, color, marker, traps=False):
     patches.freecamera.expandRom(rom)
     bank = rom.banks[ENEMY_BANK]
     assert not any(bank), "ENEMY_BANK in use"
@@ -143,6 +143,7 @@ STARS := $B560                  ; the star's
 
 TABLE_ := TABLE__
 GLOW_ON := $7BFF
+TRAPS_ON := $7BFD
 MARKER := $7BFE                 ; 0: none, 1: the star, 2: the item, 3: a question mark
 PAL5 := $7BE8                   ; sprite palette 5's own colors
 STAR_COLORS := $7BE0
@@ -470,6 +471,18 @@ MarkFrame:
     ld   hl, STARS
     jp   Release
 .keep:
+    ld   a, [TRAPS_ON]          ; (traps: the palette of Link's tint is taken, patches/traps.py T_PAL)
+    and  a
+    jr   z, .glow
+    ld   a, [$B905]
+    cp   $05
+    jr   c, .glow
+    cp   $08
+    jr   nc, .glow
+    call PalBit
+    or   c
+    ld   c, a
+.glow:
     ld   a, [GLOW_ON]
     and  a
     jr   z, .star
@@ -1025,10 +1038,15 @@ ItemSprite:
     jr   z, .wallet
     cp   $75                    ; MAX_RUPEES: the colors in turn
     jr   z, .rainbow
-    cp   $67                    ; a trap: another item in each room
+    cp   $67                    ; a trap: another item in each room ($67-$68, the rupoors $77-$7E)
     jr   c, .table
     cp   $69
+    jr   c, .trap
+    cp   $77
+    jr   c, .table
+    cp   $7F
     jr   nc, .table
+.trap:
     ldh  a, [$FFF6]
     and  $07
     ld   hl, TRAP_SPRITES
@@ -1340,6 +1358,7 @@ PalBit:
         bank[GLOW - 0x4000:GLOW - 0x4000 + len(glow)] = glow
         bank[GLOW_ON - 0x4000] = 1
     bank[MARKER - 0x4000] = MARKERS[marker]
+    bank[MARKER - 0x4000 - 1] = 1 if traps else 0  # TRAPS_ON
     if marker == "star":
         addStar(rom, bank)
     elif marker == "question":

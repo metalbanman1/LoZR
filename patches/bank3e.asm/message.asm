@@ -281,14 +281,14 @@ ItemNamePointers:
     dw ItemNameNone ; 0x74
     dw ItemNameNone ; 0x75
     dw M"Got the {SILVER_ARROWS}!" ; 0x76
-    dw ItemNameNone ; 0x77
-    dw ItemNameNone ; 0x78
-    dw ItemNameNone ; 0x79
-    dw ItemNameNone ; 0x7a
-    dw ItemNameNone ; 0x7b
-    dw ItemNameNone ; 0x7c
-    dw ItemNameNone ; 0x7d
-    dw ItemNameNone ; 0x7e
+    dw M"It's a trap!" ; 0x77 (0x77-0x7e: rupoors)
+    dw M"It's a trap!" ; 0x78
+    dw M"It's a trap!" ; 0x79
+    dw M"It's a trap!" ; 0x7a
+    dw M"It's a trap!" ; 0x7b
+    dw M"It's a trap!" ; 0x7c
+    dw M"It's a trap!" ; 0x7d
+    dw M"It's a trap!" ; 0x7e
     dw ItemNameNone ; 0x7f
 
     dw M"Got the {HEART_PIECE}" ; 0x80
@@ -453,14 +453,14 @@ ShopItemNamePointers:
     dw M"5 {RUPEES}" ; 0x74
     dw M"Max {RUPEES}" ; 0x75
     dw M"{SILVER_ARROWS}" ; 0x76
-    dw ItemNameNone ; 0x77
-    dw ItemNameNone ; 0x78
-    dw ItemNameNone ; 0x79
-    dw ItemNameNone ; 0x7a
-    dw ItemNameNone ; 0x7b
-    dw ItemNameNone ; 0x7c
-    dw ItemNameNone ; 0x7d
-    dw ItemNameNone ; 0x7e
+    dw M"Trap" ; 0x77 (0x77-0x7e: rupoors)
+    dw M"Trap" ; 0x78
+    dw M"Trap" ; 0x79
+    dw M"Trap" ; 0x7a
+    dw M"Trap" ; 0x7b
+    dw M"Trap" ; 0x7c
+    dw M"Trap" ; 0x7d
+    dw M"Trap" ; 0x7e
     dw ItemNameNone ; 0x7f
 
     dw M"{HEART_PIECE}" ; 0x80

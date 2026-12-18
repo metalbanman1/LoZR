@@ -294,7 +294,7 @@ var options =
   "category": "Items",
   "short_key": "_t",
   "label": "Traps",
-  "description": "Some junk items become traps that look like real items. A trap takes 1 to 4 hearts (it can kill you) or 50 rupees.\n[Few] 5 traps.\n[Many] 15 traps.",
+  "description": "Some junk items become traps disguised as real items.\n[Few] 10% of the junk.\n[Many] 25% of the junk.",
   "aesthetic": false,
   "default": "",
   "options": [
@@ -313,6 +313,181 @@ var options =
     "short": "m",
     "label": "Many"
    }
+  ]
+ },
+ {
+  "key": "trapdamage",
+  "category": "Items",
+  "short_key": "-d",
+  "label": "Damage traps",
+  "description": "[Easy] 1 heart. [Medium] 3. [Hard] 8. [Insane] Death. [Random] 1 heart to death.",
+  "aesthetic": false,
+  "default": "medium",
+  "options": [
+   {
+    "key": "off",
+    "short": "n",
+    "label": "Off"
+   },
+   {
+    "key": "easy",
+    "short": "e",
+    "label": "Easy"
+   },
+   {
+    "key": "medium",
+    "short": "",
+    "label": "Medium"
+   },
+   {
+    "key": "hard",
+    "short": "h",
+    "label": "Hard"
+   },
+   {
+    "key": "insane",
+    "short": "i",
+    "label": "Insane"
+   },
+   {
+    "key": "random",
+    "short": "r",
+    "label": "Random"
+   }
+  ],
+  "visible_if": [
+   "traps",
+   "few",
+   "many"
+  ]
+ },
+ {
+  "key": "trapfreeze",
+  "category": "Items",
+  "short_key": "-f",
+  "label": "Freeze traps",
+  "description": "Link freezes up to 3 seconds, losing hearts. Mash to break free.\n[Easy] 1 heart/s. [Medium] 2. [Hard] 4. [Insane] 8.",
+  "aesthetic": false,
+  "default": "off",
+  "options": [
+   {
+    "key": "off",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "easy",
+    "short": "e",
+    "label": "Easy"
+   },
+   {
+    "key": "medium",
+    "short": "m",
+    "label": "Medium"
+   },
+   {
+    "key": "hard",
+    "short": "h",
+    "label": "Hard"
+   },
+   {
+    "key": "insane",
+    "short": "i",
+    "label": "Insane"
+   }
+  ],
+  "visible_if": [
+   "traps",
+   "few",
+   "many"
+  ]
+ },
+ {
+  "key": "traprupoor",
+  "category": "Items",
+  "short_key": "-u",
+  "label": "Rupoors",
+  "description": "[Easy] 5-50. [Medium] 20-100. [Hard] 50-200. [Insane] 100-500. [Random] 1 to all (999 in Casual).\nCasual may need up to 100 farmed rupees.",
+  "aesthetic": false,
+  "default": "easy",
+  "options": [
+   {
+    "key": "off",
+    "short": "n",
+    "label": "Off"
+   },
+   {
+    "key": "easy",
+    "short": "",
+    "label": "Easy"
+   },
+   {
+    "key": "medium",
+    "short": "m",
+    "label": "Medium"
+   },
+   {
+    "key": "hard",
+    "short": "h",
+    "label": "Hard"
+   },
+   {
+    "key": "insane",
+    "short": "i",
+    "label": "Insane"
+   },
+   {
+    "key": "random",
+    "short": "r",
+    "label": "Random"
+   }
+  ],
+  "visible_if": [
+   "traps",
+   "few",
+   "many"
+  ]
+ },
+ {
+  "key": "trapinvert",
+  "category": "Items",
+  "short_key": "-i",
+  "label": "Inverted controls traps",
+  "description": "Directions flip for 20 seconds.",
+  "aesthetic": false,
+  "default": false,
+  "visible_if": [
+   "traps",
+   "few",
+   "many"
+  ]
+ },
+ {
+  "key": "trapambush",
+  "category": "Items",
+  "short_key": "-a",
+  "label": "Ambush traps",
+  "description": "Enemies drop in around Link.",
+  "aesthetic": false,
+  "default": false,
+  "visible_if": [
+   "traps",
+   "few",
+   "many"
+  ]
+ },
+ {
+  "key": "traplock",
+  "category": "Items",
+  "short_key": "-l",
+  "label": "Item lock traps",
+  "description": "Link turns gray and can't use items for 15 seconds.",
+  "aesthetic": false,
+  "default": false,
+  "visible_if": [
+   "traps",
+   "few",
+   "many"
   ]
  },
  {

@@ -12,6 +12,7 @@ import patches.overworld
 import patches.chestcolors
 import patches.spotcolors
 import patches.enemydrops
+import patches.traps
 import patches.bosssouls
 import patches.swords
 import patches.dungeon
@@ -104,6 +105,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     assembler.const("INV_SIZE", 16)
     patches.controls.setConstants(settings)
     patches.wallets.setConstants(settings)
+    patches.traps.setConstants(settings)
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
     assembler.const("SWORD_MAX_LEVEL", 4 if settings.swords4 else 2)
@@ -424,8 +426,10 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     spot_colors = {kind: color for kind, color in (("pot", settings.potcolor), ("bush", settings.bushcolor), ("rock", settings.rockcolor)) if color != "off"}
     if logic.world_setup.pots and spot_colors:  # (after the chest colors: their palettes are taken)
         patches.spotcolors.spotColors(rom, logic.world_setup.pots, spot_colors, chest_entries)
+    if settings.traps:
+        patches.traps.addTraps(rom, settings)
     if logic.world_setup.enemies:  # (after the enemizer: it finds each enemy by its tile)
-        patches.enemydrops.addEnemyDrops(rom, logic.world_setup.enemies, settings.enemycolor, settings.enemymarker)
+        patches.enemydrops.addEnemyDrops(rom, logic.world_setup.enemies, settings.enemycolor, settings.enemymarker, bool(settings.traps))
     if args.doubletrouble:
         patches.enemies.doubleTrouble(rom)
     if settings.music == 'msu':  # after the enemies are placed: the caves without enemies

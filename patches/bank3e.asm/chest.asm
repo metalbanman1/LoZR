@@ -10,10 +10,15 @@ RenderChestItem:
     pop  bc
     jr   c, .render
     ldh  a, [$FFF1]
-    cp   $67 ; traps look like a different item in each room
+    cp   $67 ; traps look like a different item in each room ($67-$68, the rupoors $77-$7E)
     jr   c, .render
     cp   $69
+    jr   c, .trap
+    cp   $77
+    jr   c, .render
+    cp   $7F
     jr   nc, .render
+.trap:
     push bc
     add  a, a
     ld   c, a
@@ -198,14 +203,14 @@ GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     dw AddRupees5 ; $74 RUPEES_5
     dw MaxRupees ; $75 MAX_RUPEES
     dw GiveSilverArrows ; $76 SILVER_ARROWS (patches/swords.py)
-    dw NoItem ; $77
-    dw NoItem ; $78
-    dw NoItem ; $79
-    dw NoItem ; $7A
-    dw NoItem ; $7B
-    dw NoItem ; $7C
-    dw NoItem ; $7D
-    dw NoItem ; $7E
+    dw TrapRupees ; $77 RUPOOR_1 ($77-$7E: rupoors of 1, 5, 20, 100, 200, 500, 999 and all the rupees)
+    dw TrapRupees ; $78
+    dw TrapRupees ; $79
+    dw TrapRupees ; $7A
+    dw TrapRupees ; $7B
+    dw TrapRupees ; $7C
+    dw TrapRupees ; $7D
+    dw TrapRupees ; $7E
     dw NoItem ; $7F
     dw PieceOfHeart     ; Heart piece
     dw GiveBowwow
@@ -476,6 +481,9 @@ KeyRingSizes:
     db   3, 5, 9, 5, 3, 3, 3, 7, 3
 
 TrapDamage:
+#IF TRAPS
+    jp   TrapHarmFar            ; traps.asm: a trap of the kinds the settings pick
+#ENDIF
     ; Lose 1 to 4 hearts (this can kill).
     call $280D ; GetRandomByte
     and  $03
@@ -512,6 +520,9 @@ AddBossSoul:
     ret
 
 TrapRupees:
+#IF TRAPS
+    jp   TrapRupoorFar          ; traps.asm: a rupoor
+#ENDIF
     ; Lose 50 rupees (the counter stops at 0).
     xor  a
     ld   [$DB91], a ; subtract rupees buffer (high)
@@ -1020,6 +1031,14 @@ ItemSpriteTable:
     db $46, $1A        ; RUPEES_5 (red, tiles 46-47 in VRAM bank 1, patches/wallets.py)
     db $A6, $15        ; MAX_RUPEES (drawn from RainbowRupeeSprites)
     db $88, $17        ; SILVER_ARROWS (the bow, in white)
+    db $84, $15        ; RUPOOR_1 ($77-$7E: rupoors, drawn from TrapDisguises)
+    db $84, $15        ; RUPOOR_5
+    db $84, $15        ; RUPOOR_20
+    db $84, $15        ; RUPOOR_100
+    db $84, $15        ; RUPOOR_200
+    db $84, $15        ; RUPOOR_500
+    db $84, $15        ; RUPOOR_999
+    db $84, $15        ; RUPOOR_ALL
 
 LargeItemSpriteTable:
     db $AC, $02, $AC, $22 ; heart piece

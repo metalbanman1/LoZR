@@ -1,4 +1,4 @@
-from locations.items import KEYRING_SIZE, WALLET, WALLET_CAPS, TRAP_RUPEES
+from locations.items import KEYRING_SIZE, WALLET, WALLET_CAPS, RUPOORS
 from logic.requirements import AND, OR, COUNT, FOUND, BUY, rupeeCost, walletCap
 from checkMetadata import checkMetadataTable
 
@@ -82,9 +82,11 @@ class Explorer:
             self.__inventory["RUPEES"] = self.__inventory.get("RUPEES", 0) + value
         elif item == WALLET and BUY.wallets and pickup:
             self.__pending_wallets += count
-        elif item == TRAP_RUPEES and pickup:
-            # it takes 50 rupees (whenever it is found: count them as spent)
-            self.__inventory["RUPEES_SPENT"] = self.__inventory.get("RUPEES_SPENT", 0) + 50 * count
+        elif item in RUPOORS and pickup:
+            # a rupoor: its amount, whenever it is found (count it as spent; Casual may farm some of it back, BUY)
+            loss = RUPOORS[item] * count
+            self.__inventory["RUPEES_SPENT"] = self.__inventory.get("RUPEES_SPENT", 0) + loss
+            self.__inventory["RUPOOR_LOSS"] = self.__inventory.get("RUPOOR_LOSS", 0) + loss
             self.__inventory[item] = self.__inventory.get(item, 0) + count
         elif item.startswith("KEYRING"):
             # A key ring is all the small keys of its dungeon

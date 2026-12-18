@@ -171,3 +171,5 @@ EnemyIsMiniboss:
 EnemyMinibossTypes:
     db   $81, $89, $60, $8E, $5E, $92, $BC, $BE, $F4, $F8, $E4, $88, $00
 #ENDIF
+
+#INCLUDE "traps.asm"

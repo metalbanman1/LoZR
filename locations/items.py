@@ -75,10 +75,20 @@ KEYRING8 = "KEYRING8"
 KEYRING0 = "KEYRING0"
 KEYRING_SIZE = {1: 3, 2: 5, 3: 9, 4: 5, 5: 3, 6: 3, 7: 3, 8: 7, 0: 3}
 
-# Trap items: look like another item, but hurt.
+# Trap items: look like another item, but hurt. A rupoor takes its amount of rupees (TRAP_RUPEES: 50).
 TRAP_DAMAGE = "TRAP_DAMAGE"
-TRAP_RUPEES = "TRAP_RUPEES"
-TRAP_ITEMS = (TRAP_DAMAGE, TRAP_RUPEES)
+TRAP_RUPEES = "RUPOOR_50"
+RUPOOR_1 = "RUPOOR_1"
+RUPOOR_5 = "RUPOOR_5"
+RUPOOR_20 = "RUPOOR_20"
+RUPOOR_100 = "RUPOOR_100"
+RUPOOR_200 = "RUPOOR_200"
+RUPOOR_500 = "RUPOOR_500"
+RUPOOR_999 = "RUPOOR_999"
+RUPOOR_ALL = "RUPOOR_ALL"
+RUPOORS = {RUPOOR_1: 1, RUPOOR_5: 5, RUPOOR_20: 20, TRAP_RUPEES: 50, RUPOOR_100: 100, RUPOOR_200: 200, RUPOOR_500: 500,
+           RUPOOR_999: 999, RUPOOR_ALL: 9999}
+TRAP_ITEMS = (TRAP_DAMAGE,) + tuple(RUPOORS)
 
 # Boss souls: a dungeon's boss door only opens with the soul of the boss inside (by boss: D1's Moldorm is 1).
 BOSS_SOUL1 = "BOSS_SOUL1"

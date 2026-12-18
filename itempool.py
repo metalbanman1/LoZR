@@ -1,4 +1,5 @@
 from locations.items import *
+import patches.traps
 
 
 DEFAULT_ITEM_POOL = {
@@ -484,9 +485,36 @@ class ItemPool:
             if not self.__replaceJunk(settings, SILVER_ARROWS, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, SEASHELL, RUPEES_20, RUPEES_50, HEART_PIECE)):
                 raise RuntimeError("Not enough junk items for the silver arrows with these settings")
 
-        trap_count = {'few': 5, 'many': 15}.get(settings.traps, 0)
-        for n in range(trap_count):  # as many as there is junk for
-            if not self.__replaceJunk(settings, TRAP_ITEMS[n % len(TRAP_ITEMS)], (MESSAGE, SINGLE_ARROW, ARROWS_10, GEL, RUPEES_20, RUPEES_50, SEASHELL)):
+        # Traps: a share of the junk (few 10%, many 25%), as much of it as can go. TRAP_DAMAGE: a harmful trap of an
+        # enabled kind (patches/traps.py); a rupoor takes an amount of its level, rolled here (RUPOORS)
+        trap_junk = (MESSAGE, SINGLE_ARROW, ARROWS_10, GEL, RUPEES_20, RUPEES_50, SEASHELL)
+        trap_share = {'few': 0.10, 'many': 0.25}.get(settings.traps, 0)
+        trap_count = max(1, round(sum(self.get(junk) for junk in trap_junk) * trap_share)) if trap_share else 0
+        kinds = []
+        if patches.traps.harmKinds(settings):
+            kinds.append(TRAP_DAMAGE)
+        if settings.traprupoor != 'off':
+            kinds.append(TRAP_RUPEES)
+        amount_names = {amount: name for name, amount in RUPOORS.items()}
+        taken = 0  # Casual: the rupoors take no more than the spare rupees (over the 1600 kept, __replaceJunk) in all
+        for n in range(trap_count if kinds else 0):
+            kind = kinds[n % len(kinds)]
+            if kind == TRAP_RUPEES:
+                amounts = patches.traps.rupoorAmounts(settings)
+                amount = rnd.choice(amounts)
+                if settings.logic == 'casual':
+                    spare = sum(int(name[7:]) * count for name, count in self.__pool.items() if name.startswith("RUPEES_")) - 1600 - taken
+                    if amount > spare:
+                        amount = max((a for a in amounts if a <= spare), default=None)
+                    if amount is None:
+                        if TRAP_DAMAGE not in kinds:
+                            break
+                        kind = TRAP_DAMAGE
+                    else:
+                        taken += amount
+                if kind == TRAP_RUPEES:
+                    kind = amount_names[amount]
+            if not self.__replaceJunk(settings, kind, trap_junk):
                 break
 
         if settings.bowwow == 'always':

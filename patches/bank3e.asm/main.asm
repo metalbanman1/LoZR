@@ -51,6 +51,7 @@ MainJumpTable:
         dw   EnemyKilled                          ; 2C (patches/enemydrops.py, enemies.asm)
         dw   EnemyDraw                            ; 2D
         dw   EnemyRoom                            ; 2E
+        dw   TrapJoypadHook                       ; 2F (patches/traps.py, traps.asm)
 
 FreeCameraLoop:
         ; 00:39EE: the entity loop, in the free camera bank (patches/freecamera.py EntityLoop)

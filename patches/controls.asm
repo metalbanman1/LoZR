@@ -323,11 +323,23 @@ SelectCombos:
     ret
 
 WorldLogic:
+#IF TRAPS
+    ; a freeze or an item lock (patches/traps.py, $C504 bit 0): no item buttons, dash, lift or restock
+    ld   a, [$C504]
+    and  $01
+    ret  nz
+#ENDIF
 #IF ITEM_BUTTONS
     call BindingWorldLogic
 #ENDIF
 #IF QUICK_DOUBLE_TAP
+#IF TRAPS
+    ld   a, [$C504]         ; (inverted controls: the taps' direction is not the one Link goes)
+    and  $02
+    call z, DoubleTap
+#ELSE
     call DoubleTap
+#ENDIF
 #ENDIF
 #IF QUICK_LIFT
     call QuickLift

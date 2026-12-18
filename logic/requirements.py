@@ -196,12 +196,14 @@ def walletCap(inventory) -> int:
 class BUY:
     """A purchase of this many rupees (LoZR). It needs that many of the rupees found and not spent yet (RUPEES_SPENT:
     the purchases the explorer made). With normal logic and harder, farming rupees from monsters and grass also
-    pays, once there is something to defeat monsters with. With wallets, the wallet has to hold the price."""
+    pays, once there is something to defeat monsters with; with Casual, only up to CASUAL_FARM of what rupoors took.
+    With wallets, the wallet has to hold the price."""
     __slots__ = ('amount',)
     farming = False
     wallets = False
     wallet_fill = False
     start_wallet = 0
+    CASUAL_FARM = 100  # Casual: the rupees a player may farm back of what rupoors took (RUPOOR_LOSS, explorer.py)
     FARM_ITEMS = (SWORD, BOMB, BOW, MAGIC_ROD, BOOMERANG)
 
     @classmethod
@@ -220,9 +222,14 @@ class BUY:
     def test(self, inventory) -> bool:
         if BUY.wallets and walletCap(inventory) < self.amount:
             return False
-        if inventory.get("RUPEES", 0) - inventory.get("RUPEES_SPENT", 0) >= self.amount:
+        held = inventory.get("RUPEES", 0) - inventory.get("RUPEES_SPENT", 0)
+        if held >= self.amount:
             return True
-        return BUY.farming and any(item in inventory for item in BUY.FARM_ITEMS)
+        if not any(item in inventory for item in BUY.FARM_ITEMS):
+            return False
+        if BUY.farming:
+            return True
+        return held + min(inventory.get("RUPOOR_LOSS", 0), BUY.CASUAL_FARM) >= self.amount
 
     def getItems(self, inventory, target_set) -> None:
         if self.test(inventory):

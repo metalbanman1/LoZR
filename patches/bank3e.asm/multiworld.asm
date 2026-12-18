@@ -34,6 +34,10 @@ MainLoop:
     ld   [$DE04], a
     call $0BD7
 #ENDIF
+#IF TRAPS
+    ; Traps (patches/traps.py): Link's tint while he is frozen or locked
+    call TrapFrameFar           ; traps.asm
+#ENDIF
 #IF ENEMY_CHECKS
     ; Enemies that still hold a check: a miniboss room's check, their glow (patches/enemydrops.py EnemyFrame)
     ld   a, ENEMY_BANK

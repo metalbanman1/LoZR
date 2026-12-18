@@ -134,9 +134,29 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
             Setting('goldenleaves', 'Items', '_g', '1 golden leaf', default=False,
                 description='Only need 1 golden leaf for Richard.'),
             Setting('traps', 'Items', '_t', 'Traps', options=[('', '', 'Off'), ('few', 'f', 'Few'), ('many', 'm', 'Many')], default='',
-                description="""Some junk items become traps that look like real items. A trap takes 1 to 4 hearts (it can kill you) or 50 rupees.
-[Few] 5 traps.
-[Many] 15 traps."""),
+                description="""Some junk items become traps disguised as real items.
+[Few] 10% of the junk.
+[Many] 25% of the junk."""),
+            Setting('trapdamage', 'Items', '-d', 'Damage traps', options=[('off', 'n', 'Off'), ('easy', 'e', 'Easy'), ('medium', '', 'Medium'), ('hard', 'h', 'Hard'), ('insane', 'i', 'Insane'), ('random', 'r', 'Random')], default='medium',
+                visible_if=['traps', 'few', 'many'],
+                description="""[Easy] 1 heart. [Medium] 3. [Hard] 8. [Insane] Death. [Random] 1 heart to death."""),
+            Setting('trapfreeze', 'Items', '-f', 'Freeze traps', options=[('off', '', 'Off'), ('easy', 'e', 'Easy'), ('medium', 'm', 'Medium'), ('hard', 'h', 'Hard'), ('insane', 'i', 'Insane')], default='off',
+                visible_if=['traps', 'few', 'many'],
+                description="""Link freezes up to 3 seconds, losing hearts. Mash to break free.
+[Easy] 1 heart/s. [Medium] 2. [Hard] 4. [Insane] 8."""),
+            Setting('traprupoor', 'Items', '-u', 'Rupoors', options=[('off', 'n', 'Off'), ('easy', '', 'Easy'), ('medium', 'm', 'Medium'), ('hard', 'h', 'Hard'), ('insane', 'i', 'Insane'), ('random', 'r', 'Random')], default='easy',
+                visible_if=['traps', 'few', 'many'],
+                description="""[Easy] 5-50. [Medium] 20-100. [Hard] 50-200. [Insane] 100-500. [Random] 1 to all (999 in Casual).
+Casual may need up to 100 farmed rupees."""),
+            Setting('trapinvert', 'Items', '-i', 'Inverted controls traps', default=False,
+                visible_if=['traps', 'few', 'many'],
+                description='Directions flip for 20 seconds.'),
+            Setting('trapambush', 'Items', '-a', 'Ambush traps', default=False,
+                visible_if=['traps', 'few', 'many'],
+                description='Enemies drop in around Link.'),
+            Setting('traplock', 'Items', '-l', 'Item lock traps', default=False,
+                visible_if=['traps', 'few', 'many'],
+                description="Link turns gray and can't use items for 15 seconds."),
             Setting('wallets', 'Items', '0', 'Wallets', options=[('', '', 'Off'), ('on', 'o', 'On'), ('nowallet', 'n', 'Start without wallet')], default='',
                 description="""Changes how Link carries rupees. Adds the small, large and tycoon wallets to the game and to the logic, and new rupee counts as drops and chest rewards.
 [On] Start with the small wallet (99 rupees).
