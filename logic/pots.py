@@ -1,7 +1,7 @@
 # Pot sanity (settings potsanity): the pots world_setup.pots picked (worldSetup.py), each a check in the logic.
 # A pot in a room with another check is reached with that check (and the Power Bracelet, to lift it); a pot in a
 # room with none, once every check of its dungeon can be reached (safe: never too soon).
-from .requirements import AND, OR, POWER_BRACELET, FLIPPERS, SWORD
+from .requirements import AND, OR, POWER_BRACELET, FLIPPERS, SWORD, BOOMERANG, MAGIC_ROD, HOOKSHOT
 from .location import Location
 from locations.pot import Pot
 from locations.keyLocation import KeyLocation
@@ -50,7 +50,8 @@ def addOverworldSpots(world, r, pots, options):
     # A bush or rock of the overworld, or a pot, rock or bush of a cave or house: reached from the outside of the
     # entrances locations/overworldSpots.py lists (the inside of those locations/indoorSpots.py lists)
     # (found by flooding the overworld's tiles), with what the way there takes (level 1: bushes cut, 2: rocks lifted
-    # too, 3: swimming, 4: all of them) and what the spot takes (a bush cut, a rock lifted)
+    # too, 3: swimming, 4: all of them; 5: a bush across a gap, cut and its item fetched from afar, in hard logic)
+    # and what the spot takes (a bush cut, a rock lifted)
     from locations.overworldSpots import overworldSpots
     from locations.indoorSpots import INDOOR_SPOTS
     near_of = {(room, x, y): near for room, x, y, kind, near in overworldSpots(options.lostwoods) + INDOOR_SPOTS}
@@ -62,6 +63,11 @@ def addOverworldSpots(world, r, pots, options):
         cut = r.bush if room < 0x100 else SWORD  # (indoor "bushes" are crystals: only the sword breaks them)
         take = cut if kind == "bush" else POWER_BRACELET
         for entrance, level in near_of[(room, x, y)]:
+            if level == 5:
+                # across a gap: the bush cut from there and its item fetched (hard logic)
+                if options.logic in ("hard", "glitched", "hell"):
+                    world.entrances[entrance].location.connect(spot, OR(BOOMERANG, AND(MAGIC_ROD, HOOKSHOT)), back=False)
+                continue
             way = level_req[level]
             if room >= 0x100 and level in (1, 2):
                 way = SWORD if level == 1 else AND(SWORD, POWER_BRACELET)

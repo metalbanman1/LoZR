@@ -1,6 +1,7 @@
 # Bushes and rocks of the overworld with a logic region (made by flooding the overworld's tiles from each
 # entrance, see logic/spots.py): (room, x, y, kind, [(entrance whose outside it is reached from, level)])
-# Level 0: walking; 1: bushes cut on the way; 2: rocks lifted on the way too; 3: swimming; 4: all.
+# Level 0: walking; 1: bushes cut on the way; 2: rocks lifted on the way too; 3: swimming; 4: all; 5: across a gap
+# (cut and fetched from a tile walked to: hard logic).
 OVERWORLD_SPOTS = [
     (0x04, 6, 6, 'rock', [('madbatter_taltal', 0)]),
     (0x05, 3, 4, 'rock', [('madbatter_taltal', 0)]),
@@ -428,24 +429,24 @@ OVERWORLD_SPOTS = [
     (0xE5, 7, 4, 'rock', [('animal_cave', 4), ('animal_to_prairie_connector', 4), ('armos_fairy', 4), ('banana_seller', 1), ('boomerang_cave', 0), ('castle_secret_entrance', 4), ('crazy_tracy', 2), ('d3', 4), ('d4', 4), ('d6_connector_entrance', 4), ('dream_hut', 2), ('forest_madbatter', 1), ('ghost_house', 0), ('graveyard_cave_left', 2), ('heartpiece_swim_cave', 4), ('hookshot_cave', 2), ('mambo', 4), ('moblin_cave', 2), ('obstacle_cave_entrance', 2), ('papahl_house_left', 1), ('prairie_left_phone', 2), ('prairie_right_cave_bottom', 4), ('raft_return_enter', 4), ('writes_phone', 1)]),
     (0xE9, 2, 6, 'bush', [('animal_cave', 4), ('animal_to_prairie_connector', 3), ('armos_fairy', 3), ('banana_seller', 4), ('boomerang_cave', 4), ('castle_secret_entrance', 3), ('crazy_tracy', 4), ('d3', 3), ('d4', 3), ('d6_connector_entrance', 3), ('dream_hut', 4), ('forest_madbatter', 4), ('ghost_house', 4), ('graveyard_cave_left', 4), ('heartpiece_swim_cave', 3), ('hookshot_cave', 4), ('mambo', 3), ('moblin_cave', 4), ('obstacle_cave_entrance', 4), ('papahl_house_left', 4), ('prairie_left_phone', 3), ('prairie_right_cave_bottom', 0), ('raft_return_enter', 3), ('writes_phone', 4)]),
     (0xF8, 4, 4, 'bush', [('animal_cave', 4), ('animal_to_prairie_connector', 3), ('armos_fairy', 3), ('banana_seller', 4), ('boomerang_cave', 4), ('castle_secret_entrance', 3), ('crazy_tracy', 4), ('d3', 3), ('d4', 3), ('d6_connector_entrance', 3), ('dream_hut', 4), ('forest_madbatter', 4), ('ghost_house', 4), ('graveyard_cave_left', 4), ('heartpiece_swim_cave', 3), ('hookshot_cave', 4), ('mambo', 3), ('moblin_cave', 4), ('obstacle_cave_entrance', 4), ('papahl_house_left', 4), ('prairie_left_phone', 3), ('prairie_right_cave_bottom', 3), ('raft_return_enter', 3), ('writes_phone', 4)]),
-    (0xF9, 5, 2, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
+    (0xF9, 5, 2, 'bush', [('prairie_madbatter_connector_entrance', 1), ('prairie_right_cave_bottom', 5)]),
     (0xF9, 6, 2, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
     (0xF9, 7, 2, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
     (0xF9, 8, 2, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
-    (0xF9, 5, 3, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
+    (0xF9, 5, 3, 'bush', [('prairie_madbatter_connector_entrance', 1), ('prairie_right_cave_bottom', 5)]),
     (0xF9, 6, 3, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
     (0xF9, 7, 3, 'bush', [('prairie_madbatter_connector_entrance', 0)]),
     (0xF9, 8, 3, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
-    (0xF9, 4, 4, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
+    (0xF9, 4, 4, 'bush', [('prairie_madbatter_connector_entrance', 1), ('prairie_right_cave_bottom', 5)]),
     (0xF9, 5, 4, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
     (0xF9, 6, 4, 'bush', [('prairie_madbatter_connector_entrance', 0)]),
     (0xF9, 8, 4, 'bush', [('prairie_madbatter_connector_entrance', 0)]),
-    (0xF9, 4, 5, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
+    (0xF9, 4, 5, 'bush', [('prairie_madbatter_connector_entrance', 1), ('prairie_right_cave_bottom', 5)]),
     (0xF9, 5, 5, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
     (0xF9, 6, 5, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
     (0xF9, 7, 5, 'bush', [('prairie_madbatter_connector_entrance', 0)]),
     (0xF9, 8, 5, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
-    (0xF9, 5, 6, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
+    (0xF9, 5, 6, 'bush', [('prairie_madbatter_connector_entrance', 1), ('prairie_right_cave_bottom', 5)]),
     (0xF9, 6, 6, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
     (0xF9, 7, 6, 'bush', [('prairie_madbatter_connector_entrance', 1)]),
     (0xFA, 8, 4, 'rock', [('animal_cave', 1), ('animal_to_prairie_connector', 0), ('armos_fairy', 2), ('banana_seller', 4), ('boomerang_cave', 4), ('castle_secret_entrance', 3), ('crazy_tracy', 4), ('d3', 3), ('d4', 3), ('d6_connector_entrance', 3), ('dream_hut', 4), ('forest_madbatter', 4), ('ghost_house', 4), ('graveyard_cave_left', 4), ('heartpiece_swim_cave', 3), ('hookshot_cave', 4), ('mambo', 3), ('moblin_cave', 4), ('obstacle_cave_entrance', 4), ('papahl_house_left', 4), ('prairie_left_phone', 3), ('prairie_right_cave_bottom', 3), ('raft_return_enter', 3), ('writes_phone', 4)]),
