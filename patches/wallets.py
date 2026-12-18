@@ -39,6 +39,8 @@ WALLET = """
 def setConstants(settings):
     assembler.const("WALLETS", 1 if settings.wallets else 0)
     assembler.const("START_WALLET", 1 if settings.wallets == 'on' else 0)
+    # Casual logic counts no farming: the small and large wallets come full (logic/requirements.py BUY)
+    assembler.const("WALLET_FILL", 1 if settings.wallets and settings.logic == 'casual' else 0)
     assembler.const("WALLET_CODE", CODE_ADDR)
 
 

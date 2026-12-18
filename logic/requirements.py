@@ -200,6 +200,7 @@ class BUY:
     __slots__ = ('amount',)
     farming = False
     wallets = False
+    wallet_fill = False
     start_wallet = 0
     FARM_ITEMS = (SWORD, BOMB, BOW, MAGIC_ROD, BOOMERANG)
 
@@ -208,6 +209,7 @@ class BUY:
         cls.farming = getattr(options, "logic", "") != "casual"
         cls.wallets = bool(getattr(options, "wallets", False))
         cls.start_wallet = 1 if getattr(options, "wallets", False) == "on" else 0
+        cls.wallet_fill = cls.wallets and not cls.farming  # casual: the small and large wallets come full (wallet.asm)
 
     def __init__(self, amount: int) -> None:
         self.amount = amount

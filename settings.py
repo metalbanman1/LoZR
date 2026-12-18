@@ -103,7 +103,7 @@ class Settings:
 Note, not all strings are valid seeds."""),
             Setting('logic', 'Main', 'L', 'Logic', options=[('casual', 'c', 'Casual'), ('', '', 'Normal'), ('hard', 'h', 'Hard'), ('glitched', 'g', 'Glitched'), ('hell', 'H', 'Hell'), ('nologic', 'n', 'No logic')], default='',
                 description="""Affects where items are allowed to be placed.
-[Casual] Same as normal, except that a few more complex options are removed, like removing bushes with powder and killing enemies with powder or bombs.
+[Casual] Same as normal, except that a few more complex options are removed, like removing bushes with powder and killing enemies with powder or bombs. With wallets enabled, wallets are filled when gathered, up to 999.
 [Normal] playable without using any tricks or glitches. Requires nothing to be done outside of normal item usage.
 [Hard] More advanced techniques may be required, but glitches are not. Examples include tricky jumps, killing enemies with only pots and skipping keys with smart routing.
 [Glitched] Advanced glitches and techniques may be required, but extremely difficult or tedious tricks are not required. Examples include Bomb Triggers, Super Jumps and Jesus Jumps.

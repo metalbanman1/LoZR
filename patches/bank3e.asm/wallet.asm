@@ -47,6 +47,20 @@ AddWallet:
     cp   $03
     ret  nc
     inc  [hl]
+#IF WALLET_FILL
+    ; Casual logic: the small and large wallets come full (99, 999 rupees); the tycoon wallet only holds more
+    ld   a, [hl]
+    cp   $03
+    ret  nc
+    ld   hl, $DB5E          ; wRupeeCountLow (BCD)
+    ld   [hl], $99
+    dec  hl
+    dec  a                  ; (the small wallet: $00, the large: $09)
+    jr   z, .high
+    ld   a, $09
+.high:
+    ld   [hl], a
+#ENDIF
     ret
 
 AddRupees1:
