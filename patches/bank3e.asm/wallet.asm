@@ -157,7 +157,12 @@ SwordBeamDamageType:
 SwordDamageType:
     ; a sword hit: boosted by a spin attack, a dash, the red tunic or a piece of power
     ld   e, $00
+#IF LAYERED_HEARTS
+    ld   a, [$DB6D] ; the red mail's power: bit 4 (red or purple, patches/hearts.asm PurpleMail)
+    swap a
+#ELSE
     ld   a, [$DC0F] ; red tunic
+#ENDIF
     ld   hl, $D47C  ; piece of power
     or   [hl]
     and  $01
@@ -194,8 +199,13 @@ SwordDamageTypeMain:
 
     ; Boosts add up: each boost after the first adds the damage of a normal hit (the first is in the table)
     ld   e, $00
+#IF LAYERED_HEARTS
+    ld   a, [$DB6D] ; the red mail's power
+    and  $10
+#ELSE
     ld   a, [$DC0F] ; red tunic
     and  $01
+#ENDIF
     jr   z, .noRedTunic
     inc  e
 .noRedTunic:

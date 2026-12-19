@@ -110,7 +110,8 @@ def addLayeredHearts(rom):
     rom.patch(0x03, 0x2D94, "FA0FDC", "181500")                      # -> jr $6DAB
     # The red mail's power (sword damage, recoil, ...): bit 4 of wTunics, red or purple (hearts.asm PurpleMail)
     rom.patch(0x03, 0x1771, "FA0FDCE601", "FA6DDBE610")              # ld a, [wTunicType] / and 1 -> ld a, [wTunics] / and $10
-    rom.patch(0x03, 0x31A2, "FA0FDCE601", "FA6DDBE610")
+    if rom.banks[0x03][0x31A2:0x31A7] == bytes.fromhex("FA0FDCE601"):  # (with L3/L4 swords: bank $3E SwordDamageType)
+        rom.patch(0x03, 0x31A2, "FA0FDCE601", "FA6DDBE610")
     rom.patch(0x03, 0x316C, "FA0FDCFE012807", "FA6DDBE6102007")      # cp 1 / jr z -> and $10 / jr nz
     rom.patch(0x03, 0x30CD, "FA0FDCFE012809", "FA6DDBE6102009")
     # The phone booth: the tunics in turn as the inventory has them (CycleTunic: not with both mails, purple for good)
