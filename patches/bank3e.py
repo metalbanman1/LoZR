@@ -47,8 +47,12 @@ def addBank3E(rom, seed, settings):
     my_path = os.path.dirname(__file__)
     asm = Assembler()
     asm.processFile(os.path.join(my_path, "bank3e.asm"), "main.asm", base_address=0x4000, bank=0x3E)
-    # 3E:3000-32FF (between the seed and settings at 2F00 and the multiworld flags at 3300): wallets
+    # 3E:3000-32FF (between the seed and settings at 2F00 and the multiworld flags at 3300): wallets, dungeon names
     asm.processFile(os.path.join(my_path, "bank3e.asm"), "wallet.asm", base_address=0x7000, bank=0x3E)
+    # 3E:3620-37FF (between the multiworld flags and the dropped key types): code moved out of the main section
+    asm.processFile(os.path.join(my_path, "bank3e.asm"), "extra.asm", base_address=0x7620, bank=0x3E)
+    # 3E:3E40-3FFF (after the room tables at 3800 and 3B16): enemy sanity (patches/enemydrops.py)
+    asm.processFile(os.path.join(my_path, "bank3e.asm"), "enemies.asm", base_address=0x7E40, bank=0x3E)
     asm.link()
     for section in asm.getSections():
         assert section.bank == 0x3E
@@ -56,10 +60,24 @@ def addBank3E(rom, seed, settings):
             assert len(section.data) <= 0x300, hex(len(section.data))
             rom.banks[section.bank][0x3000:0x3000 + len(section.data)] = section.data
             continue
+        if section.base_address == 0x7620:
+            assert len(section.data) <= 0x1E0, hex(len(section.data))
+            rom.banks[section.bank][0x3620:0x3620 + len(section.data)] = section.data
+            continue
+        if section.base_address == 0x7E40:
+            assert len(section.data) <= 0x1C0, hex(len(section.data))
+            assert not any(rom.banks[section.bank][0x3E40:0x3E40 + len(section.data)])
+            rom.banks[section.bank][0x3E40:0x3E40 + len(section.data)] = section.data
+            continue
         assert section.base_address == 0x4000
         assert len(section.data) < 0x2F00, hex(len(section.data))
         rom.banks[section.bank][0:len(section.data)] = section.data
     # Setup 0x13 entity handler
+    global SWORD_TABLES
+    SWORD_TABLES = (asm.getLabel("SwordClassTable")[0], asm.getLabel("SwordAmountTable")[0])  # patches/swords.py
+    global ITEM_SPRITE_TABLES  # patches/enemydrops.py (the item marker)
+    ITEM_SPRITE_TABLES = {name: asm.getLabel(name)[0] for name in (
+        "ItemSpriteTable", "LargeItemSpriteTable", "ItemMessageTable", "TrapDisguises", "WalletSprites", "RainbowRupeeSprites")}
     addr, bank = asm.getLabel("NightmareMinibossHandler")
     rom.patch(0x20, 0x0000 + 0x13 * 3, "D85903", ASM(f"dw {addr}\ndb {bank}"))
     rom.patch(0x03, 0x0013, "11", "50")  # physics flags

@@ -40,6 +40,22 @@ MainJumpTable:
         dw   RupeeTickFar                         ; 21
         dw   DroppedRupeeRenderFar                ; 22
         dw   DroppedRupeePickFar                  ; 23
+        dw   SwordDamageType                      ; 24 (patches/swords.py)
+        dw   SwordBeamDamageType                  ; 25
+        dw   ArrowDamageType                      ; 26
+        dw   DethlHit                             ; 27
+        dw   PotLift                              ; 28 (patches/pots.py, pots.asm)
+        dw   PotSave                              ; 29
+        dw   PotPick                              ; 2A (droppedKey.py: a dropped key, or a pot's item)
+        dw   DungeonNameOnce                      ; 2B (core.py dungeonNameOnce)
+        dw   EnemyKilled                          ; 2C (patches/enemydrops.py, enemies.asm)
+        dw   EnemyDraw                            ; 2D
+        dw   EnemyRoom                            ; 2E
+        dw   TrapJoypadHook                       ; 2F (patches/traps.py, traps.asm)
+        dw   MazeSolved                           ; 30 (patches/bingo.py: the signpost maze's last sign)
+        dw   WarpLog                              ; 31 (patches/warplog.py)
+        dw   HeartsTickFar                        ; 32 (patches/hearts.py: UpdateHealth's tick)
+        dw   HeartsDrawFar                        ; 33 (LoadHeartsCount)
 
 FreeCameraLoop:
         ; 00:39EE: the entity loop, in the free camera bank (patches/freecamera.py EntityLoop)
@@ -56,6 +72,12 @@ FreeCameraLoop:
 
 CycleTunic:
         ; Next tunic you have: green -> red -> blue -> green (like the phone, patches/phone.py)
+#IF LAYERED_HEARTS
+        ld   a, [$DB6D]
+        and  $03
+        cp   $03
+        ret  z          ; both mails: the purple mail, for good (patches/hearts.py)
+#ENDIF
         ld   a, [$DC0F] ; wTunicType
         ld   hl, $DB6D  ; wCollectedTunics: bit 0 red, bit 1 blue
         inc  a
@@ -98,6 +120,9 @@ StartGameMarinMessage:
         ld   hl, $B010
         ldi  [hl], a ;check counter low
         ldi  [hl], a ;check counter high
+#IF POT_CHECKS
+        call PotNewGame
+#ENDIF
 
         ; Starting items (settings startitem1/startitem2, patches/controls.py setConstants)
         ld   a, START_ITEM_1

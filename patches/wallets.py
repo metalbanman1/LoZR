@@ -39,6 +39,8 @@ WALLET = """
 def setConstants(settings):
     assembler.const("WALLETS", 1 if settings.wallets else 0)
     assembler.const("START_WALLET", 1 if settings.wallets == 'on' else 0)
+    # Casual logic counts no farming: the small and large wallets come full (logic/requirements.py BUY)
+    assembler.const("WALLET_FILL", 1 if settings.wallets and settings.logic == 'casual' else 0)
     assembler.const("WALLET_CODE", CODE_ADDR)
 
 
@@ -107,7 +109,7 @@ def addWallets(rom):
         ret
     """, STUB_ADDR, labels)
     rom.patch(0x02, STUB_ADDR - 0x4000, "00" * (len(stubs) // 2), stubs)
-    assert STUB_ADDR + len(stubs) // 2 <= 0x7D00
+    assert STUB_ADDR + len(stubs) // 2 <= 0x7CEC  # the witch's hut song from there (patches/music.py)
     far_stub = labels["FarStub"]
     tick_stub = labels["TickStub"]
 

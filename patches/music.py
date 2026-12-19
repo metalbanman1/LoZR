@@ -1,6 +1,7 @@
 from assembler import ASM
 import musicData
 import os
+from roomEditor import RoomEditor
 
 
 _LOOPING_MUSIC = (1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
@@ -45,6 +46,135 @@ def randomizeMusic(rom, rnd):
     # Random music in dungeons/caves
     for n in range(0x20):
         rom.banks[0x02][0x100 + n] = rnd.choice(_LOOPING_MUSIC)
+
+
+# Music pack (an MSU-1 pack, played by the LoZR RetroArch core next to the ROM): per Link's Awakening song, the
+# pack's tracks to play (the first the pack has; 100 + n: its "<n>alt" track). Chosen for the user's "cadence" pack
+# (Cadence of Hyrule, numbered 1-76: its "track list.txt"). Versions of one song in a pack's "sync set" (the same loop
+# point and length, on one timeline: 10/11/12 Cave, 70/71/73 Temple of Brainstorms...) are swapped by the core where
+# they are, crossfaded: the 2D rooms (the Pause versions), the caves without enemies, the final boss.
+# Songs not listed are the game's own (jingles, the instruments, the Ballad, Marin, the Mambo, Richard's villa).
+MSU_SONGS = [
+    ((0x01, 0x0D, 0x1A, 0x11, 0x3C, 0x60), (1,)),           # title, file select: Main Menu (Lullaby)
+    ((0x05, 0x1D, 0x31), (5,)),                              # the overworld: Overworld (Yarna Desert: MSU_DESERT)
+    ((0x06,), (28,)),                                        # Tal Tal Mountains: Gerudo Desert
+    ((0x09,), (34,)),                                        # Mysterious Forest: Lost Woods (Peaceful)
+    ((0x08,), (19,)),                                        # the rapids: Minigame
+    ((0x04,), (16,)),                                        # Mabe Village: Kakariko Village
+    ((0x0B,), (64,)),                                        # Animal Village: Deku Village
+    ((0x0A, 0x32, 0x37, 0x57), (42,)),                       # houses: Windmill Hut
+    ((0x1C, 0x1E, 0x24, 0x53), (42,)),                       # waking up, Dream Shrine: Windmill Hut
+    ((0x07, 0x02, 0x3A), (18,)),                             # shops, minigames, the fisherman: Minigame (Peaceful)
+    ((0x33, 0x48), (14,)),                                   # Ulrira, the ghost's house, the witch's hut: Fortune Teller's House
+    ((0x0C,), (61,)),                                        # fairy fountain: Great Fairy Fountain (Pause)
+    ((0x1F,), (52,)),                                        # Southern Face Shrine: Hyrule Castle (Peaceful)
+    ((0x13, 0x51), (53,)),                                   # Kanalet Castle: Hyrule Castle
+    ((0x26,), (11,)),                                        # caves: Cave (MSU_CAVE_CALM without enemies, MSU_2D in 2D)
+    ((0x21,), (12,)),                                        # 2D passages: Cave (Pause) (in a dungeon: its 2D track)
+    ((0x14, 0x52), (70,)),                                   # D1 Tail Cave: Temple of Brainstorms (Peaceful)
+    ((0x15,), (38,)),                                        # D2 Bottle Grotto: Lost Swamp
+    ((0x16,), (22,)),                                        # D3 Key Cavern: Frozen Grotto
+    ((0x17,), (35,)),                                        # D4 Angler's Tunnel: Lost Woods
+    ((0x4B,), (71,)),                                        # D5 Catfish's Maw: Temple of Brainstorms
+    ((0x58,), (48,)),                                        # D6 Face Shrine: Temple of Storms
+    ((0x5B,), (67,)),                                        # D7 Eagle's Tower: Gerudo Arena
+    ((0x5A,), (45,)),                                        # D8 Turtle Rock: Death Mountain
+    ((0x61,), (63,)),                                        # Color Dungeon: The NecroDancer Battle
+    ((0x12,), (74,)),                                        # the Wind Fish's Egg: Synthrova Battle
+    ((0x19, 0x54, 0x5C), (50,)),                             # bosses (in a dungeon: MSU_DUNGEONS)
+    ((0x50,), (25,)),                                        # minibosses (in a dungeon: MSU_DUNGEONS)
+    ((0x39, 0x0E, 0x3E), (25,)),                             # the turtle's head, BowWow kidnapped, the Moblin hideout: Wizzroboe Battle
+    ((0x5D,), (59,)),                                        # the final boss's intro: Ganon Battle
+    ((0x23,), (60,)),                                        # the final boss: Ganon Battle (Organ) (the same set: it takes over)
+    ((0x03,), (13,)),                                        # game over: Game Over Shop
+    ((0x0F, 0x56), (8,)),                                    # a sword: Key Item Acquired
+    ((0x1B, 0x5E, 0x5F), (33,)),                             # an instrument, a boss defeated: Bass Guitar Acquired
+    ((0x59, 0x3F), (1,)),                                    # the Wind Fish: Main Menu (Lullaby)
+    ((0x3D,), (76,)),                                        # the ending: Overworld (Ending)
+]
+MSU_ONCE = {0x0F, 0x56, 0x1B, 0x5E, 0x5F, 0x3D}              # songs whose track plays once
+MSU_DESERT = (27,)                                          # the overworld in Yarna Desert: Gerudo Desert (Peaceful)
+# Per dungeon (D1-D8, the Wind Fish's Egg, the Color Dungeon): its boss, miniboss and 2D room tracks
+MSU_DUNGEONS = [
+    (50, 40, 73),   # D1: Gleeokenspiel, Gohmaracas, Temple of Brainstorms (Pause)
+    (50, 40, 39),   # D2: Lost Swamp (Pause)
+    (50, 40, 23),   # D3: Frozen Grotto (Pause)
+    (50, 40, 36),   # D4: Lost Woods (Pause)
+    (50, 40, 73),   # D5: Temple of Brainstorms (Pause)
+    (50, 40, 49),   # D6: Temple of Storms (Pause)
+    (50, 40, 68),   # D7: Gerudo Arena (Pause)
+    (50, 40, 46),   # D8: Death Mountain (Pause)
+    (0, 0, 74),     # the Wind Fish's Egg: Synthrova Battle
+    (50, 40, 63),   # the Color Dungeon: The NecroDancer Battle
+]
+MSU_2D = 12                                                 # 2D rooms outside dungeons: Cave (Pause)
+MSU_CAVE_CALM = 10                                          # caves without enemies: Cave (Peaceful)
+MSU_BOSS_SONGS = (0x19, 0x54, 0x5C)
+MSU_MINIBOSS_SONGS = (0x50,)
+MSU_PLACE_SONGS = (0x26, 0x21, 0x14, 0x52, 0x15, 0x16, 0x17, 0x4B, 0x58, 0x5B, 0x5A, 0x61, 0x12)  # 2D rooms: the 2D track
+MSU_CAVE_SONGS = (0x26,)                                    # rooms without enemies: the calm track
+MSU_TABLE = (0x1B, 0x3E00)                                  # bank, offset: free (the music options don't use it)
+MSU_SONG_COUNT = 0x62
+
+
+# The witch's hut plays the shop's song: with a music pack it plays Ulrira's (its track: the Fortune Teller)
+MSU_WITCH_HUT_ROOM = 0xA2      # in MAP_SHOP ($0E)
+MSU_WITCH_HUT_STUB = 0x7CEC    # bank 2: free, the end of the wallets' space (patches/wallets.py), before the quick lift's $7D00
+
+
+def _witchHutSong(rom):
+    from assembler import ASM
+    stub = ASM("""
+        ld   e, a
+        ld   d, $00
+        ld   hl, $4100 ; HouseMusicTracks
+        add  hl, de
+        ld   d, [hl]
+        cp   $0E ; MAP_SHOP
+        ret  nz
+        ldh  a, [$FFF6] ; hMapRoom
+        cp   $%02X
+        ret  nz
+        ld   d, $33 ; MUSIC_ULRIRA
+        ret
+    """ % MSU_WITCH_HUT_ROOM, MSU_WITCH_HUT_STUB)
+    start = MSU_WITCH_HUT_STUB - 0x4000
+    stub = bytes.fromhex(stub.decode())
+    assert all(b == 0 for b in rom.banks[0x02][start:start + len(stub)]), "bank 2 space for the witch's hut song is not free"
+    rom.banks[0x02][start:start + len(stub)] = stub
+    rom.patch(0x02, 0x018C, "5F16002100411956", ASM("call $%04X" % MSU_WITCH_HUT_STUB), fill_nop=True)
+
+
+def writeMusicPackTable(rom):
+    """The song choices for a music pack, where the LoZR core finds them (by the magic): "LoZRMSU2", then per song 3
+    tracks and flags (1: plays once, 2: Yarna Desert's first, 4: its dungeon's boss track first, 8: its miniboss
+    track first, 16: in a 2D room the 2D track first, 32: in a room without enemies the calm track first); the
+    desert's 3 tracks (and 0); per dungeon (D1-D8, the egg, the Color Dungeon) its boss, miniboss and 2D tracks (and
+    0); the 2D track outside dungeons and the calm track (and 0, 0); a bit per room $100-$2FF: no enemies.
+    After the enemies are placed (the enemizer)."""
+    from patches.enemizer import ENEMIES
+    rows = [[0, 0, 0, 0] for _ in range(MSU_SONG_COUNT)]
+    for songs, tracks in MSU_SONGS:
+        for song in songs:
+            rows[song][:len(tracks)] = list(tracks)
+            rows[song][3] = (1 if song in MSU_ONCE else 0) | (2 if song in (0x05, 0x1D, 0x31) else 0) \
+                | (4 if song in MSU_BOSS_SONGS else 0) | (8 if song in MSU_MINIBOSS_SONGS else 0) \
+                | (16 if song in MSU_PLACE_SONGS else 0) | (32 if song in MSU_CAVE_SONGS else 0)
+    calm = bytearray(64)
+    for room in range(0x100, 0x300):
+        try:
+            entities = RoomEditor(rom, room).entities
+        except IndexError:  # (indoor B has fewer rooms)
+            continue
+        if not any(e in ENEMIES for x, y, e in entities):
+            calm[(room - 0x100) >> 3] |= 1 << (room & 7)
+    _witchHutSong(rom)
+    data = b"LoZRMSU2" + bytes(b for row in rows for b in row) + bytes((list(MSU_DESERT) + [0, 0, 0])[:3] + [0])
+    data += bytes(b for d in MSU_DUNGEONS for b in (*d, 0)) + bytes([MSU_2D, MSU_CAVE_CALM, 0, 0]) + bytes(calm)
+    assert len(data) == 512
+    bank, offset = MSU_TABLE
+    assert all(b == 0 for b in rom.banks[bank][offset:offset + len(data)]), "music pack table: the space is not free"
+    rom.banks[bank][offset:offset + len(data)] = data
 
 
 def noMusic(rom):

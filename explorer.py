@@ -1,4 +1,4 @@
-from locations.items import KEYRING_SIZE
+from locations.items import KEYRING_SIZE, WALLET, WALLET_CAPS, RUPOORS
 from logic.requirements import AND, OR, COUNT, FOUND, BUY, rupeeCost, walletCap
 from checkMetadata import checkMetadataTable
 
@@ -8,6 +8,7 @@ class Explorer:
         self.__inventory = {}
         self.__visited = set()
         self.__todo = []
+        self.__pending_wallets = 0  # wallets found but not counted yet (visit)
 
     def getAccessableLocations(self):
         return self.__visited
@@ -26,8 +27,20 @@ class Explorer:
 
     def visit(self, location):
         self._visit(location)
-        while self._process():
-            pass
+        while True:
+            while self._process():
+                pass
+            if not self.__pending_wallets:
+                break
+            # A wallet found while exploring counts only once nothing else can be reached without it: the rupees a
+            # player could pick up before finding it were counted with the smaller wallet (lost without one)
+            self.__pending_wallets -= 1
+            self.__inventory[WALLET] = self.__inventory.get(WALLET, 0) + 1
+            level = self.__inventory[WALLET] + BUY.start_wallet
+            if BUY.wallet_fill and level < len(WALLET_CAPS) - 1:
+                # (casual: the small and large wallets come full, the tycoon wallet only holds more)
+                held = self.__inventory.get("RUPEES", 0) - self.__inventory.get("RUPEES_SPENT", 0)
+                self.__inventory["RUPEES"] = self.__inventory.get("RUPEES", 0) + max(0, WALLET_CAPS[level] - held)
 
     def _visit(self, location):
         assert location not in self.__visited
@@ -59,13 +72,22 @@ class Explorer:
             return
         if item.startswith("RUPEES_") or item == "MAX_RUPEES":
             if BUY.wallets and pickup:
-                # Rupees found while exploring that the wallet can't hold are lost: count them as if the wallet was
-                # empty (max rupees fill it)
+                # Rupees found while exploring that the wallet can't hold are lost (all of them without a wallet):
+                # count them as if the wallet was empty (max rupees fill it). The wallets found count only once
+                # nothing else can be reached without them (visit)
                 cap = walletCap(self.__inventory)
-                value = cap if item == "MAX_RUPEES" else min(int(item[7:]), cap)
+                value = (cap if item == "MAX_RUPEES" else min(int(item[7:]), cap)) * count
             else:
-                value = 0 if item == "MAX_RUPEES" else int(item[7:])
-            self.__inventory["RUPEES"] = self.__inventory.get("RUPEES", 0) + value * count
+                value = 0 if item == "MAX_RUPEES" else int(item[7:]) * count
+            self.__inventory["RUPEES"] = self.__inventory.get("RUPEES", 0) + value
+        elif item == WALLET and BUY.wallets and pickup:
+            self.__pending_wallets += count
+        elif item in RUPOORS and pickup:
+            # a rupoor: its amount, whenever it is found (count it as spent; Casual may farm some of it back, BUY)
+            loss = RUPOORS[item] * count
+            self.__inventory["RUPEES_SPENT"] = self.__inventory.get("RUPEES_SPENT", 0) + loss
+            self.__inventory["RUPOOR_LOSS"] = self.__inventory.get("RUPOOR_LOSS", 0) + loss
+            self.__inventory[item] = self.__inventory.get(item, 0) + count
         elif item.startswith("KEYRING"):
             # A key ring is all the small keys of its dungeon
             key = "KEY" + item[7:]

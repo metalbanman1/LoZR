@@ -115,6 +115,78 @@ MINIGAMES_AND_TRADES = {
 }
 
 # The Maku Tree's rooms (one per stage; lozr-oracles-disasm keeps it at its first stage until its item is picked up)
+# Fixed dig spots that LoZR adds (lozr-oracles-disasm: interactionCode6b's ore chunk and ring dig spots; the item
+# comes out when the spot is dug): slot name, room, item name (for the logic and the spoiler), original treasure,
+# subid. The ring spots give a random ring in the original game: here a fixed one stands for it, as in the
+# Archipelago world for Seasons.
+DIG_SPOTS = {
+    "seasons": [
+        ("subrosia temple dig spot", 0x13a, "ore chunks, 50", "TREASURE_ORE_CHUNKS", 0x00),
+        ("subrosia northern volcanoes dig spot", 0x107, "ore chunks, 50", "TREASURE_ORE_CHUNKS", 0x00),
+        ("subrosia hot bath dig spot", 0x106, "ore chunks, 50", "TREASURE_ORE_CHUNKS", 0x00),
+        ("subrosia market portal dig spot", 0x157, "ore chunks, 50", "TREASURE_ORE_CHUNKS", 0x00),
+        ("subrosia hard-working subrosian dig spot", 0x147, "ore chunks, 50", "TREASURE_ORE_CHUNKS", 0x00),
+        ("subrosia d8 portal dig spot", 0x120, "ore chunks, 50", "TREASURE_ORE_CHUNKS", 0x00),
+        ("subrosia western volcanoes dig spot", 0x142, "ore chunks, 50", "TREASURE_ORE_CHUNKS", 0x00),
+        ("spool swamp dig spot", 0x082, "armor ring L-2", "TREASURE_RING", 0x0b),
+        ("subrosian wilds dig spot", 0x140, "power ring L-1", "TREASURE_RING", 0x0e),
+    ],
+    "ages": [],
+}
+
+# The essences on their pedestals (lozr-oracles-disasm: interactionCode7f, lozr.lozrEssencePedestal): slot name,
+# room, item name (for the logic and the spoiler), which essence. With the Essences setting, the essences are
+# items like the others and the pedestals hold random items.
+ESSENCES = {
+    "seasons": [("d%d essence" % (n + 1), room, item, n) for n, (room, item) in enumerate([
+        (0x413, "fertile soil"), (0x42c, "gift of time"), (0x440, "bright sun"), (0x460, "soothing rain"),
+        (0x488, "nurturing warmth"), (0x398, "blowing wind"), (0x54f, "seed of life"), (0x55f, "changing seasons")])],
+    "ages": [("d%d essence" % (n + 1), room, item, n) for n, (room, item) in enumerate([
+        (0x411, "eternal spirit"), (0x438, "ancient wood"), (0x449, "echoing howl"), (0x469, "burning flame"),
+        (0x4b8, "sacred soil"), (0x537, "lonely peak"), (0x561, "rolling sea"), (0x577, "falling star")])],
+}
+
+# Maple's special drops (lozr-oracles-disasm: lozr.lozrMapleSpecialDrop): once her heart piece is taken, the first
+# item she drops in each encounter is the next of these that holds its item. Her ring drops are random rings of a
+# tier in the original game: here a fixed one of that tier stands for each.
+MAPLE_DROPS = [("maple gasha seed drop", SPECIAL_GROUP | 0x11, "gasha seed", "TREASURE_GASHA_SEED", 0x01),
+               ("maple ring drop", SPECIAL_GROUP | 0x12, "heart ring L-2", "TREASURE_RING", 0x14),
+               ("maple rare ring drop", SPECIAL_GROUP | 0x13, "maple's ring", "TREASURE_RING", 0x0f),
+               ("maple potion drop", SPECIAL_GROUP | 0x14, "potion", "TREASURE_POTION", 0x00)]
+
+# The gasha nuts (lozr-oracles-disasm: lozr.lozrGashaNut): the 1st to 16th nut harvested, in any spot, but the
+# 2nd (the "gasha heart piece" slot). The prizes are random in the original game (the 1st a tier-3 ring): here a
+# ring of its own stands for each.
+GASHA_NUT_RINGS = {
+    "seasons": ["blue holy ring", "power ring L-2", "power ring L-3", "armor ring L-1", "armor ring L-3", "red ring",
+                "blue ring", "green ring", "expert's ring", "pegasus ring", "toss ring", "heart ring L-1",
+                "swimmer's ring", "charge ring", "light ring L-1"],
+    "ages": ["blue holy ring", "power ring L-3", "armor ring L-2", "armor ring L-3", "red ring", "green ring",
+             "expert's ring", "blast ring", "rang ring L-1", "steadfast ring", "heart ring L-1", "swimmer's ring",
+             "charge ring", "light ring L-2", "bomber's ring"],
+}
+
+
+def _ringId(name):
+    import yaml
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "logic", "ring_list.yaml"), encoding="utf-8") as f:
+        return yaml.safe_load(f).index(name)
+
+
+GASHA_NUTS = {game: [("gasha nut %d" % n, SPECIAL_GROUP | (0x20 + n), ring, "TREASURE_RING", _ringId(ring))
+                     for n, ring in zip([1] + list(range(3, 17)), rings)]
+              for game, rings in GASHA_NUT_RINGS.items()}
+
+# The slots LoZR adds that hold an item named here: name, room, item name (for the logic and the spoiler),
+# original treasure, subid, setting
+EXTRA_SLOTS = {
+    game: [(name, room, item, treasure, subid, "dig") for name, room, item, treasure, subid in DIG_SPOTS[game]] +
+          [(name, room, item, "TREASURE_ESSENCE", n, "essences") for name, room, item, n in ESSENCES[game]] +
+          [(name, room, item, treasure, subid, "maple") for name, room, item, treasure, subid in MAPLE_DROPS] +
+          [(name, room, item, treasure, subid, "gasha") for name, room, item, treasure, subid in GASHA_NUTS[game]]
+    for game in ("ages", "seasons")
+}
+
 MAKU_TREE_ROOMS = {"seasons": [0x20b, 0x20c, 0x22b, 0x22c, 0x22d, 0x25b, 0x25c, 0x25d, 0x27b]}
 
 _BOSSES = {
@@ -147,7 +219,8 @@ SCRIPT_SLOTS = {
         ("hidden tokay cave", 0x5e9, "TREASURE_SHIELD", 0x01, "npcgifts"),
         ("maku tree", 0x038, "TREASURE_SEED_SATCHEL", 0x02, "npcgifts"),
         ("south shore dirt", 0x098, "TREASURE_RICKY_GLOVES", 0x00, "dig"),
-    ] + MINIGAMES_AND_TRADES["ages"] + STANDING["ages"],
+    ] + MINIGAMES_AND_TRADES["ages"] + STANDING["ages"] + [
+        (name, room, treasure, subid, setting) for name, room, item, treasure, subid, setting in EXTRA_SLOTS["ages"]],
     "seasons": [("d%d boss" % (n + 1), room, "TREASURE_HEART_CONTAINER", 0x00, "heartpieces") for n, room in enumerate(_BOSSES["seasons"])] + [
         (name, room, "TREASURE_HEART_PIECE", 0x00, "heartpieces") for name, room in HEART_PIECES["seasons"]] + [
         (name, room, "TREASURE_HEART_PIECE", subid, "heartpieces") for name, room, subid in GIVEN_HEART_PIECES["seasons"]] + [
@@ -167,9 +240,11 @@ SCRIPT_SLOTS = {
         ("subrosian dance hall", 0x395, "TREASURE_BOOMERANG", 0x00, "npcgifts"),
         ("subrosian smithy", 0x397, "TREASURE_SHIELD", 0x01, "npcgifts"),
         ("subrosia seaside", 0x166, "TREASURE_STAR_ORE", 0x00, "dig"),
+    ] + [
         ("temple of seasons", 0x3ac, "TREASURE_ROD_OF_SEASONS", 0x07, "npcgifts"),
     ] + [("maku tree", room, "TREASURE_GNARLED_KEY", 0x00, "npcgifts") for room in MAKU_TREE_ROOMS["seasons"]] + [
-    ] + STANDING["seasons"],
+    ] + STANDING["seasons"] + [
+        (name, room, treasure, subid, setting) for name, room, item, treasure, subid, setting in EXTRA_SLOTS["seasons"]],
 }
 SCRIPT_SLOT_SIZE = 6  # group, room, original treasure, new treasure, new subid, graphics of the new item
 

@@ -1,8 +1,594 @@
 diff --git a/Core/display.c b/Core/display.c
-index 47887d9..72f975f 100644
+index 47887d9..f4dc2e6 100644
 --- a/Core/display.c
 +++ b/Core/display.c
-@@ -1641,6 +1641,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+@@ -92,7 +92,15 @@ static const GB_fifo_item_t *fifo_pop(GB_fifo_t *fifo)
+     return ret;
+ }
+ 
+-static void fifo_push_bg_row(GB_fifo_t *fifo, uint8_t lower, uint8_t upper, uint8_t palette, bool bg_priority, bool flip_x)
++/* LoZR command 12: the colour set of pixel x (0-7, on screen) of a BG tile with these attributes */
++static inline uint8_t lozr_split_set(const GB_gameboy_t *gb, uint8_t attributes, unsigned x)
++{
++    if (unlikely(gb->lozr_split && (attributes & 0x10) && x >= 4)) return gb->lozr_split_pal[attributes & 7];
++    return attributes & 7;
++}
++
++static void fifo_push_bg_row(GB_fifo_t *fifo, uint8_t lower, uint8_t upper, uint8_t palette, bool bg_priority, bool flip_x,
++                             uint8_t palette_right /* (LoZR command 12: pixels 4-7) */)
+ {
+     assert(fifo->size == 0);
+     fifo->size = 8;
+@@ -100,7 +108,7 @@ static void fifo_push_bg_row(GB_fifo_t *fifo, uint8_t lower, uint8_t upper, uint
+         unrolled for (unsigned i = 0; i < 8; i++) {
+             fifo->fifo[i] = (GB_fifo_item_t) {
+                 (lower >> 7) | ((upper >> 7) << 1),
+-                palette,
++                i < 4? palette : palette_right,
+                 0,
+                 bg_priority,
+             };
+@@ -112,7 +120,7 @@ static void fifo_push_bg_row(GB_fifo_t *fifo, uint8_t lower, uint8_t upper, uint
+         unrolled for (unsigned i = 0; i < 8; i++) {
+             fifo->fifo[i] = (GB_fifo_item_t) {
+                 (lower & 1) | ((upper & 1) << 1),
+-                palette,
++                i < 4? palette : palette_right,
+                 0,
+                 bg_priority,
+             };
+@@ -616,6 +624,10 @@ static void add_object_from_index(GB_gameboy_t *gb, unsigned index)
+     }
+ 
+     if (unlikely(gb->n_visible_objs == 10)) return;
++
++    /* LoZR free camera: sprites moved by the camera can reach the status bar (the window from WY down) */
++    if (unlikely(gb->lozr_hud_clip) && (gb->io_registers[GB_IO_LCDC] & GB_LCDC_WIN_ENABLE) &&
++        gb->io_registers[GB_IO_WY] >= 100 && gb->current_line >= gb->io_registers[GB_IO_WY]) return;
+     
+     /* TODO: It appears that DMA blocks PPU access to OAM, but it needs verification. */
+     if (unlikely(GB_is_dma_active(gb) && (gb->halted || gb->stopped))) {
+@@ -650,6 +662,188 @@ static void add_object_from_index(GB_gameboy_t *gb, unsigned index)
+     }
+ }
+ 
++/* LoZR per-room BG. The room table (command 8): 8 bytes a room: its 64 bytes of BG palettes (ROM bank, address),
++   its tileset's 0x200 bytes (bank, high byte of the address; bank 0: none, the VRAM's), its animated tiles group
++   (4 frames of 0x40 bytes: bank, high byte; bank 0: none), the tileset's length in 0x100 bytes (0: 0x200; indoors
++   0x100: VRAM $9000-$90FF). Taken when the game writes SCX (the render loop, with
++   hBaseScrollX/Y and the scroll of this frame), for the 3x3 rooms around the one at the origin. */
++static const uint8_t *lozr_rom(GB_gameboy_t *gb, uint8_t bank, uint16_t addr, unsigned size)
++{
++    if (!bank || addr < 0x4000 || addr >= 0x8000) return NULL;
++    size_t at = (size_t)bank * 0x4000 + (addr - 0x4000);
++    return at + size <= gb->rom_size? gb->rom + at : NULL;
++}
++
++static void lozr_mix(GB_gameboy_t *gb, unsigned a, unsigned b);
++
++void GB_lozr_rooms_latch(GB_gameboy_t *gb)
++{
++    typeof(gb->lozr_rm) *rm = &gb->lozr_rm;
++    rm->on = false;
++    if (!gb->cgb_mode) return;
++    const uint8_t *table = lozr_rom(gb, rm->pending[4], rm->pending[2] | rm->pending[3] << 8, 256 * 8);
++    if (!table) return;
++    rm->base_x = gb->hram[0x96 - 0x80];
++    rm->base_y = gb->hram[0x97 - 0x80];
++    int8_t cx = gb->io_registers[GB_IO_SCX] - rm->base_x, cy = gb->io_registers[GB_IO_SCY] - rm->base_y;
++    rm->side_x = cx > 0? 1 : cx < 0? -1 : 0;
++    rm->side_y = cy > 0? 1 : cy < 0? -1 : 0;
++    uint8_t center = rm->pending[1];
++    const uint8_t *c = table + center * 8;
++    /* a fade of the hardware's palettes (to white: + k, to black: - k, per channel): the other rooms' too */
++    int up = 0, down = 0;
++    const uint8_t *own = lozr_rom(gb, c[0], c[1] | c[2] << 8, 64);
++    if (own) {
++        for (unsigned i = 0; i < 32; i++) {
++            uint16_t a = own[i * 2] | own[i * 2 + 1] << 8;
++            uint16_t b = gb->background_palettes_data[i * 2] | gb->background_palettes_data[i * 2 + 1] << 8;
++            for (unsigned s = 0; s < 15; s += 5) {
++                int ca = (a >> s) & 31, cb = (b >> s) & 31;
++                if (cb > ca && cb - ca > up) up = cb - ca;
++                if (cb < ca && ca - cb > down) down = ca - cb;
++            }
++        }
++        if (up && down) up = down = 0;
++        for (unsigned i = 0; i < 32 && (up || down); i++) {
++            uint16_t a = own[i * 2] | own[i * 2 + 1] << 8;
++            uint16_t b = gb->background_palettes_data[i * 2] | gb->background_palettes_data[i * 2 + 1] << 8;
++            for (unsigned s = 0; s < 15; s += 5) {
++                int ca = (a >> s) & 31, cb = (b >> s) & 31;
++                int want = up? (ca + up > 31? 31 : ca + up) : (ca < down? 0 : ca - down);
++                if (cb != want) up = down = 0;
++            }
++        }
++    }
++    /* the animated tiles in VRAM: which group's frame (one of the window's rooms') */
++    const uint8_t *loaded = NULL;
++    unsigned frame = 0;
++    for (unsigned q = 0; q < 9 && !loaded; q++) {
++        int x = (center & 0x0F) + (int)(q % 3) - 1, y = (center >> 4) + (int)(q / 3) - 1;
++        if (x < 0 || x > 15 || y < 0 || y > 15) continue;
++        const uint8_t *d = table + (y * 16 + x) * 8;
++        const uint8_t *page = lozr_rom(gb, d[5], d[6] << 8, 0x100);
++        if (!page) continue;
++        for (unsigned f = 0; f < 4; f++) {
++            if (!memcmp(page + f * 0x40, gb->vram + 0x16C0, 0x40)) {
++                loaded = page;
++                frame = f;
++                break;
++            }
++        }
++    }
++    for (unsigned i = 0; i < 32; i++) {
++        uint16_t b = gb->background_palettes_data[i * 2] | gb->background_palettes_data[i * 2 + 1] << 8;
++        for (unsigned q = 0; q < 9; q++) rm->c15[q][i] = b;
++    }
++    for (unsigned q = 0; q < 9; q++) {
++        int x = (center & 0x0F) + (int)(q % 3) - 1, y = (center >> 4) + (int)(q / 3) - 1;
++        rm->pal[q] = false;
++        rm->tiles[q] = rm->anim[q] = NULL;
++        if (x < 0 || x > 15 || y < 0 || y > 15) continue;
++        const uint8_t *d = table + (y * 16 + x) * 8;
++        unsigned length = d[7]? d[7] * 0x100 : 0x200;
++        if (length > 0x200) length = 0x200;
++        rm->tiles[q] = lozr_rom(gb, d[3], d[4] << 8, length);
++        rm->tiles_end[q] = 0x1000 + length;
++        const uint8_t *page = lozr_rom(gb, d[5], d[6] << 8, 0x100);
++        if (loaded && page && page != loaded) rm->anim[q] = page + frame * 0x40;
++        const uint8_t *pal = lozr_rom(gb, d[0], d[1] | d[2] << 8, 64);
++        if (q == 4 || !pal || (own && !memcmp(pal, own, 64))) continue;
++        rm->pal[q] = true;
++        for (unsigned i = 0; i < 32; i++) {
++            uint16_t a = pal[i * 2] | pal[i * 2 + 1] << 8, b = 0;
++            for (unsigned s = 0; s < 15; s += 5) {
++                int v = (a >> s) & 31;
++                v = up? (v + up > 31? 31 : v + up) : (v < down? 0 : v - down);
++                b |= v << s;
++            }
++            rm->c15[q][i] = b;
++            rm->rgb[q][i] = GB_convert_rgb15(gb, b, false);
++        }
++    }
++    /* the blend: per screen column, the share of the room on the side the view looks to (0-16) */
++    rm->blend = rm->pending[5] & 3;
++    rm->blend_w = (rm->pending[5] >> 4) * 8;
++    if (!rm->blend_w) rm->blend_w = 16;
++    if (rm->blend) {
++        for (unsigned axis = 0; axis < 2; axis++) {
++            int side = axis? rm->side_y : rm->side_x, cam = axis? cy : cx, size = axis? 128 : 160;
++            unsigned n = axis? 144 : 160;
++            uint8_t *out = axis? rm->wy : rm->wx;
++            int line = side > 0? size - cam : -cam; /* the screen position of the room line */
++            int whole = side? (cam < 0? -cam : cam) * 32 / size : 0; /* (twice 16 * the side room's share) */
++            for (unsigned p = 0; p < n; p++) {
++                int share = 0;  /* 16 * the side room's weight */
++                if (side) {
++                    int d = (side > 0? (int)p * 2 + 1 - line * 2 : line * 2 - (int)p * 2 - 1) + rm->blend_w * 2;
++                    int grad = d <= 0? 0 : d >= rm->blend_w * 4? 32 : d * 32 / (rm->blend_w * 4);
++                    share = rm->blend == 1? grad : rm->blend == 2? whole : (grad + whole) / 2;
++                    share = (share + 1) / 2;
++                }
++                out[p] = share;
++            }
++        }
++        memset(rm->mix_ok, 0, sizeof(rm->mix_ok));
++    }
++    rm->on = true;
++    if (rm->blend == 2) {
++        lozr_mix(gb, rm->wx[0], rm->wy[0]);
++        rm->whole = rm->mix[rm->wx[0]][rm->wy[0]];
++    }
++}
++
++/* the colours at blend shares a (horizontal) and b (vertical) of the side rooms */
++static void lozr_mix(GB_gameboy_t *gb, unsigned a, unsigned b)
++{
++    typeof(gb->lozr_rm) *rm = &gb->lozr_rm;
++    unsigned q10 = 4 + rm->side_x, q01 = 4 + rm->side_y * 3, q11 = q10 + rm->side_y * 3;
++    unsigned w00 = (16 - a) * (16 - b), w10 = a * (16 - b), w01 = (16 - a) * b, w11 = a * b;
++    for (unsigned i = 0; i < 32; i++) {
++        uint16_t c = 0;
++        for (unsigned s = 0; s < 15; s += 5) {
++            unsigned v = ((rm->c15[4][i] >> s) & 31) * w00 + ((rm->c15[q10][i] >> s) & 31) * w10 +
++                         ((rm->c15[q01][i] >> s) & 31) * w01 + ((rm->c15[q11][i] >> s) & 31) * w11;
++            c |= ((v + 128) >> 8) << s;
++        }
++        rm->mix[a][b][i] = GB_convert_rgb15(gb, c, false);
++    }
++    rm->mix_ok[a][b] = true;
++}
++
++/* the colour of a BG pixel of window room q at screen (x, y): palette index idx (palette * 4 + colour) */
++static inline uint32_t lozr_colour(GB_gameboy_t *gb, unsigned q, unsigned idx, unsigned x, unsigned y)
++{
++    typeof(gb->lozr_rm) *rm = &gb->lozr_rm;
++    if (!rm->blend) return rm->pal[q]? rm->rgb[q][idx] : gb->background_palettes_rgb[idx];
++    if (rm->blend == 2) return rm->whole[idx];
++    unsigned a = rm->wx[x < 160? x : 159], b = rm->wy[y < 144? y : 143];
++    if (!rm->mix_ok[a][b]) lozr_mix(gb, a, b);
++    return rm->mix[a][b][idx];
++}
++
++/* the window room (0-8) of a BG map tile (tile_x, pixel row y) */
++static inline unsigned lozr_room_of(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t y)
++{
++    uint8_t rx = tile_x * 8 - gb->lozr_rm.base_x, ry = y - gb->lozr_rm.base_y;
++    int dx = rx < 160? 0 : gb->lozr_rm.side_x, dy = ry < 128? 0 : gb->lozr_rm.side_y;
++    return (dx + 1) + (dy + 1) * 3;
++}
++
++/* the tile data byte at VRAM address (bank 0 tile data) for window room q */
++static inline uint8_t lozr_tile_byte(const GB_gameboy_t *gb, unsigned q, uint16_t address, uint8_t vram_value)
++{
++    if (address >= 0x1000 && address < gb->lozr_rm.tiles_end[q] && gb->lozr_rm.tiles[q]) return gb->lozr_rm.tiles[q][address - 0x1000];
++    if (address >= 0x16C0 && address < 0x1700 && gb->lozr_rm.anim[q]) return gb->lozr_rm.anim[q][address - 0x16C0];
++    return vram_value;
++}
++
++/* LoZR: a pixel of the frame where no sprite shows (lozr_hide: a dialog box) */
++static inline bool lozr_hidden(GB_gameboy_t *gb, unsigned x, unsigned y)
++{
++    return gb->lozr_hide[2] && x >= gb->lozr_hide[0] && x < gb->lozr_hide[2] &&
++           y >= gb->lozr_hide[1] && y < gb->lozr_hide[3];
++}
++
+ static void render_pixel_if_possible(GB_gameboy_t *gb)
+ {
+     const GB_fifo_item_t *fifo_item = NULL;
+@@ -674,10 +868,12 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
+         fifo_item = fifo_pop(&gb->bg_fifo);
+     }
+     bg_priority = fifo_item->bg_priority;
++    bool lozr_tile_priority = fifo_item->bg_priority;
+     
+     if (fifo_size(&gb->oam_fifo)) {
+         oam_fifo_item = fifo_pop(&gb->oam_fifo);
+-        if (oam_fifo_item->pixel && (gb->io_registers[GB_IO_LCDC] & GB_LCDC_OBJ_EN) && unlikely(!gb->objects_disabled)) {
++        if (oam_fifo_item->pixel && (gb->io_registers[GB_IO_LCDC] & GB_LCDC_OBJ_EN) && unlikely(!gb->objects_disabled) &&
++            !lozr_hidden(gb, gb->lcd_x, gb->current_line)) {
+             draw_oam = true;
+             bg_priority |= oam_fifo_item->bg_priority;
+         }
+@@ -760,6 +956,10 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
+         else if (gb->cgb_palettes_ppu_blocked) {
+             *dest = gb->rgb_encode_callback(gb, 0, 0, 0);
+         }
++        else if (fifo_item->palette & 8) { /* LoZR per-room BG */
++            *dest = lozr_colour(gb, fifo_item->palette >> 4, (fifo_item->palette & 7) * 4 + pixel, gb->lcd_x,
++                                gb->current_line);
++        }
+         else {
+             *dest = gb->background_palettes_rgb[fifo_item->palette * 4 + pixel];
+         }
+@@ -795,10 +995,124 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
+         }
+     }
+     
++    if (gb->current_line < LINES && gb->lcd_x < WIDTH) {
++        if (gb->cgb_mode && !(gb->io_registers[GB_IO_LCDC] & GB_LCDC_BG_EN)) lozr_tile_priority = false;
++        gb->lozr_px[gb->current_line * WIDTH + gb->lcd_x] = ((bg_enabled && fifo_item->pixel)? 1 : 0) |
++                                                             (lozr_tile_priority? 2 : 0) | (draw_oam? 4 : 0);
++    }
++    
+     gb->position_in_line++;
+     gb->lcd_x++;
+ }
+ 
++/* LoZR extra sprites (lozr_ext_show, 8x16 or 8x8 like the real ones): drawn over the finished frame, under the real
++   sprites and behind BG colours 1-3 where the BG or the sprite asks for it, not on the status bar (lozr_hud_clip) */
++static void lozr_overlay(GB_gameboy_t *gb)
++{
++    if (!gb->lozr_ext_show_n || !gb->cgb_mode || gb->sgb || !gb->screen) return;
++    if (!(gb->io_registers[GB_IO_LCDC] & GB_LCDC_OBJ_EN)) return;
++    unsigned height = (gb->io_registers[GB_IO_LCDC] & GB_LCDC_OBJ_SIZE)? 16 : 8;
++    unsigned last_line = LINES;
++    if (gb->lozr_hud_clip && (gb->io_registers[GB_IO_LCDC] & GB_LCDC_WIN_ENABLE) && gb->io_registers[GB_IO_WY] >= 100) {
++        last_line = gb->io_registers[GB_IO_WY];
++    }
++    uint32_t *screen = gb->screen;
++    unsigned pitch = WIDTH;
++    if (gb->border_mode == GB_BORDER_ALWAYS) {
++        screen += (BORDERED_WIDTH - WIDTH) / 2 + (BORDERED_HEIGHT - LINES) / 2 * BORDERED_WIDTH;
++        pitch = BORDERED_WIDTH;
++    }
++    for (int i = gb->lozr_ext_show_n - 1; i >= 0; i--) { /* the first ones on top */
++        const uint8_t *s = gb->lozr_ext_show + i * 6;
++        int top = s[0] - 16, left = s[1] - 8;
++        uint8_t tile = s[2], attr = s[3];
++        if (height == 16) tile &= 0xFE;
++        for (unsigned row = 0; row < height; row++) {
++            int y = top + row;
++            if (y < 0 || y >= (int)last_line) continue;
++            unsigned r = (attr & 0x40)? height - 1 - row : row;
++            const uint8_t *data = gb->vram + ((attr & 0x08)? 0x2000 : 0) + tile * 16 + r * 2;
++            if (s[4]) { /* its sprite sheet is not in VRAM: from the ROM, where the game loads it from */
++                const uint8_t *cfg = gb->lozr_sheet_cfg;
++                uint16_t table = cfg[7] | cfg[8] << 8;
++                if (table + 4u > gb->rom_size) continue;
++                uint8_t bank = gb->rom[table + (s[5] >> 6)];
++                if (bank) bank |= cfg[9];
++                size_t at = (size_t)bank * 0x4000 + (s[5] & 0x3F) * 0x100 + (tile & 0x0F) * 16 + r * 2;
++                if (at + 2 > gb->rom_size) continue;
++                data = gb->rom + at;
++            }
++            for (unsigned px = 0; px < 8; px++) {
++                int x = left + px;
++                if (x < 0 || x >= WIDTH) continue;
++                unsigned bit = (attr & 0x20)? px : 7 - px;
++                uint8_t colour = ((data[0] >> bit) & 1) | (((data[1] >> bit) & 1) << 1);
++                if (!colour) continue;
++                uint8_t info = gb->lozr_px[y * WIDTH + x];
++                if (info & 4) continue;
++                if (lozr_hidden(gb, x, y)) continue;
++                if ((info & 1) && ((info & 2) || (attr & 0x80))) continue;
++                screen[y * pitch + x] = gb->object_palettes_rgb[(attr & 7) * 4 + colour];
++            }
++        }
++    }
++}
++
++/* LoZR dialog box: with the camera on, the game draws its box in the window map (rows 8 and on) and not in the
++   world's map; draw those rows at the box's place on the screen, over everything */
++static void lozr_dialog_overlay(GB_gameboy_t *gb)
++{
++    uint8_t mask = gb->lozr_dialog[0];
++    if (!mask || !gb->cgb_mode || gb->sgb || !gb->screen) return;
++    uint32_t *screen = gb->screen;
++    unsigned pitch = WIDTH;
++    if (gb->border_mode == GB_BORDER_ALWAYS) {
++        screen += (BORDERED_WIDTH - WIDTH) / 2 + (BORDERED_HEIGHT - LINES) / 2 * BORDERED_WIDTH;
++        pitch = BORDERED_WIDTH;
++    }
++    bool signed_tiles = !(gb->io_registers[GB_IO_LCDC] & GB_LCDC_TILE_SEL);
++    for (unsigned i = 0; i < 5; i++) {
++        if (!(mask & (1 << i))) continue;
++        unsigned row = gb->lozr_dialog[1] + i;
++        if (row >= LINES / 8) continue;
++        unsigned map = 0x1C00 + ((row + gb->lozr_dialog[2]) & 31) * 32;
++        for (unsigned col = 1; col <= 18; col++) {
++            uint8_t tile = gb->vram[map + col], attr = gb->vram[0x2000 + map + col];
++            unsigned base = signed_tiles? 0x1000 + (int8_t)tile * 16 : tile * 16;
++            if (attr & 0x08) base += 0x2000;
++            for (unsigned y = 0; y < 8; y++) {
++                const uint8_t *data = gb->vram + base + ((attr & 0x40)? 7 - y : y) * 2;
++                for (unsigned px = 0; px < 8; px++) {
++                    unsigned bit = (attr & 0x20)? px : 7 - px;
++                    uint8_t colour = ((data[0] >> bit) & 1) | (((data[1] >> bit) & 1) << 1);
++                    screen[(row * 8 + y) * pitch + col * 8 + px] = gb->background_palettes_rgb[(attr & 7) * 4 + colour];
++                }
++            }
++        }
++    }
++    /* the box's arrow (or choice cursor), over it: a sprite at screen coordinates (hidden by lozr_hide) */
++    if (!gb->lozr_dialog[3] || gb->lozr_dialog[3] > 40) return;
++    if (!(gb->io_registers[GB_IO_LCDC] & GB_LCDC_OBJ_EN)) return;
++    const uint8_t *s = gb->oam + (gb->lozr_dialog[3] - 1) * 4;
++    unsigned height = (gb->io_registers[GB_IO_LCDC] & GB_LCDC_OBJ_SIZE)? 16 : 8;
++    int top = s[0] - 16, left = s[1] - 8;
++    uint8_t tile = s[2], attr = s[3];
++    if (height == 16) tile &= 0xFE;
++    for (unsigned row = 0; row < height; row++) {
++        int y = top + row;
++        if (y < 0 || y >= LINES) continue;
++        unsigned r = (attr & 0x40)? height - 1 - row : row;
++        const uint8_t *data = gb->vram + ((attr & 0x08)? 0x2000 : 0) + tile * 16 + r * 2;
++        for (unsigned px = 0; px < 8; px++) {
++            int x = left + px;
++            if (x < 0 || x >= WIDTH) continue;
++            unsigned bit = (attr & 0x20)? px : 7 - px;
++            uint8_t colour = ((data[0] >> bit) & 1) | (((data[1] >> bit) & 1) << 1);
++            if (colour) screen[y * pitch + x] = gb->object_palettes_rgb[(attr & 7) * 4 + colour];
++        }
++    }
++}
++
+ static inline void dma_sync(GB_gameboy_t *gb, unsigned *cycles)
+ {
+     if (unlikely(GB_is_dma_active(gb))) {
+@@ -947,6 +1261,7 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+                 gb->fetcher_y = y;
+             }
+             gb->last_tile_index_address = map + x + y / 8 * 32;
++            gb->lozr_rm.fq = (gb->lozr_rm.on && !gb->wx_triggered)? lozr_room_of(gb, x, y) : 0xFF;
+         }
+         gb->fetcher_state++;
+         break;
+@@ -1005,6 +1320,10 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+             }
+             if (!use_glitched) {
+                 gb->current_tile_data[0] = vram_read(gb, gb->last_tile_data_address);
++                if (gb->lozr_rm.fq != 0xFF) {
++                    gb->current_tile_data[0] = lozr_tile_byte(gb, gb->lozr_rm.fq, gb->last_tile_data_address,
++                                                              gb->current_tile_data[0]);
++                }
+             }
+             if (gb->last_tileset && gb->tile_sel_glitch) {
+                 gb->data_for_sel_glitch = vram_read(gb, gb->last_tile_data_address);
+@@ -1063,6 +1382,10 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+             if (!use_glitched) {
+                 gb->data_for_sel_glitch = gb->current_tile_data[1] =
+                     vram_read(gb, gb->last_tile_data_address);
++                if (gb->lozr_rm.fq != 0xFF) {
++                    gb->current_tile_data[1] = lozr_tile_byte(gb, gb->lozr_rm.fq, gb->last_tile_data_address,
++                                                              gb->current_tile_data[1]);
++                }
+             }
+             if (gb->last_tileset && gb->tile_sel_glitch) {
+                 gb->data_for_sel_glitch = vram_read(gb, gb->last_tile_data_address);
+@@ -1098,8 +1421,14 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+                 }
+             }
+             
+-            fifo_push_bg_row(&gb->bg_fifo, gb->current_tile_data[0], gb->current_tile_data[1],
+-                             gb->current_tile_attributes & 7, gb->current_tile_attributes & 0x80, gb->current_tile_attributes & 0x20);
++            {
++                uint8_t lozr_q = (gb->lozr_rm.fq != 0xFF && (gb->lozr_rm.blend || gb->lozr_rm.pal[gb->lozr_rm.fq]))?
++                                 8 | gb->lozr_rm.fq << 4 : 0;
++                uint8_t set = gb->current_tile_attributes & 7;
++                fifo_push_bg_row(&gb->bg_fifo, gb->current_tile_data[0], gb->current_tile_data[1], set | lozr_q,
++                                 gb->current_tile_attributes & 0x80, gb->current_tile_attributes & 0x20,
++                                 lozr_split_set(gb, gb->current_tile_attributes, 4) | lozr_q);
++            }
+             gb->fetcher_state = GB_FETCHER_GET_TILE_T1;
+         }
+         break;
+@@ -1132,8 +1461,25 @@ static inline uint8_t flip(uint8_t x)
+     return x;
+ }
+ 
+-static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t y, uint16_t map, uint8_t *attributes, uint8_t *data0, uint8_t *data1)
++/* LoZR: the colours of a whole tile of window room q (0xFF: none), or NULL when they change along it (lozr_colour) */
++static inline const uint32_t *lozr_palettes_of(GB_gameboy_t *gb, unsigned q)
++{
++    if (q == 0xFF) return gb->background_palettes_rgb;
++    if (!gb->lozr_rm.blend) return gb->lozr_rm.pal[q]? gb->lozr_rm.rgb[q] : gb->background_palettes_rgb;
++    if (gb->lozr_rm.blend == 2) return gb->lozr_rm.whole;
++    return NULL;
++}
++
++/* (with LoZR's per-room BG: *room, when not NULL, = the tile's window room (lozr_colour), 0xFF: none; the window
++   is map | 1) */
++static inline void get_tile_data_lozr(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t y, uint16_t map, uint8_t *attributes, uint8_t *data0, uint8_t *data1, unsigned *room)
+ {
++    unsigned q = 0xFF;
++    if (room) {
++        if (gb->lozr_rm.on && !(map & 1)) q = lozr_room_of(gb, tile_x, y);
++        *room = q;
++    }
++    map &= ~1;
+     uint8_t current_tile = gb->vram[map + (tile_x & 0x1F) + y / 8 * 32];
+     *attributes = GB_is_cgb(gb)? gb->vram[0x2000 + map + (tile_x & 0x1F) + y / 8 * 32] : 0;
+     
+@@ -1155,6 +1501,10 @@ static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t
+     
+     *data0 = gb->vram[tile_address +  ((y & 7) ^ y_flip) * 2];
+     *data1 = gb->vram[tile_address +  ((y & 7) ^ y_flip) * 2 + 1];
++    if (q != 0xFF) {
++        *data0 = lozr_tile_byte(gb, q, tile_address + ((y & 7) ^ y_flip) * 2, *data0);
++        *data1 = lozr_tile_byte(gb, q, tile_address + ((y & 7) ^ y_flip) * 2 + 1, *data1);
++    }
+     
+     if (*attributes & 0x20) {
+         *data0 = flip(*data0);
+@@ -1163,6 +1513,11 @@ static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t
+ 
+ }
+ 
++static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t y, uint16_t map, uint8_t *attributes, uint8_t *data0, uint8_t *data1)
++{
++    get_tile_data_lozr(gb, tile_x, y, map, attributes, data0, data1, NULL);
++}
++
+ static void render_line(GB_gameboy_t *gb)
+ {
+     if (gb->disable_rendering) return;
+@@ -1172,7 +1527,7 @@ static void render_line(GB_gameboy_t *gb)
+     struct {
+         unsigned pixel:2; // Color, 0-3
+         unsigned priority:6; // Object priority – 0 in DMG, OAM index in CGB
+-        unsigned palette:3; // Palette, 0 - 7 (CGB); 0-1 in DMG (or just 0 for BG)
++        unsigned palette:4; // Palette, 0 - 7 (CGB, 8: LoZR command 11); 0-1 in DMG (or just 0 for BG)
+         bool bg_priority:1; // BG priority bit
+     } _object_buffer[160 + 16]; // allocate extra to avoid per pixel checks
+     static const uint8_t empty_object_buffer[sizeof(_object_buffer)];
+@@ -1213,7 +1568,7 @@ static void render_line(GB_gameboy_t *gb)
+                     p->priority = priority;
+                     
+                     if (gb->cgb_mode) {
+-                        p->palette = object->flags & 0x7;
++                        p->palette = (gb->lozr_obj8 && (object->flags & 0x10))? 8 : object->flags & 0x7;
+                     }
+                     else {
+                         p->palette = (object->flags & 0x10) >> 4;
+@@ -1242,12 +1597,15 @@ static void render_line(GB_gameboy_t *gb)
+     if (unlikely(gb->background_disabled) || (!gb->cgb_mode && !(gb->io_registers[GB_IO_LCDC] & GB_LCDC_BG_EN))) {
+         uint32_t bg = gb->background_palettes_rgb[gb->cgb_mode? 0 : (gb->io_registers[GB_IO_BGP] & 3)];
+         for (unsigned i = 160; i--;) {
++            if (gb->current_line < LINES) { /* LoZR: what this line shows, for lozr_overlay (as render_pixel_if_possible) */
++                gb->lozr_px[gb->current_line * WIDTH + 159 - i] = object_buffer_pointer->pixel? 4 : 0;
++            }
+             if (unlikely(object_buffer_pointer->pixel)) {
+                 uint8_t pixel = object_buffer_pointer->pixel;
+                 if (!gb->cgb_mode) {
+                     pixel = ((gb->io_registers[GB_IO_OBP0 + object_buffer_pointer->palette] >> (pixel << 1)) & 3);
+                 }
+-                *(p++) = gb->object_palettes_rgb[pixel + (object_buffer_pointer->palette & 7) * 4];
++                *(p++) = gb->object_palettes_rgb[pixel + (object_buffer_pointer->palette & 15) * 4];
+             }
+             else {
+                 *(p++) = bg;
+@@ -1267,26 +1625,35 @@ static void render_line(GB_gameboy_t *gb)
+     uint8_t y = gb->current_line + gb->io_registers[GB_IO_SCY];
+     uint8_t attributes;
+     uint8_t data0, data1;
+-    get_tile_data(gb, tile_x, y, map, &attributes, &data0, &data1);
++    unsigned lozr_room;
++    const uint32_t *lozr_tile_pal;
++    get_tile_data_lozr(gb, tile_x, y, map, &attributes, &data0, &data1, &lozr_room); lozr_tile_pal = lozr_palettes_of(gb, lozr_room);
++    unsigned lozr_tx = fractional_scroll; /* (the pixel in its tile, on screen: LoZR command 12) */
+     
+ #define DO_PIXEL() \
+ uint8_t pixel = (data0 >> 7) | ((data1 >> 7) << 1);\
+ data0 <<= 1;\
+ data1 <<= 1;\
+ \
+-if (unlikely(object_buffer_pointer->pixel) && (pixel == 0 || !(object_buffer_pointer->bg_priority || (attributes & 0x80)) || !(gb->io_registers[GB_IO_LCDC] & GB_LCDC_BG_EN))) {\
++uint8_t lozr_info = (pixel? 1 : 0) | (((attributes & 0x80) && (gb->io_registers[GB_IO_LCDC] & GB_LCDC_BG_EN))? 2 : 0);\
++if (unlikely(object_buffer_pointer->pixel) && (pixel == 0 || !(object_buffer_pointer->bg_priority || (attributes & 0x80)) || !(gb->io_registers[GB_IO_LCDC] & GB_LCDC_BG_EN)) && !lozr_hidden(gb, pixels, gb->current_line)) {\
++    lozr_info |= 4;\
+     pixel = object_buffer_pointer->pixel;\
+     if (!gb->cgb_mode) {\
+         pixel = ((gb->io_registers[GB_IO_OBP0 + object_buffer_pointer->palette] >> (pixel << 1)) & 3);\
+     }\
+-    *(p++) = gb->object_palettes_rgb[pixel + (object_buffer_pointer->palette & 7) * 4];\
++    *(p++) = gb->object_palettes_rgb[pixel + (object_buffer_pointer->palette & 15) * 4];\
+ }\
+ else {\
+     if (!gb->cgb_mode) {\
+         pixel = ((gb->io_registers[GB_IO_BGP] >> (pixel << 1)) & 3);\
+     }\
+-    *(p++) = gb->background_palettes_rgb[pixel + (attributes & 7) * 4];\
++    uint8_t set = lozr_split_set(gb, attributes, lozr_tx);\
++    *(p++) = lozr_tile_pal? lozr_tile_pal[pixel + set * 4] :\
++                            lozr_colour(gb, lozr_room, pixel + set * 4, pixels, gb->current_line);\
+ }\
++lozr_tx++;\
++if (pixels < WIDTH && gb->current_line < LINES) gb->lozr_px[gb->current_line * WIDTH + pixels] = lozr_info; /* (lozr_overlay) */\
+ pixels++;\
+ object_buffer_pointer++\
+     
+@@ -1298,7 +1665,7 @@ object_buffer_pointer++\
+         if (check_window && gb->io_registers[GB_IO_WX] == pixels + 7) {
+ activate_window:
+             check_window = false;
+-            map = gb->io_registers[GB_IO_LCDC] & GB_LCDC_WIN_MAP? 0x1C00 : 0x1800;
++            map = (gb->io_registers[GB_IO_LCDC] & GB_LCDC_WIN_MAP? 0x1C00 : 0x1800) | 1; /* (LoZR: the window) */
+             tile_x = -1;
+             y = ++gb->window_y;
+             break;
+@@ -1308,7 +1675,8 @@ activate_window:
+     tile_x++;
+     
+     while (pixels < 160 - 8) {
+-        get_tile_data(gb, tile_x, y, map, &attributes, &data0, &data1);
++        get_tile_data_lozr(gb, tile_x, y, map, &attributes, &data0, &data1, &lozr_room); lozr_tile_pal = lozr_palettes_of(gb, lozr_room);
++        lozr_tx = 0;
+         nounroll for (unsigned i = 0; i < 8; i++) {
+             if (check_window && gb->io_registers[GB_IO_WX] == pixels + 7) {
+                 goto activate_window;
+@@ -1319,7 +1687,8 @@ activate_window:
+     }
+     
+     gb->fetcher_state = (160 - pixels) & 7;
+-    get_tile_data(gb, tile_x, y, map, &attributes, &data0, &data1);
++    get_tile_data_lozr(gb, tile_x, y, map, &attributes, &data0, &data1, &lozr_room); lozr_tile_pal = lozr_palettes_of(gb, lozr_room);
++    lozr_tx = 0;
+     while (pixels < 160) {
+         if (check_window && gb->io_registers[GB_IO_WX] == pixels + 7) {
+             goto activate_window;
+@@ -1641,6 +2010,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
          GB_STATE(gb, display, 41);
          GB_STATE(gb, display, 42);
          GB_STATE(gb, display, 43);
@@ -10,10 +596,30 @@ index 47887d9..72f975f 100644
      }
      
      gb->wy_check_modulo = cycles;
-@@ -2170,6 +2171,14 @@ skip_slow_mode_3:
+@@ -1848,7 +2218,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+             fifo_clear(&gb->bg_fifo);
+             fifo_clear(&gb->oam_fifo);
+             /* Fill the FIFO with 8 pixels of "junk", it's going to be dropped anyway. */
+-            fifo_push_bg_row(&gb->bg_fifo, 0, 0, 0, false, false);
++            fifo_push_bg_row(&gb->bg_fifo, 0, 0, 0, false, false, 0);
+             gb->lcd_x = 0;
+             
+             /* The actual rendering cycle */
+@@ -2012,6 +2382,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+                     uint8_t palette = (gb->object_flags & 0x10) ? 1 : 0;
+                     if (gb->cgb_mode) {
+                         palette = gb->object_flags & 0x7;
++                        if (gb->lozr_obj8 && (gb->object_flags & 0x10)) palette = 8;
+                     }
+                     fifo_overlay_object_row(&gb->oam_fifo,
+                                             gb->object_tile_data[0],
+@@ -2170,6 +2541,17 @@ skip_slow_mode_3:
              GB_SLEEP(gb, display, 24, 1);
  
              if (gb->current_line == LINES) {
++                lozr_overlay(gb);
++                lozr_dialog_overlay(gb);
++                if (gb->lozr_hud_clip) gb->lozr_hud_clip--;
 +                /* LoZR overclock: the game is still busy with its frame. Let the CPU finish it before VBlank,
 +                   with everything else waiting (GB_advance_cycles). */
 +                if (GB_overclock_factor(gb) > 1 && !gb->halted && !gb->stopped) {
@@ -25,6 +631,27 @@ index 47887d9..72f975f 100644
                  /* Entering VBlank state triggers the OAM interrupt */
                  gb->io_registers[GB_IO_STAT] &= ~3;
                  gb->io_registers[GB_IO_STAT] |= 1;
+diff --git a/Core/display.h b/Core/display.h
+index b333df0..2a1b475 100644
+--- a/Core/display.h
++++ b/Core/display.h
+@@ -28,7 +28,7 @@ typedef uint32_t (*GB_rgb_encode_callback_t)(GB_gameboy_t *gb, uint8_t r, uint8_
+ 
+ typedef struct {
+     uint8_t pixel; // Color, 0-3
+-    uint8_t palette; // Palette, 0 - 7 (CGB); 0-1 in DMG (or just 0 for BG)
++    uint8_t palette; // Palette, 0 - 7 (CGB, 8: LoZR command 11); 0-1 in DMG (or just 0 for BG)
+     uint8_t priority; // Object priority – 0 in DMG, OAM index in CGB
+     bool bg_priority; // For object FIFO – the BG priority bit. For the BG FIFO – the CGB attributes priority bit
+ } GB_fifo_item_t;
+@@ -43,6 +43,7 @@ typedef struct {
+ #ifdef GB_INTERNAL
+ internal void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force);
+ internal void GB_palette_changed(GB_gameboy_t *gb, bool background_palette, uint8_t index);
++internal void GB_lozr_rooms_latch(GB_gameboy_t *gb);
+ internal void GB_STAT_update(GB_gameboy_t *gb);
+ internal void GB_lcd_off(GB_gameboy_t *gb);
+ internal void GB_display_vblank(GB_gameboy_t *gb, GB_vblank_type_t type);
 diff --git a/Core/gb.c b/Core/gb.c
 index e6d6c12..8d1eb63 100644
 --- a/Core/gb.c
@@ -62,10 +689,69 @@ index e6d6c12..8d1eb63 100644
      /* TODO: AGS-101 is inverted in comparison to AGS-001 and AGB */
      gb->is_odd_frame = gb->model > GB_MODEL_CGB_E;
 diff --git a/Core/gb.h b/Core/gb.h
-index 8773702..5d1a5dc 100644
+index 8773702..5406c04 100644
 --- a/Core/gb.h
 +++ b/Core/gb.h
-@@ -696,6 +696,22 @@ struct GB_gameboy_internal_s {
+@@ -668,6 +668,49 @@ struct GB_gameboy_internal_s {
+         bool is_mbc30;
+ 
+         unsigned pending_cycles;
++        bool lozr_obj8;         /* LoZR command 11: CGB sprites with attribute bit 4 take object colour set 8 */
++        bool lozr_split;        /* LoZR command 12: BG tiles with attribute bit 4 draw their right half in */
++        uint8_t lozr_split_pal[8]; /* lozr_split_pal[their colour set] */
++        uint8_t lozr_hud_clip;  /* LoZR camera sprite pass in the last frames: no sprites on the status bar's lines */
++        /* LoZR extra sprites: entity sprites beyond the 40 of OAM (lozr_command 4), drawn over the frame under the
++           real sprites (lozr_overlay); the list being built, and the one shown (taken at the OAM DMA) */
++        uint8_t lozr_ext_n, lozr_ext_done, lozr_ext_show_n; /* [done, n): not moved by the camera yet (command 3) */
++        uint8_t lozr_ext[96 * 5], lozr_ext_show[96 * 6];    /* lozr_ext: Y, X, tile, attributes, room code */
++        /* lozr_ext_show: Y, X, tile, attributes, then for a sprite whose entity's sprite sheet is not in VRAM
++           (lozr_sheet_of): 1 and the sheet (its tiles come from the ROM), else 0 */
++        uint8_t lozr_hide[4];       /* command 7: x0, y0, x1, y1 (screen pixels, the end excluded): no sprite
++                                       shows there (a dialog box over them); x1 = 0: none */
++        uint8_t lozr_dialog[4];     /* command 7: dialog box rows (lozr_dialog_overlay): a mask of the 5 rows to
++                                       draw, the screen tile row of the first, the row of the window map they are in
++                                       less that screen row; 1 + the sprite of C000 the game draws over the box at
++                                       screen coordinates (its arrow), 0: none */
++        uint8_t lozr_sheet_cfg[10]; /* command 6: the window's rooms (address), the sprite sheets each room needs
++                                       (ROM bank, address: 4 a room), (2 bytes unused), the ROM bank of
++                                       each sheet's top 2 bits (address in bank 0), OR-ed to a non-zero bank */
++        uint8_t lozr_px[144 * 160]; /* per pixel of the frame: 1 BG colour not 0, 2 BG priority, 4 a real sprite */
++        /* LoZR per-room BG (command 8, taken at the game's SCX write: GB_lozr_rooms_latch): each room the view shows
++           is drawn with its own BG palettes, tileset tiles ($00-$1F) and animated tiles ($6C-$6F), from the ROM */
++        struct {
++            uint8_t pending[6];     /* command 8: on, the room at the BG scroll origin, its room table (ROM
++                                       address, bank: 8 bytes a room, lozr_room_latch), the blend (lozr_colour) */
++            bool on;
++            uint8_t base_x, base_y; /* the BG map pixel of that room's top left (hBaseScrollX/Y) */
++            int8_t side_x, side_y;  /* the side the view looks to: the neighbours it shows */
++            uint8_t fq;             /* the room of the tile the fetcher reads (0-8: window index), 0xFF: none */
++            bool pal[9];            /* per window room: its palettes are not the hardware's (rgb) */
++            uint32_t rgb[9][32];
++            const uint8_t *tiles[9], *anim[9]; /* its tiles $00-$1F (0x200 bytes), $6C-$6F (0x40), NULL: VRAM's */
++            uint16_t tiles_end[9];  /* the end of its tiles in VRAM: $1200, or $1100 indoors (a table row's byte 7:
++                                       their length in $100 bytes, 0: $200) */
++            /* the colours blend from room to room: mode 0 none, 1 across each room line (blend: half width in
++               pixels), 2 the whole view by how much of each room it shows, 3 both */
++            uint8_t blend, blend_w;
++            uint16_t c15[9][32];    /* per window room: its colours (CGB 15 bit) */
++            uint8_t wx[160], wy[144];  /* per screen column / line: the side rooms' share (0-16) */
++            uint32_t mix[17][17][32];
++            bool mix_ok[17][17];
++            const uint32_t *whole;  /* blend 2: the colours of the whole view (mix) */
++        } lozr_rm;
+                
+         /* Various RAMs */
+         uint8_t *ram;
+@@ -677,7 +720,7 @@ struct GB_gameboy_internal_s {
+         /* I/O */
+         uint32_t *screen;
+         uint32_t background_palettes_rgb[0x20];
+-        uint32_t object_palettes_rgb[0x20];
++        uint32_t object_palettes_rgb[0x24];  /* (LoZR: + set 8, lozr_command 11) */
+         const GB_palette_t *dmg_palette;
+         GB_color_correction_mode_t color_correction_mode;
+         double light_temperature;
+@@ -696,9 +739,31 @@ struct GB_gameboy_internal_s {
          bool background_disabled;
          bool joyp_accessed;
          bool illegal_inputs_allowed;
@@ -88,7 +774,16 @@ index 8773702..5d1a5dc 100644
          bool no_bouncing_emulation;
          bool joypad_is_stable;
          bool inputs_changed;
-@@ -910,6 +926,11 @@ bool GB_is_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2
++        /* LoZR MSU-1 music packs (libretro.c, lozr_msu_*): the songs the game asked for (writes to $D368,
++           wMusicTrackToPlay), and while a pack track plays, the music engine's (banks $1B and $1E) writes to the
++           APU are dropped: the sound effects (bank $1F) keep it */
++        bool lozr_music_mute;
++        uint8_t lozr_music_req_n;
++        uint8_t lozr_music_req[8];
+ 
+         /* Timing */
+         uint64_t last_sync;
+@@ -910,6 +975,11 @@ bool GB_is_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2
  bool GB_is_hle_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2 and the SFC/SNES side is HLE'd
  GB_model_t GB_get_model(GB_gameboy_t *gb);
  void GB_reset(GB_gameboy_t *gb);
@@ -161,7 +856,7 @@ index 160f5f8..a6a56be 100644
  void GB_set_update_input_hint_callback(GB_gameboy_t *gb, GB_update_input_hint_callback_t callback);
  void GB_set_use_faux_analog_inputs(GB_gameboy_t *gb, unsigned player, bool use);
 diff --git a/Core/memory.c b/Core/memory.c
-index 876a717..ad455b7 100644
+index 876a717..1f7a4eb 100644
 --- a/Core/memory.c
 +++ b/Core/memory.c
 @@ -537,6 +537,9 @@ internal uint8_t GB_read_oam(GB_gameboy_t *gb, uint8_t addr)
@@ -184,7 +879,21 @@ index 876a717..ad455b7 100644
                  return 0xFF;
          }
          unreachable();
-@@ -1362,6 +1368,102 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
+@@ -1325,6 +1331,13 @@ static void write_ram(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+ static void write_banked_ram(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+ {
+     gb->ram[(addr & 0x0FFF) + gb->cgb_ram_bank * 0x1000] = value;
++    /* LoZR: not the music engine's own write of the song as its bank numbers it (bank $1B at $4173, $1E at $4194;
++       e.g. $33 -> $13, $14 -> $04): the song asked for is the one before */
++    bool lozr_renumbered = (gb->mbc_rom_bank == 0x1B && (gb->pc == 0x4173 || gb->pc == 0x4174)) ||
++                           (gb->mbc_rom_bank == 0x1E && (gb->pc == 0x4194 || gb->pc == 0x4195));
++    if (addr == 0xD368 && gb->cgb_ram_bank == 1 && value && !lozr_renumbered && gb->lozr_music_req_n < sizeof(gb->lozr_music_req)) {
++        gb->lozr_music_req[gb->lozr_music_req_n++] = value;  /* LoZR: a song for an MSU-1 pack (libretro.c) */
++    }
+ }
+ 
+ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
+@@ -1362,6 +1375,279 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
      }
  }
  
@@ -220,6 +929,35 @@ index 876a717..ad455b7 100644
 +    return lozr_read(gb, LOZR_PARAMS + i, 0);
 +}
 +
++/* LoZR: the sprite sheet an extra sprite's tile comes from. The tag (the high nibble of its room code, 1 + the window
++   index of the room whose sheets the entity uses) picks the room, command 6 says where its sheets are listed: the
++   current room's are the ones the game loaded (wLoadedEntitySpritesheets), another room's its list's (or the loaded
++   one, for a slot it does not list). VRAM's when that sheet is the one in VRAM and the game is not loading that slot
++   (it loads a sheet over 4 frames after a room change), else the ROM's. 0x100 | the sheet, or 0 (VRAM's). */
++#define LOZR_ROOM 0xFFF6            /* hMapRoom */
++#define LOZR_LOAD_A 0xFF91          /* hNeedsUpdatingEntityTilesA, its slot: wEntityTilesSpriteslotIndexA */
++#define LOZR_LOAD_A_SLOT 0xC197
++#define LOZR_LOAD_B 0xC10E          /* wNeedsUpdatingEntityTilesB, its slot */
++#define LOZR_LOAD_B_SLOT 0xC10D
++static unsigned lozr_sheet_of(GB_gameboy_t *gb, uint8_t code, uint8_t tile, uint8_t attr)
++{
++    const uint8_t *cfg = gb->lozr_sheet_cfg;
++    unsigned tag = code >> 4;
++    if (!tag || tag > 9 || (attr & 0x08) || tile < 0x40 || tile >= 0x80 || !(cfg[0] | cfg[1])) return 0;
++    unsigned slot = (tile - 0x40) >> 4;
++    uint8_t room = lozr_read(gb, (cfg[0] | cfg[1] << 8) + tag - 1, 1);
++    uint8_t loaded = lozr_read(gb, (cfg[5] | cfg[6] << 8) + slot, 0);
++    uint8_t sheet = loaded;
++    if (room != lozr_read(gb, LOZR_ROOM, 0)) {
++        size_t at = (size_t)cfg[2] * 0x4000 + (((cfg[3] | cfg[4] << 8) - 0x4000) & 0x3FFF) + room * 4 + slot;
++        if (at < gb->rom_size && gb->rom[at] != 0xFF) sheet = gb->rom[at];
++    }
++    bool loading = (lozr_read(gb, LOZR_LOAD_A, 0) && lozr_read(gb, LOZR_LOAD_A_SLOT, 0) == slot) ||
++                   (lozr_read(gb, LOZR_LOAD_B, 0) && lozr_read(gb, LOZR_LOAD_B_SLOT, 0) == slot);
++    if (sheet == loaded && !loading) return 0;
++    return 0x100 | sheet;
++}
++
 +static void lozr_command(GB_gameboy_t *gb, uint8_t command)
 +{
 +    switch (command) {
@@ -247,6 +985,7 @@ index 876a717..ad455b7 100644
 +                     another room (code 1 + (dx + 1) * 4 + (dy + 1)): moved by that room's offset too. The table is
 +                     cleared. */
 +            int camera_x = (int8_t)lozr_param(gb, 0), camera_y = (int8_t)lozr_param(gb, 1);
++            gb->lozr_hud_clip = 2;
 +            uint16_t codes = lozr_param(gb, 2) | lozr_param(gb, 3) << 8;
 +            uint8_t *oam = gb->ram;  /* C000 */
 +            for (unsigned i = 0; i < 40; i++, oam += 4) {
@@ -255,18 +994,24 @@ index 876a717..ad455b7 100644
 +                    code = lozr_read(gb, codes + i - 12, 0);
 +                    if (code) lozr_write(gb, codes + i - 12, 0, 0);
 +                }
++                if (gb->lozr_dialog[0] && i + 1 == gb->lozr_dialog[3]) continue; /* the dialog box's arrow: screen */
 +                int y = oam[0], x = oam[1];
++                code &= 0x0F;       /* (the high nibble: the sprite sheet tag, for extra sprites) */
 +                if (code) {
 +                    if (!y) continue;
++                    if (oam[2] == 0xFF) { /* an entity's part it does not show (tile $FF: parked, as below) */
++                        oam[0] = 0;
++                        continue;
++                    }
 +                    y += (((code - 1) & 3) - 1) * 128 - camera_y;
 +                    x += ((((code - 1) >> 2) & 3) - 1) * 160 - camera_x;
 +                }
 +                else {
-+                    if (!y || y >= 160) continue;
-+                    if (!x || x >= 168) {
-+                        oam[0] = 0;
-+                        continue;
-+                    }
++                    /* room coordinates: a sprite can stick out of the room (Link's sword at its edge), the
++                       camera shows it there. 224 and up: hidden (the game parks unused ones at 244); so is tile
++                       $FF (a background tile: the sword's unused half, parked at x 240) */
++                    if (!y || y >= 224 || !x || oam[2] == 0xFF) continue;
++                    if (x >= 200) x -= 256;    /* left of the room */
 +                    y -= camera_y;
 +                    x -= camera_x;
 +                }
@@ -276,6 +1021,147 @@ index 876a717..ad455b7 100644
 +                }
 +                oam[0] = y;
 +                oam[1] = x;
++            }
++            /* the extra sprites the entities drew this frame (command 4): the same moves */
++            unsigned kept = gb->lozr_ext_done;
++            for (unsigned i = gb->lozr_ext_done; i < gb->lozr_ext_n; i++) {
++                uint8_t *e = gb->lozr_ext + i * 5;
++                int y = e[0], x = e[1];
++                uint8_t code = e[4] & 0x0F;
++                if (code) {
++                    if (e[2] == 0xFF) continue;  /* (a part not shown: as the sprites of C000) */
++                    y += (((code - 1) & 3) - 1) * 128 - camera_y;
++                    x += ((((code - 1) >> 2) & 3) - 1) * 160 - camera_x;
++                }
++                else {
++                    if (!y || y >= 224 || !x || e[2] == 0xFF) continue;  /* (as the sprites of C000 above) */
++                    if (x >= 200) x -= 256;
++                    y -= camera_y;
++                    x -= camera_x;
++                }
++                if (y <= 0 || y >= 160 || x <= 0 || x >= 168) continue;
++                uint8_t *k = gb->lozr_ext + kept++ * 5;
++                k[0] = y;
++                k[1] = x;
++                k[2] = e[2];
++                k[3] = e[3];
++                k[4] = e[4] & 0xF0; /* moved: its sprite sheet tag stays */
++            }
++            gb->lozr_ext_n = gb->lozr_ext_done = kept;
++            break;
++        }
++        case 4: { /* Extra sprites: param 0-1 = room code table (for the 24 sprites from C030, like command 3),
++                     2 = first sprite (12-39), 3 = count. Moves those sprites to lozr_ext with their room codes, and
++                     clears them and their codes: OAM is free again for more entities. The next camera sprite pass
++                     (command 3) moves them on screen like the others. */
++            uint16_t codes = lozr_param(gb, 0) | lozr_param(gb, 1) << 8;
++            unsigned first = lozr_param(gb, 2), count = lozr_param(gb, 3);
++            if (first > 40) first = 40;
++            if (first + count > 40) count = 40 - first;
++            uint8_t *oam = gb->ram + first * 4;  /* C000 */
++            for (unsigned i = first; i < first + count; i++, oam += 4) {
++                uint8_t code = 0;
++                if (i >= 12 && i < 36) {
++                    code = lozr_read(gb, codes + i - 12, 0);
++                    if (code) lozr_write(gb, codes + i - 12, 0, 0);
++                }
++                if (!oam[0]) continue;
++                if (gb->lozr_ext_n < sizeof(gb->lozr_ext) / 5) {
++                    uint8_t *e = gb->lozr_ext + gb->lozr_ext_n++ * 5;
++                    memcpy(e, oam, 4);
++                    e[4] = code;
++                }
++                oam[0] = 0;
++            }
++            break;
++        }
++        case 7: /* Sprites hidden in a rectangle of the screen (a dialog box): params 0-3 = x0, y0, x1, y1 (x1 = 0:
++                   none); params 4-7 = gb->lozr_dialog (the box's rows, drawn from the window map; its arrow) */
++            for (unsigned i = 0; i < 4; i++) {
++                gb->lozr_hide[i] = lozr_param(gb, i);
++            }
++            for (unsigned i = 0; i < 4; i++) {
++                gb->lozr_dialog[i] = lozr_param(gb, 4 + i);
++            }
++            break;
++        case 9: { /* ROM to VRAM at once (whatever the PPU is doing): params 0-1 = ROM address, 2 = its bank, 3-4 = VRAM
++                     address (8000-9FFF), 5 = VRAM bank, 6-7 = length */
++            size_t src = (size_t)lozr_param(gb, 2) * 0x4000 + (((lozr_param(gb, 0) | lozr_param(gb, 1) << 8)) & 0x3FFF);
++            unsigned dst = ((lozr_param(gb, 3) | lozr_param(gb, 4) << 8) & 0x1FFF) + (lozr_param(gb, 5) & 1) * 0x2000;
++            unsigned length = lozr_param(gb, 6) | lozr_param(gb, 7) << 8;
++            for (unsigned i = 0; i < length && src + i < gb->rom_size && dst + i < 0x4000; i++) {
++                gb->vram[dst + i] = gb->rom[src + i];
++            }
++            break;
++        }
++        case 10: /* The entity sprite sheets the game is loading (a quarter a VBlank, slots A and B): all of them now,
++                    from the ROM (as lozr_sheet_of: command 6's table); the game's room change waits for them */
++            for (unsigned k = 0; k < 2; k++) {
++                uint16_t flag = k? LOZR_LOAD_B : LOZR_LOAD_A, slot_at = k? LOZR_LOAD_B_SLOT : LOZR_LOAD_A_SLOT;
++                uint16_t stage = k? 0xC10F : 0xFF93;
++                if (!lozr_read(gb, flag, 0)) continue;
++                uint8_t slot = lozr_read(gb, slot_at, 0) & 3;
++                uint8_t sheet = lozr_read(gb, (gb->lozr_sheet_cfg[5] | gb->lozr_sheet_cfg[6] << 8) + slot, 0);
++                size_t table = gb->lozr_sheet_cfg[7] | gb->lozr_sheet_cfg[8] << 8;
++                if (sheet == 0xFF || !table || table + 4 > gb->rom_size) continue;
++                uint8_t bank = gb->rom[table + (sheet >> 6)];
++                if (bank) bank |= gb->lozr_sheet_cfg[9];
++                size_t src = (size_t)bank * 0x4000 + (sheet & 0x3F) * 0x100;
++                if (src + 0x100 > gb->rom_size) continue;
++                memcpy(gb->vram + 0x400 + slot * 0x100, gb->rom + src, 0x100);
++                lozr_write(gb, flag, 0, 0);
++                lozr_write(gb, stage, 0, 0);
++            }
++            break;
++        case 8: /* Per-room BG: param 0 = on, 1 = the room at the BG scroll origin (hBaseScrollX/Y), 2-4 = the room
++                   table (address, ROM bank; GB_lozr_rooms_latch), 5 = the colour blend: mode (bits 0-1, lozr_rm.blend),
++                   half width in tiles (bits 4-7). Taken at the next SCX write. */
++            for (unsigned i = 0; i < 6; i++) {
++                gb->lozr_rm.pending[i] = lozr_param(gb, i);
++            }
++            if (!gb->lozr_rm.pending[0]) gb->lozr_rm.on = false;
++            break;
++        case 6: /* Sprite sheets of the extra sprites (lozr_sheet_of): params 0-9 = gb->lozr_sheet_cfg */
++            for (unsigned i = 0; i < sizeof(gb->lozr_sheet_cfg); i++) {
++                gb->lozr_sheet_cfg[i] = lozr_param(gb, i);
++            }
++            break;
++        case 11: { /* Object colour set 8 for CGB sprites with attribute bit 4 (the hardware ignores the bit in CGB mode):
++                      params 0-7 = its 4 colours (RGB555), all 0: off */
++            bool on = false;
++            for (unsigned i = 0; i < 4; i++) {
++                uint16_t colour = lozr_param(gb, i * 2) | lozr_param(gb, i * 2 + 1) << 8;
++                on |= colour != 0;
++                gb->object_palettes_rgb[32 + i] = GB_convert_rgb15(gb, colour & 0x7FFF, false);
++            }
++            gb->lozr_obj8 = on;
++            break;
++        }
++        case 12: { /* Split BG tiles (the hardware ignores BG attribute bit 4): a tile with bit 4 draws its right half
++                      (on screen) in colour set params[its own], params 0-7; 8 or more: its own (all: off) */
++            bool on = false;
++            for (unsigned i = 0; i < 8; i++) {
++                uint8_t set = lozr_param(gb, i);
++                gb->lozr_split_pal[i] = set < 8? set : i;
++                on |= set < 8 && set != i;
++            }
++            gb->lozr_split = on;
++            break;
++        }
++        case 5: { /* Exchange rows: the parameters of command 2; both sides get the other's bytes */
++            uint16_t a = lozr_param(gb, 0) | lozr_param(gb, 1) << 8;
++            uint16_t b = lozr_param(gb, 2) | lozr_param(gb, 3) << 8;
++            uint8_t length = lozr_param(gb, 4), rows = lozr_param(gb, 5);
++            uint8_t a_stride = lozr_param(gb, 6), b_stride = lozr_param(gb, 7);
++            uint8_t a_bank = lozr_param(gb, 8), b_bank = lozr_param(gb, 9);
++            for (unsigned row = 0; row < rows; row++) {
++                for (unsigned i = 0; i < length; i++) {
++                    uint8_t va = lozr_read(gb, a + i, a_bank), vb = lozr_read(gb, b + i, b_bank);
++                    lozr_write(gb, a + i, a_bank, vb);
++                    lozr_write(gb, b + i, b_bank, va);
++                }
++                a += a_stride;
++                b += b_stride;
 +            }
 +            break;
 +        }
@@ -287,7 +1173,41 @@ index 876a717..ad455b7 100644
  static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  {
      if (addr < 0xFE00) {
-@@ -1782,6 +1884,10 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1444,6 +1730,7 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+             case GB_IO_PSW:
+             case GB_IO_PGB:
+                 gb->io_registers[addr & 0xFF] = value;
++                if ((addr & 0xFF) == GB_IO_SCX && gb->lozr_rm.pending[0]) GB_lozr_rooms_latch(gb);
+                 return;
+             case GB_IO_OPRI:
+                 if ((!gb->boot_rom_finished || (gb->io_registers[GB_IO_KEY0] & 8)) && GB_is_cgb(gb)) {
+@@ -1638,6 +1925,17 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+                 return;
+ 
+             case GB_IO_DMA:
++                /* LoZR extra sprites: the list built with this OAM is the one shown with it */
++                for (unsigned i = 0; i < gb->lozr_ext_done; i++) {
++                    uint8_t *s = gb->lozr_ext_show + i * 6;
++                    const uint8_t *e = gb->lozr_ext + i * 5;
++                    memcpy(s, e, 4);
++                    unsigned sheet = lozr_sheet_of(gb, e[4], e[2], e[3]);
++                    s[4] = sheet >> 8;
++                    s[5] = sheet;
++                }
++                gb->lozr_ext_show_n = gb->lozr_ext_done;
++                gb->lozr_ext_n = gb->lozr_ext_done = 0;
+                 gb->dma_restarting = (gb->dma_current_dest != 0xA1 && gb->dma_current_dest != 0xA0);
+                 gb->dma_cycles = 0;
+                 gb->dma_cycles_modulo = 2;
+@@ -1778,10 +2076,18 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+ 
+             default:
+                 if ((addr & 0xFF) >= GB_IO_NR10 && (addr & 0xFF) <= GB_IO_WAV_END) {
++                    if (gb->lozr_music_mute && (addr & 0xFF) != GB_IO_NR52 && gb->pc >= 0x4000 && gb->pc < 0x8000 &&
++                        (gb->mbc_rom_bank == 0x1B || gb->mbc_rom_bank == 0x1E)) {
++                        return;  /* LoZR: an MSU-1 pack track plays instead of the game's music */
++                    }
+                     GB_apu_vgm_write(gb, addr & 0xFF, value);
                      GB_apu_write(gb, addr & 0xFF, value);
                      return;
                  }
@@ -403,7 +1323,7 @@ index 752311c..69ed1cf 100644
          if (gb->speed_switch_countdown == cycles) {
              gb->cgb_double_speed ^= true;
 diff --git a/libretro/libretro.c b/libretro/libretro.c
-index 2cb699e..c45c120 100644
+index 2cb699e..6c86f78 100644
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
 @@ -92,6 +92,9 @@ static retro_input_state_t input_state_cb;
@@ -447,18 +1367,547 @@ index 2cb699e..c45c120 100644
  static void rumble_callback(GB_gameboy_t *gb, double amplitude)
  {
      if (!rumble.set_rumble_state) return;
-@@ -412,7 +439,9 @@ static void set_variable_visibility(void)
+@@ -259,8 +286,526 @@ static void upload_output_audio_buffer()
+     }
+ }
+ 
++/* LoZR: MSU-1 music packs for Link's Awakening DX. A pack made for A Link to the Past (a folder with "<name>.msu"
++   and "<name>-<track>.pcm": "MSU1", the loop frame (32 bits), 44.1 kHz 16-bit stereo) next to the ROM, or in a
++   folder next to it, plays instead of the game's music: the core sees the songs the game asks for (Core/memory.c:
++   writes to wMusicTrackToPlay), picks a track by the song and where Link is (lozr_msu_pick), and while it plays the
++   game's music engine is silenced (gb->lozr_music_mute; the sound effects stay). Songs without a track (jingles,
++   the instruments, the Ballad) play as the game's; the track waits, and goes on from there when its song is back. */
++#include <dirent.h>
++#include <sys/stat.h>
++#include <math.h>
++#ifndef M_PI
++#define M_PI 3.14159265358979323846
++#endif
++
++#define LOZR_MSU_RATE 44100
++#define LOZR_MSU_BUF 4096                   /* frames read at once */
++#define LOZR_MSU_ALT 100                    /* + track: "<track>alt" (a pack's alternative version) */
++#define LOZR_MSU_SONGS 0x62                 /* the songs the ROM's table has a row for */
++#define LOZR_MSU_TABLE_V1 (8 + LOZR_MSU_SONGS * 4 + 4 + 9 * 4)
++/* Version 2 adds, after the desert's tracks: per dungeon (D1-D8, the egg, the Color Dungeon) its boss, miniboss and
++   2D tracks (and 0); the track of 2D rooms outside dungeons and of caves without enemies (and 0, 0); then a bit per
++   room $100-$2FF: a room without enemies */
++#define LOZR_MSU_DUNGEONS 10
++#define LOZR_MSU_TABLE (8 + LOZR_MSU_SONGS * 4 + 4 + LOZR_MSU_DUNGEONS * 4 + 4 + 64)
++#define LOZR_MSU_FOLDER "LoZR music"        /* the folder the LoZR app puts a pack in (first choice) */
++/* Fades, in 44.1 kHz samples (scaled to the output rate): versions of one song swapped (50 ms), one song to another
++   (1.5 s, crossfaded), a song to silence or the game's music (out: 1 s, 0.3 s for the game's: a jingle starts at
++   once), and a song going on after the game's (in: 0.3 s) */
++#define LOZR_MSU_FADE 2205
++#define LOZR_MSU_FADE_SONG 66150
++#define LOZR_MSU_FADE_STOP 44100
++#define LOZR_MSU_FADE_SHORT 13230
++
++/* A track being read */
++typedef struct {
++    FILE *file;
++    int track;                              /* (0: none) */
++    bool loop;
++    uint32_t loop_frame, frames, frame;     /* the file's frames; the next to read */
++    int16_t buf[LOZR_MSU_BUF * 2];
++    unsigned buf_n, buf_pos;
++    int16_t cur[2], nxt[2];
++    double frac;                            /* resampling: between cur and nxt */
++} lozr_reader_t;
++
++static struct {
++    char prefix[4096];                      /* "<folder>/<name>": the pack's files are "<prefix>-<track>.pcm" */
++    bool on;                                /* a Link's Awakening ROM and a pack */
++    lozr_reader_t r;                        /* the playing track */
++    lozr_reader_t fade;                     /* the track it took over from, fading out (a crossfade) */
++    unsigned in_left, in_len;               /* output samples: r fading in (equal power, sin) */
++    unsigned out_left, out_len;             /* fade fading out (cos); 0: fade is done */
++    double step;                            /* resampling: pack frames per output sample */
++    int paused_track;                       /* the track the game's song interrupted, and where */
++    uint32_t paused_frame;
++    uint8_t song;                           /* the game's song the track is for */
++    bool has[LOZR_MSU_ALT * 2];             /* the pack's tracks (read once: lozr_msu_init) */
++    int version;                            /* of the ROM's table */
++    uint8_t table[LOZR_MSU_TABLE];          /* the ROM's song choices (lozr_msu_pick) */
++} lozr_msu;
++static int lozr_music_volume = 256;         /* of 256: a pack's songs (core option sameboy_lozr_music_volume) */
++static int lozr_sfx_volume = 128;           /* of 256: the game's sounds while a pack song plays (..._sound_volume:
++                                               100% is half the game's own level, even with a song at 100%) */
++
++static void lozr_msu_path(char *out, size_t size, int track)
++{
++    if (track > LOZR_MSU_ALT) snprintf(out, size, "%s-%dalt.pcm", lozr_msu.prefix, track - LOZR_MSU_ALT);
++    else snprintf(out, size, "%s-%d.pcm", lozr_msu.prefix, track);
++}
++
++static bool lozr_msu_has(int track)
++{
++    return track > 0 && track < LOZR_MSU_ALT * 2 && lozr_msu.has[track];
++}
++
++/* A folder's pack: its .msu file ("<name>.msu") -> prefix "<folder>/<name>" */
++static bool lozr_msu_scan(const char *folder)
++{
++    DIR *dir = opendir(folder);
++    if (!dir) return false;
++    struct dirent *e;
++    char best[1024] = "";
++    while ((e = readdir(dir))) {
++        size_t n = strlen(e->d_name);
++        if (n > 4 && n < sizeof(best) && strcasecmp(e->d_name + n - 4, ".msu") == 0 &&
++            (!best[0] || strcmp(e->d_name, best) < 0)) {
++            strcpy(best, e->d_name);
++        }
++    }
++    closedir(dir);
++    if (!best[0]) return false;
++    best[strlen(best) - 4] = 0;
++    snprintf(lozr_msu.prefix, sizeof(lozr_msu.prefix), "%s/%s", folder, best);
++    return true;
++}
++
++static void lozr_reader_close(lozr_reader_t *r)
++{
++    if (r->file) fclose(r->file);
++    r->file = NULL;
++    r->track = 0;
++}
++
++/* At the game's load: a Link's Awakening ROM, and a pack in the ROM's folder or in a folder in it */
++static void lozr_msu_init(const char *rom_path, const uint8_t *rom, size_t size)
++{
++    lozr_reader_close(&lozr_msu.r);
++    lozr_reader_close(&lozr_msu.fade);
++    memset(&lozr_msu, 0, sizeof(lozr_msu));
++    if (!rom_path || size < 0x150 || (memcmp(rom + 0x134, "ZELDA", 5) != 0 && memcmp(rom + 0x134, "LADXR", 5) != 0)) {
++        return;  /* (the randomizer titles its ROMs LADXR) */
++    }
++    /* the ROM's song choices: made with the Music pack setting ("LoZRMSU1": no dungeon, 2D or cave choices) */
++    for (size_t i = 0; i + LOZR_MSU_TABLE_V1 <= size && !lozr_msu.version; i += 0x100) {
++        if (memcmp(rom + i, "LoZRMSU2", 8) == 0 && i + LOZR_MSU_TABLE <= size) {
++            memcpy(lozr_msu.table, rom + i, LOZR_MSU_TABLE);
++            lozr_msu.version = 2;
++        }
++        else if (memcmp(rom + i, "LoZRMSU1", 8) == 0) {
++            memcpy(lozr_msu.table, rom + i, LOZR_MSU_TABLE_V1);
++            lozr_msu.version = 1;
++        }
++    }
++    if (!lozr_msu.version) return;
++    char folder[4096];
++    snprintf(folder, sizeof(folder), "%s", rom_path);
++    char *slash = strrchr(folder, '/');
++#ifdef _WIN32
++    char *bslash = strrchr(folder, '\\');
++    if (bslash > slash) slash = bslash;
++#endif
++    if (slash) *slash = 0;
++    else strcpy(folder, ".");
++    char preferred[4400];
++    snprintf(preferred, sizeof(preferred), "%s/%s", folder, LOZR_MSU_FOLDER);
++    if (lozr_msu_scan(preferred) || lozr_msu_scan(folder)) {
++        lozr_msu.on = true;
++    }
++    else {
++        DIR *dir = opendir(folder);
++        if (!dir) return;
++        struct dirent *e;
++        char names[64][256];
++        unsigned count = 0;
++        while ((e = readdir(dir)) && count < 64) {
++            if (e->d_name[0] == '.' || strlen(e->d_name) >= 256) continue;
++            strcpy(names[count++], e->d_name);
++        }
++        closedir(dir);
++        qsort(names, count, sizeof(names[0]), (int (*)(const void *, const void *))strcmp);
++        for (unsigned i = 0; i < count && !lozr_msu.on; i++) {
++            char sub[4400];
++            snprintf(sub, sizeof(sub), "%s/%s", folder, names[i]);
++            lozr_msu.on = lozr_msu_scan(sub);
++        }
++    }
++    if (!lozr_msu.on) return;
++    unsigned count = 0;
++    for (int track = 1; track < LOZR_MSU_ALT * 2; track++) {
++        char path[4200];
++        struct stat st;
++        lozr_msu_path(path, sizeof(path), track);
++        lozr_msu.has[track] = stat(path, &st) == 0 && st.st_size > 8;
++        count += lozr_msu.has[track];
++    }
++    log_cb(RETRO_LOG_INFO, "LoZR: MSU-1 pack %s, %u tracks (song table %d)\n", lozr_msu.prefix, count, lozr_msu.version);
++}
++
++/* The tracks for a song where Link is (the first the pack has plays; 0 ends the list), and whether it loops: from the
++   ROM's song choices (the randomizer's Music pack setting, patches/music.py writeMusicPackTable): per song 3 tracks and
++   flags (1: plays once, 2: in Yarna Desert the desert's tracks first, 4: in a dungeon its boss track first, 8: its
++   miniboss track first, 16: in a 2D room the 2D track first (the dungeon's, or the one outside dungeons), 32: in a
++   room without enemies the calm track first), and the tracks those flags choose. */
++static bool lozr_msu_pick(uint8_t song, uint8_t room, uint8_t map, bool indoor, bool side_view, int out[4])
++{
++    const uint8_t *table = lozr_msu.table;
++    memset(out, 0, 4 * sizeof(int));
++    if (song >= LOZR_MSU_SONGS) return true;
++    const uint8_t *row = table + 8 + song * 4;
++    const uint8_t *desert = table + 8 + LOZR_MSU_SONGS * 4;
++    unsigned n = 0;
++    if ((row[3] & 2) && !indoor && (room & 0xCE) == 0xCE) {            /* Yarna Desert */
++        for (unsigned i = 0; i < 3 && desert[i] && n < 3; i++) out[n++] = desert[i];
++    }
++    bool dungeon = indoor && (map <= 8 || map == 0xFF);
++    if (lozr_msu.version == 1) {
++        if ((row[3] & 4) && indoor && (map < 8 || map == 0xFF)) {      /* a dungeon's boss */
++            const uint8_t *boss = desert + 4 + (map == 0xFF ? 8 : map) * 4;
++            if (boss[0]) out[n++] = boss[0];
++        }
++    }
++    else {
++        const uint8_t *place = desert + 4 + (map == 0xFF ? 9 : map) * 4;     /* boss, miniboss, 2D */
++        const uint8_t *other = desert + 4 + LOZR_MSU_DUNGEONS * 4;          /* 2D outside dungeons, calm */
++        const uint8_t *calm = other + 4;
++        if ((row[3] & 4) && dungeon && place[0] && n < 3) out[n++] = place[0];
++        if ((row[3] & 8) && dungeon && place[1] && n < 3) out[n++] = place[1];
++        if ((row[3] & 16) && side_view && n < 3) {
++            if (dungeon && place[2]) out[n++] = place[2];
++            else if (!dungeon && other[0]) out[n++] = other[0];
++        }
++        if ((row[3] & 32) && indoor && map != 0xFF && other[1] && n < 3) {
++            unsigned id = (map >= 0x06 && map < 0x1A ? 0x100 : 0) + room;     /* rooms $100-$2FF */
++            if (calm[id >> 3] & (1 << (id & 7))) out[n++] = other[1];
++        }
++    }
++    for (unsigned i = 0; i < 3 && row[i] && n < 3; i++) out[n++] = row[i];
++    return !(row[3] & 1);
++}
++
++static void lozr_msu_close(void)
++{
++    lozr_reader_close(&lozr_msu.r);
++    lozr_reader_close(&lozr_msu.fade);
++    lozr_msu.in_left = lozr_msu.out_left = 0;
++}
++
++static unsigned lozr_msu_fade_samples(unsigned samples)
++{
++    unsigned n = lozr_msu.step ? (unsigned)(samples / lozr_msu.step) : samples;
++    return n ? n : 1;
++}
++
++/* A ramp's gain: in (0 to 1) or out (1 to 0), equal power */
++static double lozr_msu_gain(unsigned left, unsigned len, bool in)
++{
++    if (!left) return in ? 1 : 0;
++    double t = 1.0 - (double)left / len;
++    return in ? sin(t * M_PI / 2) : cos(t * M_PI / 2);
++}
++
++/* The playing track fades out from where its volume is (it takes the place of one still fading out, unless that
++   one is the louder: the playing one then stops), and the next one fades in */
++static void lozr_msu_fade_out(unsigned samples)
++{
++    double now = lozr_msu_gain(lozr_msu.in_left, lozr_msu.in_len, true);
++    if (lozr_msu.r.file && (!lozr_msu.out_left || now >= lozr_msu_gain(lozr_msu.out_left, lozr_msu.out_len, false))) {
++        lozr_reader_close(&lozr_msu.fade);
++        lozr_msu.fade = lozr_msu.r;
++        lozr_msu.r.file = NULL;
++        lozr_msu.out_len = lozr_msu_fade_samples(samples);
++        /* (cos from the playing volume: the ramp starts part way) */
++        lozr_msu.out_left = (unsigned)(lozr_msu.out_len * (1.0 - acos(now) / (M_PI / 2)));
++        if (!lozr_msu.out_left) lozr_reader_close(&lozr_msu.fade);
++    }
++    lozr_reader_close(&lozr_msu.r);
++    lozr_msu.in_left = 0;
++}
++
++/* The next track (opened in r) fades in */
++static void lozr_msu_fade_in(unsigned samples)
++{
++    lozr_msu.in_len = lozr_msu.in_left = lozr_msu_fade_samples(samples);
++}
++
++static bool lozr_reader_open(lozr_reader_t *r, int track, bool loop, uint32_t frame)
++{
++    char path[4200];
++    lozr_reader_close(r);
++    lozr_msu_path(path, sizeof(path), track);
++    FILE *f = fopen(path, "rb");
++    if (!f) return false;
++    uint8_t head[8];
++    if (fread(head, 1, 8, f) != 8 || memcmp(head, "MSU1", 4) != 0) {
++        fclose(f);
++        return false;
++    }
++    fseek(f, 0, SEEK_END);
++    long size = ftell(f);
++    r->frames = size > 8 ? (uint32_t)((size - 8) / 4) : 0;
++    r->loop_frame = head[4] | head[5] << 8 | head[6] << 16 | (uint32_t)head[7] << 24;
++    if (r->loop_frame >= r->frames) r->loop_frame = 0;
++    if (frame >= r->frames) frame = 0;
++    fseek(f, 8 + (long)frame * 4, SEEK_SET);
++    r->file = f;
++    r->track = track;
++    r->loop = loop;
++    r->frame = frame;
++    r->buf_n = r->buf_pos = 0;
++    r->cur[0] = r->cur[1] = r->nxt[0] = r->nxt[1] = 0;
++    r->frac = 1;
++    return true;
++}
++
++/* The next frame of a track (0 after its end) */
++static void lozr_reader_read(lozr_reader_t *r, int16_t out[2])
++{
++    out[0] = out[1] = 0;
++    if (!r->file) return;
++    if (r->buf_pos >= r->buf_n) {
++        if (r->frame >= r->frames) {
++            if (!r->loop) {                         /* played once: it stays the track, silent */
++                fclose(r->file);
++                r->file = NULL;
++                return;
++            }
++            r->frame = r->loop_frame;
++            fseek(r->file, 8 + (long)r->frame * 4, SEEK_SET);
++        }
++        unsigned want = LOZR_MSU_BUF;
++        if (want > r->frames - r->frame) want = r->frames - r->frame;
++        uint8_t raw[LOZR_MSU_BUF * 4];
++        size_t got = fread(raw, 4, want, r->file);
++        if (!got) {
++            fclose(r->file);
++            r->file = NULL;
++            return;
++        }
++        for (size_t i = 0; i < got * 2; i++) {
++            r->buf[i] = (int16_t)(raw[i * 2] | raw[i * 2 + 1] << 8);
++        }
++        r->buf_n = (unsigned)got;
++        r->buf_pos = 0;
++        r->frame += (uint32_t)got;
++    }
++    out[0] = r->buf[r->buf_pos * 2];
++    out[1] = r->buf[r->buf_pos * 2 + 1];
++    r->buf_pos++;
++}
++
++/* A track's sample for one output sample (linear between its frames) */
++static void lozr_reader_sample(lozr_reader_t *r, double v[2])
++{
++    r->frac += lozr_msu.step;
++    while (r->frac >= 1) {
++        r->frac -= 1;
++        r->cur[0] = r->nxt[0];
++        r->cur[1] = r->nxt[1];
++        lozr_reader_read(r, r->nxt);
++    }
++    for (unsigned c = 0; c < 2; c++) v[c] = r->cur[c] + (r->nxt[c] - r->cur[c]) * r->frac;
++}
++
++/* Loud mixes are rounded off rather than clipped: above 3/4 of full scale, a quarter of the rest */
++static int lozr_limit(int s)
++{
++    int a = s < 0 ? -s : s;
++    if (a > 24576) a = 24576 + (a - 24576) / 4;
++    if (a > 32767) a = 32767;
++    return s < 0 ? -a : a;
++}
++
++/* The track's sample (crossfaded from the one it took over from), added to the game's (its sounds at their volume
++   while a pack song plays) */
++static void lozr_msu_mix(GB_gameboy_t *gb, GB_sample_t *sample)
++{
++    if (!lozr_msu.step) lozr_msu.step = (double)LOZR_MSU_RATE / GB_get_sample_rate(gb);
++    bool music = gb->lozr_music_mute;               /* a pack song (else the game's music, at its own volume) */
++    if (!music && !lozr_msu.out_left) return;
++    double v[2] = {0, 0};
++    if (music && lozr_msu.r.file) {
++        lozr_reader_sample(&lozr_msu.r, v);
++        double in = lozr_msu_gain(lozr_msu.in_left, lozr_msu.in_len, true);
++        if (lozr_msu.in_left) lozr_msu.in_left--;
++        v[0] *= in;
++        v[1] *= in;
++    }
++    if (lozr_msu.out_left) {                        /* the track it took over from, fading out */
++        double old[2], out = lozr_msu_gain(lozr_msu.out_left, lozr_msu.out_len, false);
++        lozr_reader_sample(&lozr_msu.fade, old);
++        v[0] += old[0] * out;
++        v[1] += old[1] * out;
++        if (!--lozr_msu.out_left) lozr_reader_close(&lozr_msu.fade);
++    }
++    int game = music ? lozr_sfx_volume : 256;
++    for (unsigned c = 0; c < 2; c++) {
++        int s = lozr_limit((c ? sample->right : sample->left) * game / 256 + (int)(v[c] * lozr_music_volume / 256));
++        if (c) sample->right = s;
++        else sample->left = s;
++    }
++}
++
++/* Where the frame of a track is (its file position minus what is buffered) */
++static uint32_t lozr_reader_position(const lozr_reader_t *r)
++{
++    return r->frame - (r->buf_n - r->buf_pos);
++}
++
++static uint32_t lozr_msu_position(void)
++{
++    return lozr_reader_position(&lozr_msu.r);
++}
++
++/* Versions of one song made to be swapped (a pack's "sync set": the same loop frame and length, on the same timeline):
++   the new one takes over where the playing one is, crossfaded */
++static bool lozr_msu_swap(int track, bool loop)
++{
++    lozr_reader_t *r = &lozr_msu.r;
++    if (!r->file || !r->loop || !loop) return false;
++    char path[4200];
++    lozr_msu_path(path, sizeof(path), track);
++    FILE *f = fopen(path, "rb");
++    if (!f) return false;
++    uint8_t head[8];
++    bool ok = fread(head, 1, 8, f) == 8 && memcmp(head, "MSU1", 4) == 0;
++    fseek(f, 0, SEEK_END);
++    long size = ftell(f);
++    fclose(f);
++    uint32_t loop_frame = head[4] | head[5] << 8 | head[6] << 16 | (uint32_t)head[7] << 24;
++    if (!ok || size <= 8 || (uint32_t)((size - 8) / 4) != r->frames || loop_frame != r->loop_frame) return false;
++    /* the playing one fades out from where it is; the new one starts at the same frame and resampling point */
++    int playing = r->track;
++    lozr_msu_fade_out(LOZR_MSU_FADE);
++    if (!lozr_msu.out_left || lozr_msu.fade.track != playing) return false;  /* (it stopped: it starts anew) */
++    /* (the old one holds frames p-2 and p-1 for resampling, p comes next: the new one reads p-1 now, in step) */
++    uint32_t frame = lozr_reader_position(&lozr_msu.fade);
++    if (frame) frame--;
++    if (!lozr_reader_open(r, track, loop, frame)) return false;
++    /* the new one reads its frame at the same moment the old one would have: in step, both resample alike */
++    r->cur[0] = lozr_msu.fade.cur[0];
++    r->cur[1] = lozr_msu.fade.cur[1];
++    lozr_reader_read(r, r->nxt);
++    r->frac = lozr_msu.fade.frac;
++    lozr_msu_fade_in(LOZR_MSU_FADE);
++    return true;
++}
++
++/* The game's song (or Link's place for it) changed: the track for it, or the game's music */
++static void lozr_msu_song(GB_gameboy_t *gb, uint8_t song, bool asked)
++{
++    uint8_t room = gb->hram[0xF6 - 0x80], map = gb->hram[0xF7 - 0x80];   /* hMapRoom, hMapId */
++    bool side_view = gb->hram[0xF9 - 0x80] != 0;        /* hIsSideScrolling */
++    bool indoor = gb->ram[0x1000 + 0xBA5] != 0;          /* wIsIndoor ($DBA5, bank 1) */
++    int tracks[4];
++    bool loop = lozr_msu_pick(song, room, map, indoor, side_view, tracks);
++    int track = 0;
++    for (unsigned i = 0; i < 4 && tracks[i]; i++) {
++        if (lozr_msu_has(tracks[i])) {
++            track = tracks[i];
++            break;
++        }
++    }
++    if (!asked && track == lozr_msu.r.track) return;
++    if (track && track == lozr_msu.r.track && lozr_msu.r.file) {   /* the same track: it goes on */
++        lozr_msu.song = song;
++        gb->lozr_music_mute = true;
++        return;
++    }
++    if (!track) {                                                   /* the game's: the track waits */
++        if (song == 0xFF) {
++            lozr_msu.paused_track = 0;
++        }
++        else if (lozr_msu.r.file && lozr_msu.r.loop) {
++            lozr_msu.paused_track = lozr_msu.r.track;
++            lozr_msu.paused_frame = lozr_msu_position();
++        }
++        /* silence (the game's song $FF, or a song the game plays silent): a slow fade; the game's music: quick */
++        lozr_msu_fade_out(song == 0xFF ? LOZR_MSU_FADE_STOP : LOZR_MSU_FADE_SHORT);
++        lozr_msu.song = song;
++        gb->lozr_music_mute = false;
++        return;
++    }
++    if (gb->lozr_music_mute && lozr_msu_swap(track, loop)) {      /* another version of the same song */
++        lozr_msu.paused_track = 0;
++        lozr_msu.song = song;
++        return;
++    }
++    uint32_t frame = 0;
++    bool resumed = track == lozr_msu.paused_track;
++    if (resumed) frame = lozr_msu.paused_frame;
++    lozr_msu.paused_track = 0;
++    /* another song: the playing one crossfades into it; after the game's music, a track going on from where it
++       was fades in quickly; from silence, it starts as it is (but for clicks) */
++    bool crossfade = lozr_msu.r.file != NULL;
++    lozr_msu_fade_out(LOZR_MSU_FADE_SONG);
++    if (!lozr_reader_open(&lozr_msu.r, track, loop, frame)) {
++        gb->lozr_music_mute = false;
++        return;
++    }
++    lozr_msu_fade_in(crossfade ? LOZR_MSU_FADE_SONG : resumed ? LOZR_MSU_FADE_SHORT : 441);
++    if (!gb->lozr_music_mute) {
++        /* the game's music stops: its channels off, but the ones a sound effect uses (wActiveJingle,
++           wActiveWaveSfx, wActiveNoiseSfx: channels 1, 3, 4) */
++        bool sfx1 = gb->ram[0x1000 + 0x360] != 0, sfx3 = gb->ram[0x1000 + 0x370] != 0;
++        bool sfx4 = gb->ram[0x1000 + 0x378] != 0;
++        if (!sfx1) GB_write_memory(gb, 0xFF12, 0);
++        GB_write_memory(gb, 0xFF17, 0);
++        if (!sfx3) GB_write_memory(gb, 0xFF1A, 0);
++        if (!sfx4) GB_write_memory(gb, 0xFF21, 0);
++    }
++    lozr_msu.song = song;
++    gb->lozr_music_mute = true;
++}
++
++/* After each frame: the songs the game asked for, and Link's place for a song whose track depends on it */
++static void lozr_msu_frame(GB_gameboy_t *gb)
++{
++    if (!lozr_msu.on) {
++        gb->lozr_music_req_n = 0;
++        return;
++    }
++    for (unsigned i = 0; i < gb->lozr_music_req_n; i++) {
++        lozr_msu_song(gb, gb->lozr_music_req[i], true);
++    }
++    gb->lozr_music_req_n = 0;
++    if (lozr_msu.song) lozr_msu_song(gb, lozr_msu.song, false);
++}
++
++/* After loading a state: the song the game plays now (wActiveMusicIndex) */
++static void lozr_msu_state_loaded(GB_gameboy_t *gb)
++{
++    gb->lozr_music_mute = false;            /* (a state saved while a pack song played: the game's music, without a pack) */
++    if (!lozr_msu.on) return;
++    lozr_msu_close();
++    lozr_msu.paused_track = 0;
++    /* wActiveMusicIndex is the song as the playing bank numbers it: back to the game's number. Bank $1B
++       (wActiveMusicTable $D3CE set) plays $01-$10, $31-$40 as $11-$20 and $61-$6F as $21-$2F; bank $1E plays
++       $11-$30 as $01-$20 and $41-$60 as $21-$40 */
++    uint8_t song = gb->ram[0x1000 + 0x369];
++    if (song && song != 0xFF) {
++        if (gb->ram[0x1000 + 0x3CE]) song += song > 0x20 ? 0x40 : song > 0x10 ? 0x20 : 0;
++        else song += song > 0x20 ? 0x20 : 0x10;
++    }
++    if (song) lozr_msu_song(gb, song, true);
++}
++
+ static void audio_callback(GB_gameboy_t *gb, GB_sample_t *sample)
+ {
++    if (gb == &gameboy[0]) {
++        lozr_msu_mix(gb, sample);
++    }
+     unsigned index = 0;
+     if (gb == &gameboy[1]) {
+         index = 1;
+@@ -412,7 +957,11 @@ static void set_variable_visibility(void)
              (strcmp(key, "sameboy_border")                  == 0) ||
              (strcmp(key, "sameboy_high_pass_filter_mode")   == 0) ||
              (strcmp(key, "sameboy_audio_interference")      == 0) ||
 -            (strcmp(key, "sameboy_rumble")                  == 0)) {
 +            (strcmp(key, "sameboy_rumble")                  == 0) ||
 +            (strcmp(key, "sameboy_extra_buttons")           == 0) ||
-+            (strcmp(key, "sameboy_overclock")               == 0)) {
++            (strcmp(key, "sameboy_overclock")               == 0) ||
++            (strcmp(key, "sameboy_lozr_music_volume")       == 0) ||
++            (strcmp(key, "sameboy_lozr_sound_volume")       == 0)) {
              option_display_singlecart.key = key;
              environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display_singlecart);
          }
-@@ -726,6 +755,7 @@ static void init_for_current_model(unsigned id)
+@@ -726,6 +1275,7 @@ static void init_for_current_model(unsigned id)
      }
      GB_set_log_callback(&gameboy[i], gb_log_callback);
      geometry_updated = true;
@@ -466,7 +1915,15 @@ index 2cb699e..c45c120 100644
  
      GB_set_boot_rom_load_callback(&gameboy[i], boot_rom_load);
  
-@@ -959,6 +989,21 @@ static void check_variables()
+@@ -748,6 +1298,7 @@ static void init_for_current_model(unsigned id)
+ #endif
+     }
+     GB_apu_set_sample_callback(&gameboy[i], audio_callback);
++    lozr_msu.step = 0;  /* (the sample rate: lozr_msu_mix) */
+     GB_set_rumble_callback(&gameboy[i], rumble_callback);
+ 
+     /* todo: attempt to make these more generic */
+@@ -959,6 +1510,32 @@ static void check_variables()
              GB_set_interference_volume(&gameboy[0], atoi(var.value) / 100.0);
          }
  
@@ -478,6 +1935,17 @@ index 2cb699e..c45c120 100644
 +        }
 +        GB_set_allow_cgb_multiplayer(&gameboy[0], extra_buttons_enabled);
 +
++        var.key = "sameboy_lozr_music_volume";
++        var.value = NULL;
++        if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
++            lozr_music_volume = atoi(var.value) * 256 / 100;
++        }
++        var.key = "sameboy_lozr_sound_volume";
++        var.value = NULL;
++        if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
++            lozr_sfx_volume = atoi(var.value) * 128 / 100;
++        }
++
 +        var.key = "sameboy_overclock";
 +        var.value = NULL;
 +        if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
@@ -488,7 +1956,7 @@ index 2cb699e..c45c120 100644
          var.key = "sameboy_rumble";
          var.value = NULL;
          if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
-@@ -1346,7 +1391,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
+@@ -1346,7 +1923,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
  void retro_get_system_info(struct retro_system_info *info)
  {
      memset(info, 0, sizeof(*info));
@@ -497,7 +1965,7 @@ index 2cb699e..c45c120 100644
  #ifdef GIT_VERSION
      info->library_version  = GB_VERSION GIT_VERSION;
  #else
-@@ -1471,6 +1516,10 @@ void retro_run(void)
+@@ -1471,6 +2048,10 @@ void retro_run(void)
          GB_update_keys_status(&gameboy[0], 0);
          GB_update_keys_status(&gameboy[1], 1);
      }
@@ -508,11 +1976,43 @@ index 2cb699e..c45c120 100644
      else if (emulated_devices == 1 && (model[0] == GB_MODEL_SGB_PAL || model[0] == GB_MODEL_SGB_NTSC || model[0] == GB_MODEL_SGB2)) {
          for (unsigned i = 0; i < 4; i++) {
              GB_update_keys_status(&gameboy[0], i);
+@@ -1494,6 +2075,7 @@ void retro_run(void)
+     }
+     else {
+         GB_run_frame(&gameboy[0]);
++        lozr_msu_frame(&gameboy[0]);
+     }
+ 
+     if (emulated_devices == 2) {
+@@ -1599,6 +2181,7 @@ bool retro_load_game(const struct retro_game_info *info)
+         init_for_current_model(i);
+         GB_load_rom_from_buffer(&gameboy[i], content_data, content_size);
+     }
++    lozr_msu_init(info->path, content_data, content_size);
+ 
+     bool achievements = true;
+     environ_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
+@@ -1619,6 +2202,7 @@ bool retro_load_game(const struct retro_game_info *info)
+ 
+ void retro_unload_game(void)
+ {
++    lozr_msu_close();
+     for (int i = 0; i < emulated_devices; i++) {
+         log_cb(RETRO_LOG_INFO, "Unloading GB: %d\n", emulated_devices);
+         GB_free(&gameboy[i]);
+@@ -1756,6 +2340,7 @@ bool retro_unserialize(const void *data, size_t size)
+         size -= state_size;
+         data = ((uint8_t *)data) + state_size;
+     }
++    lozr_msu_state_loaded(&gameboy[0]);
+ 
+     return true;
+ 
 diff --git a/libretro/libretro_core_options.inc b/libretro/libretro_core_options.inc
-index 1c40e94..12232a4 100644
+index 1c40e94..11aeb6c 100644
 --- a/libretro/libretro_core_options.inc
 +++ b/libretro/libretro_core_options.inc
-@@ -261,6 +261,37 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+@@ -261,6 +261,103 @@ struct retro_core_option_v2_definition option_defs_us[] = {
          },
          "rumble-enabled games"
      },
@@ -529,6 +2029,72 @@ index 1c40e94..12232a4 100644
 +            { NULL, NULL },
 +        },
 +        "enabled"
++    },
++    {
++        "sameboy_lozr_music_volume",
++        "Audio - Music Pack Volume",
++        "Music Pack Volume",
++        "LoZR: the volume of a music pack's songs (ROMs made with Music: Music pack).",
++        NULL,
++        "audio",
++        {
++            { "0%", "0%" },
++            { "10%", "10%" },
++            { "20%", "20%" },
++            { "30%", "30%" },
++            { "40%", "40%" },
++            { "50%", "50%" },
++            { "60%", "60%" },
++            { "70%", "70%" },
++            { "80%", "80%" },
++            { "90%", "90%" },
++            { "100%", "100%" },
++            { "110%", "110%" },
++            { "120%", "120%" },
++            { "130%", "130%" },
++            { "140%", "140%" },
++            { "150%", "150%" },
++            { "160%", "160%" },
++            { "170%", "170%" },
++            { "180%", "180%" },
++            { "190%", "190%" },
++            { "200%", "200%" },
++            { NULL, NULL },
++        },
++        "100%"
++    },
++    {
++        "sameboy_lozr_sound_volume",
++        "Audio - Game Sounds Volume (Music Pack)",
++        "Game Sounds Volume (Music Pack)",
++        "LoZR: the game's sounds while a music pack song plays. 100% is balanced with the music at 100%.",
++        NULL,
++        "audio",
++        {
++            { "0%", "0%" },
++            { "10%", "10%" },
++            { "20%", "20%" },
++            { "30%", "30%" },
++            { "40%", "40%" },
++            { "50%", "50%" },
++            { "60%", "60%" },
++            { "70%", "70%" },
++            { "80%", "80%" },
++            { "90%", "90%" },
++            { "100%", "100%" },
++            { "110%", "110%" },
++            { "120%", "120%" },
++            { "130%", "130%" },
++            { "140%", "140%" },
++            { "150%", "150%" },
++            { "160%", "160%" },
++            { "170%", "170%" },
++            { "180%", "180%" },
++            { "190%", "190%" },
++            { "200%", "200%" },
++            { NULL, NULL },
++        },
++        "100%"
 +    },
 +    {
 +        "sameboy_overclock",

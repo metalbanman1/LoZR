@@ -9,7 +9,7 @@ class Setting:
                  category: str, short_key: str, label: str, *,
                  description: str, aesthetic: bool = False, options: Optional[List[Tuple[str, str, str]]] = None,
                  default: Optional[Union[bool, float, str]] = None, placeholder: Optional[str] = None,
-                 visible_if: Optional[List[str]] = None):
+                 visible_if: Optional[List[str]] = None, needs_core: Union[bool, List[str]] = False):
         if options:
             assert default in [option_key for option_key, option_short, option_label in options], f"{default} not in {options}"
             short_options = set()
@@ -28,6 +28,8 @@ class Setting:
         self.default = default
         self.placeholder = placeholder
         self.visible_if = visible_if
+        # The LoZR RetroArch core (the custom SameBoy) is needed: True for any value but the default, or the values
+        self.needs_core = needs_core
 
         self.value = default
 
@@ -50,7 +52,7 @@ class Setting:
             for option_key, option_short, option_label in self.options:
                 if self.value == option_key:
                     return option_short
-        return str(self.value) + ">"
+        return str(self.value) + "~"
 
     def toJson(self):
         result = {
@@ -71,7 +73,14 @@ class Setting:
             result["placeholder"] = self.placeholder
         if self.visible_if:
             result["visible_if"] = self.visible_if
+        if self.needs_core:
+            result["needs_core"] = self.needs_core
         return result
+
+    def needsCore(self):
+        if isinstance(self.needs_core, list):
+            return self.value in self.needs_core
+        return bool(self.needs_core) and self.value != self.default
 
 
 class Settings:
@@ -92,18 +101,18 @@ class Settings:
                     label = f"{label}|{meta_data['name']}"
                 except Exception as e:
                     pass
-                gfx_options.append((filename, filename + ">", label))
+                gfx_options.append((filename, filename + "~", label))
             if filename.endswith(".png") and not filename.endswith(".bin.png"):
-                gfx_options.append((filename, filename + ">", label))
+                gfx_options.append((filename, filename + "~", label))
             
 
         self.__all = [
-            Setting('seed', 'Main', '<', 'Seed', placeholder='Leave empty for random seed', default="",
+            Setting('seed', 'Main', '_s', 'Seed', placeholder='Leave empty for random seed', default="",
                 description="""For multiple people to generate the same randomization result, enter the generated seed number here.
 Note, not all strings are valid seeds."""),
             Setting('logic', 'Main', 'L', 'Logic', options=[('casual', 'c', 'Casual'), ('', '', 'Normal'), ('hard', 'h', 'Hard'), ('glitched', 'g', 'Glitched'), ('hell', 'H', 'Hell'), ('nologic', 'n', 'No logic')], default='',
                 description="""Affects where items are allowed to be placed.
-[Casual] Same as normal, except that a few more complex options are removed, like removing bushes with powder and killing enemies with powder or bombs.
+[Casual] Same as normal, except that a few more complex options are removed, like removing bushes with powder and killing enemies with powder or bombs. With wallets enabled, wallets are filled when gathered, up to 999.
 [Normal] playable without using any tricks or glitches. Requires nothing to be done outside of normal item usage.
 [Hard] More advanced techniques may be required, but glitches are not. Examples include tricky jumps, killing enemies with only pots and skipping keys with smart routing.
 [Glitched] Advanced glitches and techniques may be required, but extremely difficult or tedious tricks are not required. Examples include Bomb Triggers, Super Jumps and Jesus Jumps.
@@ -125,25 +134,49 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
 # [JSON] Creates a .json file with a little more information and meant for a computer to read.""")
             Setting('heartpiece', 'Items', 'h', 'Randomize heart pieces', default=True,
                 description='Includes heart pieces in the item pool'),
-            Setting('startitem1', 'Items', '[', 'Starting item 1', options=[('', '', 'None'), ('SWORD', 's', 'Sword'), ('SHIELD', 'h', 'Shield'), ('POWER_BRACELET', 'p', 'Power Bracelet'), ('FEATHER', 'f', "Roc's Feather"), ('PEGASUS_BOOTS', 'b', 'Pegasus Boots'), ('BOMB', 'o', 'Bombs'), ('BOW', 'w', 'Bow'), ('HOOKSHOT', 'k', 'Hookshot'), ('MAGIC_ROD', 'r', 'Magic Rod'), ('BOOMERANG', 'g', 'Boomerang'), ('SHOVEL', 'v', 'Shovel'), ('MAGIC_POWDER', 'm', 'Magic Powder'), ('FLIPPERS', 'l', 'Flippers'), ('OCARINA', 'c', 'Ocarina')], default='',
+            Setting('startitem1', 'Items', '_1', 'Starting item 1', options=[('', '', 'None'), ('SWORD', 's', 'Sword'), ('SHIELD', 'h', 'Shield'), ('POWER_BRACELET', 'p', 'Power Bracelet'), ('FEATHER', 'f', "Roc's Feather"), ('PEGASUS_BOOTS', 'b', 'Pegasus Boots'), ('BOMB', 'o', 'Bombs'), ('BOW', 'w', 'Bow'), ('HOOKSHOT', 'k', 'Hookshot'), ('MAGIC_ROD', 'r', 'Magic Rod'), ('BOOMERANG', 'g', 'Boomerang'), ('SHOVEL', 'v', 'Shovel'), ('MAGIC_POWDER', 'm', 'Magic Powder'), ('FLIPPERS', 'l', 'Flippers'), ('OCARINA', 'c', 'Ocarina')], default='',
                 description="Start with this item. It's taken out of the item pool, and the logic counts it."),
-            Setting('startitem2', 'Items', ']', 'Starting item 2', options=[('', '', 'None'), ('SWORD', 's', 'Sword'), ('SHIELD', 'h', 'Shield'), ('POWER_BRACELET', 'p', 'Power Bracelet'), ('FEATHER', 'f', "Roc's Feather"), ('PEGASUS_BOOTS', 'b', 'Pegasus Boots'), ('BOMB', 'o', 'Bombs'), ('BOW', 'w', 'Bow'), ('HOOKSHOT', 'k', 'Hookshot'), ('MAGIC_ROD', 'r', 'Magic Rod'), ('BOOMERANG', 'g', 'Boomerang'), ('SHOVEL', 'v', 'Shovel'), ('MAGIC_POWDER', 'm', 'Magic Powder'), ('FLIPPERS', 'l', 'Flippers'), ('OCARINA', 'c', 'Ocarina')], default='',
+            Setting('startitem2', 'Items', '_2', 'Starting item 2', options=[('', '', 'None'), ('SWORD', 's', 'Sword'), ('SHIELD', 'h', 'Shield'), ('POWER_BRACELET', 'p', 'Power Bracelet'), ('FEATHER', 'f', "Roc's Feather"), ('PEGASUS_BOOTS', 'b', 'Pegasus Boots'), ('BOMB', 'o', 'Bombs'), ('BOW', 'w', 'Bow'), ('HOOKSHOT', 'k', 'Hookshot'), ('MAGIC_ROD', 'r', 'Magic Rod'), ('BOOMERANG', 'g', 'Boomerang'), ('SHOVEL', 'v', 'Shovel'), ('MAGIC_POWDER', 'm', 'Magic Powder'), ('FLIPPERS', 'l', 'Flippers'), ('OCARINA', 'c', 'Ocarina')], default='',
                 description="Start with this item. It's taken out of the item pool, and the logic counts it."),
-            Setting('pseudoboots', 'Items', '?', 'Pseudo boots', default=False,
+            Setting('pseudoboots', 'Items', '_b', 'Pseudo boots', default=False,
                 description='Double tap a direction to run, even without the Pegasus Boots. The logic still expects the real boots.'),
-            Setting('goldenleaves', 'Items', '%', '1 golden leaf', default=False,
+            Setting('bootsbreak', 'Items', '_x', 'Boots break walls', default=False,
+                description="Real boots break bombable walls. Changes logic."),
+            Setting('layeredhearts', 'Items', '_L', 'Layered hearts', default=False,
+                description="Blue mail doubles your hearts instead of halving damage. The acorn adds gold hearts until they're used up. Both mails combine into purple mail."),
+            Setting('goldenleaves', 'Items', '_g', '1 golden leaf', default=False,
                 description='Only need 1 golden leaf for Richard.'),
-            Setting('traps', 'Items', '&', 'Traps', options=[('', '', 'Off'), ('few', 'f', 'Few'), ('many', 'm', 'Many')], default='',
-                description="""Some junk items become traps that look like real items. A trap takes 1 to 4 hearts (it can kill you) or 50 rupees.
-[Few] 5 traps.
-[Many] 15 traps."""),
+            Setting('traps', 'Items', '_t', 'Traps', options=[('', '', 'Off'), ('few', 'f', 'Few'), ('many', 'm', 'Many')], default='',
+                description="""Some junk items become traps disguised as real items.
+[Few] 10% of the junk.
+[Many] 25% of the junk."""),
+            Setting('trapdamage', 'Items', '-d', 'Damage traps', options=[('off', 'n', 'Off'), ('easy', 'e', 'Easy'), ('medium', '', 'Medium'), ('hard', 'h', 'Hard'), ('insane', 'i', 'Insane'), ('random', 'r', 'Random')], default='medium',
+                visible_if=['traps', 'few', 'many'],
+                description="""[Easy] 1 heart. [Medium] 3. [Hard] 8. [Insane] Death. [Random] 1 heart to death."""),
+            Setting('trapfreeze', 'Items', '-f', 'Freeze traps', options=[('off', '', 'Off'), ('easy', 'e', 'Easy'), ('medium', 'm', 'Medium'), ('hard', 'h', 'Hard'), ('insane', 'i', 'Insane')], default='off',
+                visible_if=['traps', 'few', 'many'],
+                description="""Link freezes up to 3 seconds, losing hearts. Mash to break free.
+[Easy] 1 heart/s. [Medium] 2. [Hard] 4. [Insane] 8."""),
+            Setting('traprupoor', 'Items', '-u', 'Rupoors', options=[('off', 'n', 'Off'), ('easy', '', 'Easy'), ('medium', 'm', 'Medium'), ('hard', 'h', 'Hard'), ('insane', 'i', 'Insane'), ('random', 'r', 'Random')], default='easy',
+                visible_if=['traps', 'few', 'many'],
+                description="""[Easy] 5-50. [Medium] 20-100. [Hard] 50-200. [Insane] 100-500. [Random] 1 to all (999 in Casual).
+Casual may need up to 100 farmed rupees."""),
+            Setting('trapinvert', 'Items', '-i', 'Inverted controls traps', default=False,
+                visible_if=['traps', 'few', 'many'],
+                description='Directions flip for 20 seconds.'),
+            Setting('trapambush', 'Items', '-a', 'Ambush traps', default=False,
+                visible_if=['traps', 'few', 'many'],
+                description='Enemies drop in around Link.'),
+            Setting('traplock', 'Items', '-l', 'Item lock traps', default=False,
+                visible_if=['traps', 'few', 'many'],
+                description="Link turns gray and can't use items for 15 seconds."),
             Setting('wallets', 'Items', '0', 'Wallets', options=[('', '', 'Off'), ('on', 'o', 'On'), ('nowallet', 'n', 'Start without wallet')], default='',
                 description="""Changes how Link carries rupees. Adds the small, large and tycoon wallets to the game and to the logic, and new rupee counts as drops and chest rewards.
 [On] Start with the small wallet (99 rupees).
 [Start without wallet] Link can't carry rupees until the first wallet is found. (Potential for unbeatable seeds in No logic with honest mode.)"""),
             Setting('seashells', 'Items', 's', 'Randomize hidden seashells', default=True,
                 description='Randomizes the secret sea shells hiding in the ground/trees/mansion. (Chests are always randomized.)'),
-            Setting('seashellsensor', 'Items', '~', 'Seashell sensor', default=False,
+            Setting('seashellsensor', 'Items', '_h', 'Seashell sensor', default=False,
                 description='A sound plays when you enter a screen with a seashell spot you have not found yet.'),
             Setting('heartcontainers', 'Items', 'H', 'Randomize heart containers', default=True,
                 description='Includes boss heart container drops in the item pool'),
@@ -191,11 +224,51 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
 [Standard] Dungeon maps/compasses are only in their dungeon.
 [Keysanity] Dungeon maps/compasses can be anywhere.
 [Removed] No maps/compasses."""),
-            Setting('keyrings', 'Dungeon Items', '#', 'Key rings', default=False,
+            Setting('keyrings', 'Dungeon Items', '_k', 'Key rings', default=False,
                 description="All of a dungeon's small keys are found as a single item."),
-            Setting('bosssouls', 'Dungeon Items', '(', 'Boss souls', default=False,
+            Setting('bosssouls', 'Dungeon Items', '_o', 'Boss souls', default=False,
                 description="Bosses only spawn once you find their soul."),
-            Setting('chestcolors', 'Dungeon Items', '/', 'Chests match contents', default=False,
+            Setting('potsanity', 'Dungeon Items', '_p', 'Dungeon pots', options=[('', '', 'Normal'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('insanity', 'i', 'Insanity')], default='',
+                description="""Pots in dungeons hold checks. Lift one to get its item (needs the Power Bracelet).
+[Rare] One pot in some rooms with pots.
+[Common] One pot in every room with pots.
+[Many] Half the pots.
+[Insanity] Every pot."""),
+            Setting('bushsanity', 'Dungeon Items', '_q', 'Overworld bushes', options=[('', '', 'Normal'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('insanity', 'i', 'Insanity')], default='',
+                description="""Bushes outside hold checks. Cut or lift one to get its item.
+[Rare] One bush on some screens with bushes.
+[Common] One bush on every screen with bushes.
+[Many] Half the bushes.
+[Insanity] Every bush."""),
+            Setting('rocksanity', 'Dungeon Items', '_r', 'Overworld rocks', options=[('', '', 'Normal'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('insanity', 'i', 'Insanity')], default='',
+                description="""Rocks and skulls outside hold checks. Lift one to get its item (needs the Power Bracelet).
+[Rare] One rock on some screens with rocks.
+[Common] One rock on every screen with rocks.
+[Many] Half the rocks.
+[Insanity] Every rock."""),
+            Setting('cavesanity', 'Dungeon Items', '_u', 'Caves and houses', options=[('', '', 'Normal'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('insanity', 'i', 'Insanity')], default='',
+                description="""Pots, rocks and bushes in caves and houses hold checks.
+[Rare] One in some rooms.
+[Common] One in every room that has them.
+[Many] Half of them.
+[Insanity] All of them."""),
+            Setting('enemysanity', 'Dungeon Items', '_y', 'Enemy drops', options=[('', '', 'Normal'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('insanity', 'i', 'Insanity')], default='',
+                description="""Enemies hold checks. Defeat one to drop its item.
+[Rare] One enemy in some rooms.
+[Common] One enemy in every room with enemies.
+[Many] Half the enemies.
+[Insanity] Every enemy."""),
+            Setting('potcolor', 'Dungeon Items', '-p', 'Pot color', options=[('purple', '', 'Purple'), ('red', 'r', 'Red'), ('gold', 'g', 'Gold'), ('blue', 'b', 'Blue'), ('white', 'w', 'White'), ('off', 'n', 'Off')], default='purple',
+                description='Pots that still hold a check are drawn in this color.'),
+            Setting('bushcolor', 'Dungeon Items', '-q', 'Bush color', options=[('purple', '', 'Purple'), ('red', 'r', 'Red'), ('gold', 'g', 'Gold'), ('blue', 'b', 'Blue'), ('white', 'w', 'White'), ('off', 'n', 'Off')], default='purple',
+                description='Bushes and crystals that still hold a check are drawn in this color.'),
+            Setting('rockcolor', 'Dungeon Items', '-r', 'Rock color', options=[('purple', '', 'Purple'), ('red', 'r', 'Red'), ('gold', 'g', 'Gold'), ('blue', 'b', 'Blue'), ('white', 'w', 'White'), ('off', 'n', 'Off')], default='purple',
+                description='Rocks that still hold a check are drawn in this color.'),
+            Setting('enemycolor', 'Dungeon Items', '-y', 'Enemy glow', options=[('purple', '', 'Purple'), ('red', 'r', 'Red'), ('gold', 'g', 'Gold'), ('blue', 'b', 'Blue'), ('white', 'w', 'White'), ('off', 'n', 'Off')], default='purple',
+                description='Enemies that still hold a check glow in this color.'),
+            Setting('enemymarker', 'Dungeon Items', '-Y', 'Enemy marker', options=[('none', '', 'None'), ('star', 's', 'Star'), ('question', 'q', 'Question mark'), ('item', 'i', 'The drop')], default='none',
+                description='Place a marker on each enemy that still has a drop.'),
+            Setting('chestcolors', 'Dungeon Items', '_c', 'Chests match contents', default=False,
                 description='Gold chests hold important items, blue chests hold keys. Others look normal.'),
             Setting('randomstartlocation', 'Entrances', 'r', 'Random start location', default=False,
                 description='Randomize where your starting house is located'),
@@ -226,11 +299,11 @@ If random start location and/or dungeon shuffle is enabled, then these will be s
                 description='Randomizes the dungeon minibosses that each dungeon has.'),
             Setting('goal', 'Gameplay', 'G', 'Goal', options=[('vanilla', 'v', 'Vanilla'), ('instruments', 'i', 'X instruments'), ('specific', 's', 'X specific instruments'),
                                                          ('open', 'O', 'Egg already open'),
-                                                         ('open-4', '<', 'Random short game (0-4)'), ('5-8', '>', 'Random long game (5-8)'),
+                                                         ('open-4', '4', 'Random short game (0-4)'), ('5-8', '8', 'Random long game (5-8)'),
                                                          ('seashells', 'S', 'Seashell hunt (20)'), ('bingo', 'b', 'Bingo!'),
                                                          ('bingo-double', 'd', 'Double Bingo!'), ('bingo-triple', 't', 'Triple Bingo!'),
                                                          ('bingo-full', 'B', 'Bingo-25!'), ('maze', 'm', 'Sign Maze'),
-                                                         ('triforce', 'T', 'Triforce hunt (20/30)')], default='vanilla',
+                                                         ('triforce', 'T', 'Triforce hunt (20/30)'), ('mix', 'x', 'Mix and match')], default='vanilla',
                 description="""Changes the goal of the game.
 [Vanilla] 8 instruments required to open the egg.
 [X instruments] A number of instruments required to open the egg.
@@ -243,7 +316,20 @@ If random start location and/or dungeon shuffle is enabled, then these will be s
 [Double/Triple Bingo] Bingo, but need to complete multiple rows/columns/diagonals to win!
 [Bingo-25] Bingo, but need to fill the whole bingo card to win!
 [Sign Maze] Go on a long trip on the overworld sign maze to open the egg.
-[Triforce hunt] 30 Triforce Pieces replace junk items. Finding the 20th wins the game."""),
+[Triforce hunt] 30 Triforce Pieces replace junk items. Finding the 20th wins the game.
+[Mix and match] Pick your own goals below."""),
+            Setting('mix_instruments', 'Gameplay', '1', 'Goal: instruments', options=[('', '', 'Off')] + [(str(n), str(n), '%d instrument%s' % (n, 's' if n > 1 else '')) for n in range(1, 9)], default='',
+                description="Instruments to find.", visible_if=["goal", "mix"]),
+            Setting('mix_seashells', 'Gameplay', '2', 'Goal: seashells', options=[('', '', 'Off'), ('10', '1', '10 seashells'), ('15', '5', '15 seashells'), ('20', '2', '20 seashells')], default='',
+                description="Seashells to find. The Seashell Mansion gives a heart piece instead.", visible_if=["goal", "mix"]),
+            Setting('mix_triforce', 'Gameplay', '3', 'Goal: triforce pieces', default=False,
+                description="Find 20 of the 30 triforce pieces.", visible_if=["goal", "mix"]),
+            Setting('mix_bingo', 'Gameplay', '4', 'Goal: bingo', options=[('', '', 'Off'), ('bingo', 'b', 'Bingo'), ('bingo-double', 'd', 'Double bingo'), ('bingo-triple', 't', 'Triple bingo'), ('bingo-full', 'B', 'Bingo-25')], default='',
+                description="Complete the bingo board in Marin's house, then look at it.", visible_if=["goal", "mix"]),
+            Setting('mix_need', 'Gameplay', '8', 'Goals needed', options=[('all', '', 'All of them'), ('any', 'a', 'Any one')], default='all',
+                description="Win with all the goals above, or with any one of them.", visible_if=["goal", "mix"]),
+            Setting('mix_end', 'Gameplay', '9', 'When the goals are done', options=[('egg', '', 'Open the egg'), ('win', 'w', 'Win right away')], default='egg',
+                description="Open the Wind Fish's egg (then beat the Nightmare), or win right away.", visible_if=["goal", "mix"]),
             Setting('goalcount', 'Gameplay', 'i', 'Goal count', options=[('7', '7', '7 instruments'),
                     ('6', '6', '6 instruments'), ('5', '5', '5 instruments'), ('4', '4', '4 instruments'),
                     ('3', '3', '3 instruments'), ('2', '2', '2 instruments'), ('1', '1', '1 instrument'),
@@ -277,17 +363,17 @@ If random start location and/or dungeon shuffle is enabled, then these will be s
 [GGS] Glitches get stitches, do not try to rob the shopkeeper by S&Q..."""),
             Setting('enemies', 'Enemizer', 'e', 'Enemizer', options=[('default', '', 'Off'), ('overworld', 'o', 'Overworld'), ('dungeons', 'd', 'Dungeons'), ('both', 'b', 'Both')], default='default',
                 description='Randomizes which enemies are placed.'),
-            Setting('enemydifficulty', 'Enemizer', '@', 'Enemy difficulty', options=[('similar', '', 'Similar'), ('easier', 'e', 'Easier'), ('harder', 'h', 'Harder'), ('random', 'r', 'Random'), ('ramp', 'p', 'Ramp')], default='similar',
+            Setting('enemydifficulty', 'Enemizer', '_d', 'Enemy difficulty', options=[('similar', '', 'Similar'), ('easier', 'e', 'Easier'), ('harder', 'h', 'Harder'), ('random', 'r', 'Random'), ('ramp', 'p', 'Ramp')], default='similar',
                 description='''[Similar] Enemies swap with ones of the same strength.
 [Ramp] Weak enemies early, strong ones late.'''),
-            Setting('annoyingenemies', 'Enemizer', '^', 'Annoying enemies', options=[('include', '', 'Include'), ('exclude', 'x', 'Exclude')], default='include',
+            Setting('annoyingenemies', 'Enemizer', '_a', 'Annoying enemies', options=[('include', '', 'Include'), ('exclude', 'x', 'Exclude')], default='include',
                 description='Like Like, Anti-Fairy, Pols Voice, Wizrobe, Bombites.'),
-            Setting('enemylocks', 'Enemizer', '|', 'Enemy item locks', default=False,
+            Setting('enemylocks', 'Enemizer', '_l', 'Enemy item locks', default=False,
                 description='Rooms that reward killing enemies can get enemies that need other items. The logic follows.'),
-            Setting('enemyhealth', 'Enemizer', '_', 'Enemy health', options=[('normal', '', 'Normal'), ('easier', 'e', 'Easier'), ('harder', 'h', 'Harder'), ('random', 'r', 'Random'), ('ramp', 'p', 'Ramp')], default='normal',
+            Setting('enemyhealth', 'Enemizer', '_e', 'Enemy health', options=[('normal', '', 'Normal'), ('easier', 'e', 'Easier'), ('harder', 'h', 'Harder'), ('random', 'r', 'Random'), ('ramp', 'p', 'Ramp')], default='normal',
                 description='''[Easier] 50-100%. [Harder] 100-300%. [Random] 50-300%.
 [Ramp] Normal at the start, up to 3x with 8 instruments.'''),
-            Setting('enemydamage', 'Enemizer', '-', 'Enemy damage', options=[('normal', '', 'Normal'), ('easier', 'e', 'Easier'), ('harder', 'h', 'Harder'), ('random', 'r', 'Random'), ('ramp', 'p', 'Ramp')], default='normal',
+            Setting('enemydamage', 'Enemizer', '_D', 'Enemy damage', options=[('normal', '', 'Normal'), ('easier', 'e', 'Easier'), ('harder', 'h', 'Harder'), ('random', 'r', 'Random'), ('ramp', 'p', 'Ramp')], default='normal',
                 description='''[Easier] 50-100%. [Harder] 100-300%. [Random] 50-300%.
 [Ramp] Normal at the start, up to 3x with 8 instruments.'''),
             Setting('evilshop', 'Special', 'v', 'Evil shop', options=[('', '', 'Disabled'), ('enabled', 'e', 'Enabled')], default='',
@@ -306,11 +392,11 @@ If random start location and/or dungeon shuffle is enabled, then these will be s
                     ('6', '6', '6 Dungeons'), ('7', '7', '7 Dungeons'), ('8', '8', '8 Dungeons')], default='5',
                 description="""Amount of dungeons in the dungeon chain.""",
                 visible_if=["overworld", "dungeonchain"]),
-            Setting('signmaze', 'Special', '=', 'Random signpost maze', default=False,
+            Setting('signmaze', 'Special', '_m', 'Random signpost maze', default=False,
                 description='Randomize the path to Mamu.'),
-            Setting('eggpath', 'Special', '$', 'Random egg path', default=False,
+            Setting('eggpath', 'Special', '_E', 'Random egg path', default=False,
                 description='The 4 routes through the Wind Fish\'s Egg get random directions and 4 to 16 steps. The book in the library (read it with the magnifying lens) shows the route like normal.'),
-            Setting('hints', 'Special', '*', 'Hints', options=[('off', 'o', 'Off'), ('vague', 'v', 'Vague'), ('', '', 'Specific'), ('hero', 'h', 'Hero'), ('mixed', 'm', 'Mixed')], default='',
+            Setting('hints', 'Special', '_H', 'Hints', options=[('off', 'o', 'Off'), ('vague', 'v', 'Vague'), ('', '', 'Specific'), ('hero', 'h', 'Hero'), ('mixed', 'm', 'Mixed')], default='',
                 description='''What owl statues and library books tell you.
 [Off] No hints.
 [Vague] Riddles; the item could be one of a few.
@@ -328,8 +414,8 @@ Turns all the phone booths into extra shops, and lowers the prices, and allows b
 [Mixed] Each shop item has a 25% chance to be an important item; the others can be anything.
 [Important] Shops are guaranteed to have important items.
                 '''),
-            Setting('shopprices', 'Special', ';', 'Shop prices', options=[('', '', 'Vanilla'), ('cheap', 'c', 'Cheap'), ('mid', 'm', 'Mid'), ('expensive', 'e', 'Expensive'), ('random', 'r', 'Random')], default='',
-                description='''Randomize the shop prices of key items.
+            Setting('shopprices', 'Special', '_P', 'Shop prices', options=[('', '', 'Vanilla'), ('cheap', 'c', 'Cheap'), ('mid', 'm', 'Mid'), ('expensive', 'e', 'Expensive'), ('random', 'r', 'Random')], default='',
+                description='''Randomize the shop prices of key items. Crazy Tracy's medicine also scales at a reduced rate.
 [Cheap] 10-100 rupees.
 [Mid] 100-300 rupees.
 [Expensive] 300-999 rupees.
@@ -337,15 +423,22 @@ Turns all the phone booths into extra shops, and lowers the prices, and allows b
             Setting('superweapons', 'Special', 'q', 'Super weapons', options=[('', '', 'Off'), ('on', '1', 'On'), ('choose', '2', 'Choose')], default='',
                 description='''All items become more powerful, faster, and stronger.
 [Choose] Pick which items get the upgrade.'''),
-            Setting('superweaponitems', 'Special', ':', 'Super weapon items', default='',
+            Setting('superweaponitems', 'Special', '_w', 'Super weapon items', default='',
                 description='Which items get the upgrade.', visible_if=['superweapons', 'choose']),
-            Setting('lostwoods', 'Map', '+', 'Lost Woods', default=True,
+            Setting('swords4', 'Special', '5', 'L3 and L4 swords', default=False,
+                description='Adds 2 more swords. Each sword hits harder: L1 1, L2 2, L3 3, L4 4 damage. Sword beams too. Boosts (red mail, Piece of Power, spin or dash) each add one more hit.'),
+            Setting('silverarrows', 'Special', '6', 'Silver arrows', options=[('', '', 'Off'), ('on', '1', 'On')], default='',
+                description='Adds the silver arrows: they do 2x damage. Found before the bow, they give you the bow.'),
+            Setting('silvernightmare', 'Special', '7', 'Silver arrows for the Nightmare', default=False,
+                description="The Nightmare's last form can only be hurt once you have the silver arrows.",
+                visible_if=['silverarrows', 'on']),
+            Setting('lostwoods', 'Map', '_W', 'Lost Woods', default=True,
                 description='Add the classic lost woods puzzle to the mysterious woods entrance.'),
-            Setting('warpmenu', 'Map', ',', 'Warp menu', options=[('', '', 'Off'), ('holes', 'h', 'Warp holes'), ('dungeons', 'd', 'Warp holes + dungeons')], default='',
+            Setting('warpmenu', 'Map', '_M', 'Warp menu', options=[('', '', 'Off'), ('holes', 'h', 'Warp holes'), ('dungeons', 'd', 'Warp holes + dungeons')], default='',
                 description="Manbo's Mambo opens the map: pick a warp hole or dungeon you've found."),
-            Setting('checksonmap', 'Map', '.', 'Checks on map', default=False,
+            Setting('checksonmap', 'Map', '_C', 'Checks on map', default=False,
                 description='The map shows how many checks are left in the area under the cursor.'),
-            Setting('mapnotes', 'Map', '!', 'Map notes', default=True,
+            Setting('mapnotes', 'Map', '_N', 'Map notes', default=True,
                 description='''Write notes on the overworld map, e.g. to keep track of where entrances lead (Game Boy Color only).
 Rest the map cursor on a cell to see its note; Select writes or changes it (B closes the map).
 In the editor: A types, B deletes, Start saves, Select cancels. Notes are kept per save file.''',
@@ -357,21 +450,21 @@ In the editor: A types, B deletes, Start saves, Select cancels. Notes are kept p
                 description='''Up to 6 more buttons that each use an item: X, Y, L, R, L2 and R2 with the "SameBoy (Extra Buttons)" RetroArch core, or hold Select and press A, B, Left, Right, Up or Down on any emulator.
 On the pause screen, highlight an item and press the button (or Select + button) to bind it; bindings are kept per save file. The HUD shows the items on Y and X.
 Tapping Select still opens the map; on the pause screen a Select tap toggles the status panel.''',
-                aesthetic=True),
-            Setting('dashbutton', 'User options', '{', 'Dash button', options=[('', '', 'None'), ('x', 'x', 'X'), ('y', 'y', 'Y'), ('l1', 'l', 'L1'), ('r1', 'r', 'R1'), ('l2', 'L', 'L2'), ('r2', 'R', 'R2')], default='',
+                aesthetic=True, needs_core=True),
+            Setting('dashbutton', 'User options', '_B', 'Dash button', options=[('', '', 'None'), ('x', 'x', 'X'), ('y', 'y', 'Y'), ('l1', 'l', 'L1'), ('r1', 'r', 'R1'), ('l2', 'L', 'L2'), ('r2', 'R', 'R2')], default='',
                 description='Hold this button to dash right away, once you have the Pegasus Boots (or from the start with Pseudo boots). Turns on the extra item buttons; the button is not used for an item.',
-                aesthetic=True),
+                aesthetic=True, needs_core=True),
             Setting('quickdash', 'User options', 'J', 'Quick dash/jump', options=[('none', '', 'Disabled'), ('dash', 'd', 'Dash'), ('jump', 'j', 'Jump'), ('both', 'b', 'Dash and jump')], default='none',
                 description='''Double tap a direction to use an item without equipping it, once you own it.
 [Dash] Run with the Pegasus Boots.
 [Jump] While holding the shield, jump with Roc's Feather.''',
                 aesthetic=True),
-            Setting('fastwalk', 'User options', ')', 'Faster walking', default=False,
+            Setting('fastwalk', 'User options', '_f', 'Faster walking', default=False,
                 description='Link walks a little faster (about 20%). Running and the Piece of Power stay the same.',
                 aesthetic=True),
-            Setting('freecamera', 'User options', '}', 'Free camera (test)', default=False,
+            Setting('freecamera', 'User options', '_F', 'Free camera (test)', default=False,
                 description='Test: around Mabe Village (the 9 screens around the village square) the view follows Link and shows the screens next to you.',
-                aesthetic=True),
+                aesthetic=True, needs_core=True),
             Setting('quicklift', 'User options', 'y', 'Quick lift', default=False,
                 description='Push against a heavy rock for a moment to lift it, once you own the Power Bracelet. No need to equip the bracelet. A or B throws it.',
                 aesthetic=True),
@@ -398,27 +491,33 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
                 description='Gives you a pet follower in the game.',
                 aesthetic=True),
             Setting('linkspalette', 'User options', 'C', "Link's color",
-                options=[('-1', '-', 'Normal'), ('0', '0', 'Green'), ('1', '1', 'Yellow'), ('2', '2', 'Red'), ('3', '3', 'Blue'),
+                options=[('-1', 'n', 'Normal'), ('0', '0', 'Green'), ('1', '1', 'Yellow'), ('2', '2', 'Red'), ('3', '3', 'Blue'),
                          ('4', '4', 'Inverted Red'), ('5', '5', 'Inverted Blue'), ('6', '6', '?? C'), ('7', '7', '?? D')], default='-1', aesthetic=True,
                 description="""Allows you to force a certain color on Link.
 [Normal] Color of Link depends on the tunic.
 [Green/Yellow/Red/Blue] Forces Link into one of these colors.
 [?? C/D] Colors of Link are usually inverted and color depends on the area you are in."""),
-            Setting('music', 'User options', 'M', 'Music', options=[('', '', 'Default'), ('random', 'r', 'Random'), ('off', 'o', 'Disable'), ('shifted', 's', 'Tone shifted'), ('ffa', 'f', 'FinalFantasyAdventure')], default='',
+            Setting('music', 'User options', 'M', 'Music', options=[('', '', 'Default'), ('random', 'r', 'Random'), ('off', 'o', 'Disable'), ('shifted', 's', 'Tone shifted'), ('ffa', 'f', 'FinalFantasyAdventure'), ('msu', 'm', 'Music pack')], default='',
                 description="""
 [Random] Randomizes overworld and dungeon music.
 [Disable] No music in the whole game.
 [Tone shifted] Tone shifts the musics, making it sound different
-[FinalFantasyAdventure] Imports various songs from Final Fantasy Adventure""",
-                aesthetic=True),
+[FinalFantasyAdventure] Imports various songs from Final Fantasy Adventure
+[Music pack] Plays the songs of a music pack, set up in the app (Cadence of Hyrule). Needs the LoZR RetroArch core.""",
+                aesthetic=True, needs_core=['msu']),
         ]
         self.__by_key = {s.key: s for s in self.__all}
 
         # Make sure all short keys are unique
         short_keys = {}
+        alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
         for s in self.__all:
             assert s.short_key not in short_keys, f"{s.label}: {short_keys[s.short_key].label}"
             short_keys[s.short_key] = s
+            # Codes are letters and digits only (safe in links and messages): keys a letter or digit, or "_"/"-" and one
+            assert (len(s.short_key) == 1 and s.short_key in alnum) or (len(s.short_key) == 2 and s.short_key[0] in "_-" and s.short_key[1] in alnum), s.key
+            for option_key, option_short, option_label in s.options or []:
+                assert s.key == "gfxmod" or (option_short == "" or (len(option_short) == 1 and option_short in alnum)), (s.key, option_short)
         # print("Unused ss:", "".join([s for s in string.ascii_letters if s not in short_keys]))
 
     def __getattr__(self, item):
@@ -434,10 +533,13 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
         for setting in self.__all:
             if isinstance(setting.default, bool):
                 setting.value = False
+        # The code: per setting its key (a letter or digit, or "_"/"-" and one), then its value: an option's
+        # letter or digit (a graphics file: its name and "~"), text and "~"; a yes/no setting: just its key if yes
         index = 0
         while index < len(value):
-            key = value[index]
-            index += 1
+            key_length = 2 if value[index] in "_-" else 1
+            key = value[index:index + key_length]
+            index += key_length
             for setting in self.__all:
                 if setting.short_key != key:
                     continue
@@ -453,7 +555,9 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
                         if setting.key == 'superweapons':
                             setting.value = 'on'  # older codes: a bare "q" (it was a yes/no setting)
                 else:
-                    end_of_param = value.find(">", index)
+                    end_of_param = value.find("~", index)
+                    if end_of_param < 0:
+                        end_of_param = len(value)
                     setting.set(value[index:end_of_param])
                     index = end_of_param + 1
 
@@ -478,7 +582,15 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
                 print("Warning: %s (setting adjusted automatically)" % message)
                 setattr(self, setting, new_value)
 
-        if self.goal in ("bingo", "bingo-double", "bingo-triple", "bingo-full"):
+        for key in ("potsanity", "bushsanity", "rocksanity", "cavesanity", "enemysanity"):
+            if getattr(self, key) and self.overworld != "normal":
+                dis(key, getattr(self, key), "", "Pot, bush and rock checks need the normal overworld")
+        if self.goal == "mix":
+            if not (self.mix_instruments or self.mix_seashells or self.mix_triforce or self.mix_bingo):
+                raise ValueError("Mix and match goal: pick at least one goal")
+            if self.overworld == "dungeonchain":
+                req("mix_end", "win", "Dungeon chain has no egg: the goals win right away")
+        if self.goal in ("bingo", "bingo-double", "bingo-triple", "bingo-full") or (self.goal == "mix" and self.mix_bingo):
             req("overworld", "normal", "Bingo goal does not work with dungeondive")
             req("accessibility", "all", "Bingo goal needs 'all' accessibility")
             dis("steal", "never", "default", "With bingo goal, stealing should be allowed")
@@ -523,6 +635,10 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
 
     def toJson(self):
         return [s.toJson() for s in self.__all]
+
+    def needsCore(self):
+        """The settings set to a value that needs the LoZR RetroArch core"""
+        return [s for s in self.__all if s.needsCore()]
 
     def __iter__(self):
         return iter(self.__all)

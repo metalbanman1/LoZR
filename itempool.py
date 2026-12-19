@@ -1,4 +1,5 @@
 from locations.items import *
+import patches.traps
 
 
 DEFAULT_ITEM_POOL = {
@@ -170,11 +171,21 @@ class ItemPool:
             self.add(RUPEES_20, self.get(HEART_PIECE))
             self.remove(HEART_PIECE, self.get(HEART_PIECE))
 
-        if settings.goal == 'seashells':
-            self.remove(SEASHELL, 2)
+        if settings.goal == 'seashells' or (settings.goal == 'mix' and settings.mix_seashells):
+            self.remove(SEASHELL, 2)  # (the Seashell Mansion has 1 spot instead of 3)
 
         if settings.shopsanity != '':
             self.add(RUPEES_20, 16)
+
+        # Pot sanity (logic/pots.py): a filler item for each pot with a check
+        fillers = (RUPEES_20, ARROWS_10, RUPEES_50, SINGLE_ARROW)
+        for n in range(len(logic.world_setup.pots)):
+            self.add(fillers[n % len(fillers)])
+        for n in range(len(logic.world_setup.enemies)):  # and for each enemy with a check (logic/enemies.py)
+            self.add(fillers[n % len(fillers)])
+        for spot in logic.iteminfo_list:  # and the marks of their dungeons' checks (a pot reached once all are)
+            if "_POT_CLEAR" in spot.nameId:
+                self.add(spot.nameId)
 
         if settings.itempool == 'casual':
             self.add(SWORD)
@@ -440,7 +451,7 @@ class ItemPool:
                 self.add(f"KEYRING{n}")
                 self.add(RUPEES_20, count - 1)
 
-        if settings.goal == "triforce":
+        if settings.goal == "triforce" or (settings.goal == "mix" and settings.mix_triforce):
             # The goal comes first: other junk, then heart pieces, small rupees and spare seashells
             for n in range(TRIFORCE_PIECES_PLACED):
                 if not self.__replaceJunk(settings, TRIFORCE_PIECE, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, MEDICINE, HEART_PIECE, RUPEES_20, RUPEES_50, SEASHELL)):
@@ -465,9 +476,45 @@ class ItemPool:
                         self.add(new_item)
             self.__replaceJunk(settings, MAX_RUPEES, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, SEASHELL))
 
-        trap_count = {'few': 5, 'many': 15}.get(settings.traps, 0)
-        for n in range(trap_count):  # as many as there is junk for
-            if not self.__replaceJunk(settings, TRAP_ITEMS[n % len(TRAP_ITEMS)], (MESSAGE, SINGLE_ARROW, ARROWS_10, GEL, RUPEES_20, RUPEES_50, SEASHELL)):
+        if settings.swords4 and settings.bowwow != 'swordless':
+            # The L3 and L4 swords (progressive)
+            for n in range(2):
+                if not self.__replaceJunk(settings, SWORD, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, SEASHELL, RUPEES_20, RUPEES_50, HEART_PIECE)):
+                    raise RuntimeError("Not enough junk items for the L3 and L4 swords with these settings")
+        if settings.silverarrows:
+            if not self.__replaceJunk(settings, SILVER_ARROWS, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, SEASHELL, RUPEES_20, RUPEES_50, HEART_PIECE)):
+                raise RuntimeError("Not enough junk items for the silver arrows with these settings")
+
+        # Traps: a share of the junk (few 10%, many 25%), as much of it as can go. TRAP_DAMAGE: a harmful trap of an
+        # enabled kind (patches/traps.py); a rupoor takes an amount of its level, rolled here (RUPOORS)
+        trap_junk = (MESSAGE, SINGLE_ARROW, ARROWS_10, GEL, RUPEES_20, RUPEES_50, SEASHELL)
+        trap_share = {'few': 0.10, 'many': 0.25}.get(settings.traps, 0)
+        trap_count = max(1, round(sum(self.get(junk) for junk in trap_junk) * trap_share)) if trap_share else 0
+        kinds = []
+        if patches.traps.harmKinds(settings):
+            kinds.append(TRAP_DAMAGE)
+        if settings.traprupoor != 'off':
+            kinds.append(TRAP_RUPEES)
+        amount_names = {amount: name for name, amount in RUPOORS.items()}
+        taken = 0  # Casual: the rupoors take no more than the spare rupees (over the 1600 kept, __replaceJunk) in all
+        for n in range(trap_count if kinds else 0):
+            kind = kinds[n % len(kinds)]
+            if kind == TRAP_RUPEES:
+                amounts = patches.traps.rupoorAmounts(settings)
+                amount = rnd.choice(amounts)
+                if settings.logic == 'casual':
+                    spare = sum(int(name[7:]) * count for name, count in self.__pool.items() if name.startswith("RUPEES_")) - 1600 - taken
+                    if amount > spare:
+                        amount = max((a for a in amounts if a <= spare), default=None)
+                    if amount is None:
+                        if TRAP_DAMAGE not in kinds:
+                            break
+                        kind = TRAP_DAMAGE
+                    else:
+                        taken += amount
+                if kind == TRAP_RUPEES:
+                    kind = amount_names[amount]
+            if not self.__replaceJunk(settings, kind, trap_junk):
                 break
 
         if settings.bowwow == 'always':
@@ -486,6 +533,9 @@ class ItemPool:
             self.add(SEASHELL, 8)
             if self.get(SEASHELL) < 20:
                 raise RuntimeError("Not enough seashells (" + str(self.get(SEASHELL)) + ") available in itempool")
+
+        if settings.goal == "mix" and settings.mix_seashells and self.get(SEASHELL) < int(settings.mix_seashells):
+            raise RuntimeError("Not enough seashells (" + str(self.get(SEASHELL)) + ") available in itempool")
 
         if heart_container_type != HEART_CONTAINER:
             self.add(heart_container_type, self.get(HEART_CONTAINER))

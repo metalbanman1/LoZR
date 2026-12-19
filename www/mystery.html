@@ -166,13 +166,12 @@ function buildMysteryOptions()
         if (typeof(s.default) == 'boolean') {
             var value = parseInt(ID(`${s.key}`).value);
             msss += s.short_key + "!" + value.toString(16);
-            if (os.length != 3) throw Error("OS.length != 3");
         } else {
             for(var o of s.options) {
                 var value = parseInt(ID(`${s.key}_${o.key}`).value);
-                var os = s.short_key + (o.short != "" ? o.short : " ") + value.toString(16);
-                if (os.length != 3) throw Error("OS.length != 3");
-                msss += os;
+                var os = (o.short != "" ? o.short : " ") + value.toString(16);
+                if (os.length != 2) throw Error("os.length != 2");
+                msss += s.short_key + os;
             }
         }
     }
@@ -183,10 +182,13 @@ function buildMysteryOptions()
 
 function updateMysteryOptions(msss)
 {
-    for(var n=0; n<msss.length; n+=3) {
-        var ss = msss.substr(n, 1);
-        var so = msss.substr(n + 1, 1);
-        var sv = parseInt(msss.substr(n + 2, 1), 16);
+    // Per entry: the setting's key (1 or 2 characters: settings.py), its option (or "!"), a weight (hex)
+    for(var n=0; n<msss.length; ) {
+        var kl = (msss[n] == "_" || msss[n] == "-") ? 2 : 1;
+        var ss = msss.substr(n, kl);
+        var so = msss.substr(n + kl, 1);
+        var sv = parseInt(msss.substr(n + kl + 1, 1), 16);
+        n += kl + 2;
         for(var s of options) {
             if (s.short_key == ss) {
                 if (so == "!") {

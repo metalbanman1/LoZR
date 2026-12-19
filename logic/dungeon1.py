@@ -53,7 +53,7 @@ class Dungeon1:
         main_room.connect(east_room, FOUND(KEY1, 3))
         pre_keyblock.connect(fenced_walkway, FOUND(KEY1, 3))
         fenced_walkway.connect(fenced_walkway_chest6, back=False)
-        main_room.connect(bombable_room, BOMB)
+        main_room.connect(bombable_room, r.bomb_wall)
         bombable_room.connect(bombable_room_chest7, back=False)
         # northwest
         north_room.connect(northwest_room)

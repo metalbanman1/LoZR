@@ -76,6 +76,13 @@ def _roomMaps(rom):
                 continue
             maps[room] = 0xFF if n == 11 else n
             positions[room] = (n, i % 8, i // 8)
+    def alias(room, source):
+        # the room is on its source room's map; with shuffled entrances only one of them may be known (by its warp)
+        map_id = maps.get(source, maps.get(room))
+        if map_id is not None:
+            maps[room] = map_id
+            maps.setdefault(source, map_id)
+
     # Rooms that no warp or map layout names (from mapexport.py)
     maps[0x15d] = 1  # Empty unused D2 room
     maps[0x17e] = 3  # Empty unused D4 room
@@ -85,25 +92,25 @@ def _roomMaps(rom):
     maps[0x1af] = 4  # Empty unused D5 room
     maps[0x1de] = 5  # Empty unused D6 room
     maps[0x1df] = 5  # Empty unused D6 room
-    maps[0x1e4] = maps.get(0x1F4)  # Rooster cave
-    maps[0x1e6] = maps.get(0x1E5)  # Swimming connector cave to mad batter
-    maps[0x1e8] = maps.get(0x1F9)  # Desert heartpiece cave
-    maps[0x1e9] = maps.get(0x1EA)  # D4 connector cave
-    maps[0x1f8] = maps.get(0x1F9)  # Desert heartpiece cave
-    maps[0x1ed] = maps.get(0x1EE)  # Unused fireball cave
+    alias(0x1e4, 0x1F4)  # Rooster cave
+    alias(0x1e6, 0x1E5)  # Swimming connector cave to mad batter
+    alias(0x1e8, 0x1F9)  # Desert heartpiece cave
+    alias(0x1e9, 0x1EA)  # D4 connector cave
+    alias(0x1f8, 0x1F9)  # Desert heartpiece cave
+    alias(0x1ed, 0x1EE)  # Unused fireball cave
     maps[0x1fc] = 0x0A  # Unused beta cave
     maps[0x22f] = 6  # Empty unused D7 room
     maps[0x233] = 7  # Empty unused D8 room
     maps[0x236] = 7  # Empty unused D8 room
-    maps[0x26c] = maps.get(0x28F)  # Unused armos temple room
-    maps[0x26d] = maps.get(0x28F)  # Unused armos temple room
-    maps[0x26e] = maps.get(0x28F)  # Unused armos temple room
-    maps[0x26f] = maps.get(0x28F)  # Final armos temple room
-    maps[0x277] = maps.get(0x27A)  # Unused bird key cave
-    maps[0x278] = maps.get(0x27A)  # Unused bird key cave
-    maps[0x279] = maps.get(0x27A)  # Unused bird key cave
-    maps[0x27f] = maps.get(0x28F)  # Armos miniboss
-    maps[0x29e] = maps.get(0x29F)  # Unused inside house
+    alias(0x26c, 0x28F)  # Unused armos temple room
+    alias(0x26d, 0x28F)  # Unused armos temple room
+    alias(0x26e, 0x28F)  # Unused armos temple room
+    alias(0x26f, 0x28F)  # Final armos temple room
+    alias(0x277, 0x27A)  # Unused bird key cave
+    alias(0x278, 0x27A)  # Unused bird key cave
+    alias(0x279, 0x27A)  # Unused bird key cave
+    alias(0x27f, 0x28F)  # Armos miniboss
+    alias(0x29e, 0x29F)  # Unused inside house
     maps[0x2be] = 0x13  # Dream shrine
     maps[0x2bf] = 0x13  # Dream shrine
     maps[0x2ce] = 0x13  # Dream shrine
@@ -114,20 +121,49 @@ def _roomMaps(rom):
     maps[0x2c6] = 0x14  # Castle interior
     maps[0x2d2] = 0x14  # Castle interior
     maps[0x2d4] = 0x14  # Unused castle connector
-    maps[0x2d8] = maps.get(0x2C8)  # Richard cave
-    maps[0x2dc] = maps.get(0x2DB)  # Right side of animal house
-    maps[0x2e0] = maps.get(0x2F0)  # Moblin cave
-    maps[0x2e1] = maps.get(0x2F0)  # Moblin cave
-    maps[0x2e2] = maps.get(0x2F0)  # Moblin cave
-    maps[0x2e4] = maps.get(0x2F4)  # Boots&bomb cave
-    maps[0x2e5] = maps.get(0x2F4)  # Boots&bomb cave
+    alias(0x2d8, 0x2C8)  # Richard cave
+    alias(0x2dc, 0x2DB)  # Right side of animal house
+    alias(0x2e0, 0x2F0)  # Moblin cave
+    alias(0x2e1, 0x2F0)  # Moblin cave
+    alias(0x2e2, 0x2F0)  # Moblin cave
+    alias(0x2e4, 0x2F4)  # Boots&bomb cave
+    alias(0x2e5, 0x2F4)  # Boots&bomb cave
     maps[0x2f5] = 0x0F  # Fisherman under the bridge
     return maps, positions
 
 
+def attributeTable(rom, room, map_id):
+    """The bank and address of the room's object attributes, as the game picks them (GetBGAttributesAddressForObject,
+    1A:6576; roomInfo.py gets some caves wrong)."""
+    def pointer(offset):
+        return rom.banks[0x1A][offset] | (rom.banks[0x1A][offset + 1] << 8)
+    if room < 0x100:
+        return rom.banks[0x1A][0x2476 + room], pointer(0x1E76 + room * 2)
+    map_id = map_id or 0
+    if map_id == 0xFF:
+        return 0x23, 0x6000
+    low = room & 0xFF
+    if map_id <= 8:
+        return 0x23, pointer(0x2076 + map_id * 2)
+    offset = map_id * 2
+    if (map_id == 0x0A and low == 0xFD) or (map_id == 0x11 and low in (0xC0, 0xC1)):
+        offset = 0x1E
+    elif map_id == 0x0F and low == 0xA0:
+        offset = 0
+    elif map_id == 0x1F and low in (0xEB, 0xEC):
+        offset = 0x28
+    elif map_id == 0x10 and low == 0xE9:
+        offset = 0x26
+    elif map_id == 0x10 and low == 0xB5:
+        offset = 0x1FE
+    elif map_id == 0x16 and low in (0x6F, 0x7F, 0x8F):
+        return 0x23, pointer(0x2276 + offset)
+    return 0x24, pointer(0x2276 + offset)
+
+
 def _usedPalettes(rom, room, map_id):
-    info = RoomInfo(rom, room, map_id if map_id is not None else 0, False)
-    attrs = rom.banks[info.attribute_bank][info.attribute_addr - 0x4000:info.attribute_addr - 0x4000 + 0x400]
+    bank, addr = attributeTable(rom, room, map_id)
+    attrs = rom.banks[bank][addr - 0x4000:addr - 0x4000 + 0x400]
     used = set()
     for tile in RoomEditor(rom, room).getTileArray():
         for a in attrs[tile * 4:tile * 4 + 4]:
@@ -167,8 +203,8 @@ def chestColors(rom, item_list):
             neighbours += [r for r in (room - 1, room + 1) if r >> 4 == room >> 4]
             key = KEY_OVERWORLD
         else:
-            if room not in maps:
-                continue
+            if maps.get(room) is None:
+                continue  # no map known for it: normal colors
             map_id = maps[room]
             key = map_id
             if room in positions:

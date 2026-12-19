@@ -189,9 +189,10 @@ def main():
 
     # Point the pages at the bundled copies and inject the Android bridge.
     pyodide_cdn_js = f"https://cdn.jsdelivr.net/pyodide/v{PYODIDE_VERSION}/full/pyodide.js"
-    patch(os.path.join(out, "js", "worker.js"), f'importScripts("{pyodide_cdn_js}");', 'importScripts("../pyodide/pyodide.js");')
-    patch(os.path.join(out, "js", "worker.js"), "await loadPyodide()", 'await loadPyodide({indexURL: "/pyodide/"})')
-    patch(os.path.join(out, "js", "worker.js"), 'fetch("ladxr.tar.gz")).arrayBuffer(), "gztar"', 'fetch("ladxr.tar")).arrayBuffer(), "tar"')
+    for worker in ("worker.js", "trackerWorker.js"):
+        patch(os.path.join(out, "js", worker), f'importScripts("{pyodide_cdn_js}");', 'importScripts("../pyodide/pyodide.js");')
+        patch(os.path.join(out, "js", worker), "await loadPyodide()", 'await loadPyodide({indexURL: "/pyodide/"})')
+        patch(os.path.join(out, "js", worker), 'fetch("ladxr.tar.gz")).arrayBuffer(), "gztar"', 'fetch("ladxr.tar")).arrayBuffer(), "tar"')
     patch(os.path.join(out, "gfx2bin.html"), 'fetch("js/ladxr.tar.gz")).arrayBuffer(), "gztar"', 'fetch("js/ladxr.tar")).arrayBuffer(), "tar"')
     for name in sorted(os.listdir(out)):
         if not name.endswith(".html"):

@@ -10,7 +10,13 @@ def fixDroppedKey(rom):
     """))
 
     # Patch the key pickup code to use the chest pickup code.
-    rom.patch(0x03, 0x248F, None, ASM("""
+    # Patch the key pickup code to use the chest pickup code (PotPick, patches/bank3e.asm/pots.asm: also a pot's item)
+    rom.patch(0x03, 0x248F, 0x24B7, ASM("""
+        ld   hl, $C2B0 ; a pot's item (patches/pots.py): no room to mark
+        add  hl, bc
+        bit  7, [hl]
+        jr   nz, give
+
         ldh a, [hMapRoom] ; load room nr
         cp $7C ; L4 Side-view room where the key drops
         jr nz, notSpecialSideView
@@ -19,37 +25,11 @@ def fixDroppedKey(rom):
         set 4, [hl]
 notSpecialSideView:
         call $512A ; mark room as done
-        
-        ; Handle item effect
-        ld a, $06 ; giveItemMultiworld
-        rst 8
-#IF ITEM_DIALOGS
-        ldh a, [hActiveEntitySpriteVariant] ; Load active sprite variant to see if this is just a normal small key
-        cp $1A
-        jr z, isAKey
-        
-        ;Show message (if not a key)
-        ld a, $0A ; showMessageMultiworld
-        rst 8
-isAKey:
-#ELSE
-        ; Underwater check in overworld room 0x078: full message, otherwise dungeon items only
-        ld   a, [$DBA5] ; isIndoor
-        and  a
-        jr   nz, filteredMessageDK
-        ldh  a, [hMapRoom]
-        cp   $78
-        jr   nz, filteredMessageDK
-        ld   a, $0A
+give:
+        ld   a, $2A ; PotPick: the item and its message
         rst  8
-        jr   doneDK
-filteredMessageDK:
-        ld   a, $18 ; ItemMessageDungeonItem
-        rst  8
-doneDK:
-#ENDIF
         ret
-    """))
+    """), fill_nop=True)
     rom.patch(0x03, 0x24B7, "3E", "3E")  # sanity check
 
     # Mark all dropped keys as keys by default.

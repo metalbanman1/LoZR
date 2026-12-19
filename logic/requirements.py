@@ -196,11 +196,14 @@ def walletCap(inventory) -> int:
 class BUY:
     """A purchase of this many rupees (LoZR). It needs that many of the rupees found and not spent yet (RUPEES_SPENT:
     the purchases the explorer made). With normal logic and harder, farming rupees from monsters and grass also
-    pays, once there is something to defeat monsters with. With wallets, the wallet has to hold the price."""
+    pays, once there is something to defeat monsters with; with Casual, only up to CASUAL_FARM of what rupoors took.
+    With wallets, the wallet has to hold the price."""
     __slots__ = ('amount',)
     farming = False
     wallets = False
+    wallet_fill = False
     start_wallet = 0
+    CASUAL_FARM = 100  # Casual: the rupees a player may farm back of what rupoors took (RUPOOR_LOSS, explorer.py)
     FARM_ITEMS = (SWORD, BOMB, BOW, MAGIC_ROD, BOOMERANG)
 
     @classmethod
@@ -208,6 +211,7 @@ class BUY:
         cls.farming = getattr(options, "logic", "") != "casual"
         cls.wallets = bool(getattr(options, "wallets", False))
         cls.start_wallet = 1 if getattr(options, "wallets", False) == "on" else 0
+        cls.wallet_fill = cls.wallets and not cls.farming  # casual: the small and large wallets come full (wallet.asm)
 
     def __init__(self, amount: int) -> None:
         self.amount = amount
@@ -218,9 +222,14 @@ class BUY:
     def test(self, inventory) -> bool:
         if BUY.wallets and walletCap(inventory) < self.amount:
             return False
-        if inventory.get("RUPEES", 0) - inventory.get("RUPEES_SPENT", 0) >= self.amount:
+        held = inventory.get("RUPEES", 0) - inventory.get("RUPEES_SPENT", 0)
+        if held >= self.amount:
             return True
-        return BUY.farming and any(item in inventory for item in BUY.FARM_ITEMS)
+        if not any(item in inventory for item in BUY.FARM_ITEMS):
+            return False
+        if BUY.farming:
+            return True
+        return held + min(inventory.get("RUPOOR_LOSS", 0), BUY.CASUAL_FARM) >= self.amount
 
     def getItems(self, inventory, target_set) -> None:
         if self.test(inventory):
@@ -269,6 +278,7 @@ class RequirementsSettings:
         # trick directory
         self.throw_pot = POWER_BRACELET #TODO: rename: throw_kill throw pot or obstacle to kill enemies in obscure manner [*not* applicable for intended mechanics like opening doors, chests, or situations where killing enemy with pot is vanilla expectation (D2 pols voice)]
         self.throw_enemy = POWER_BRACELET # lift and throw stunned enemies to kill enemies
+        self.bomb_wall = OR(BOMB, PEGASUS_BOOTS) if options.bootsbreak else BOMB # open a bombable wall, cracked block or rubble cave door (setting bootsbreak: a dash with the real boots too), from where Link can stand in front of it
         self.midair_turn = OR(SWORD, BOW, MAGIC_ROD) # while in air, can be used to turn around
         self.running_turn = OR(BOW, MAGIC_ROD) # while dashing with pegasus boots in some rooms, pause and buffer bow/rod in another direction to continue running while facing the wrong way
         self.tight_jump = FEATHER # any jump that spans 2 pit/water tiles cardinally | also applies to jumps which have special requirements like abusing diagonal speed or wall clips
@@ -514,5 +524,9 @@ class RequirementsSettings:
             self.enemy_requirements["SHADOW_DETHL"] = OR(BOMB, BOW, BOOMERANG, self.sword_beam) # use bombs or L2 sword beams to damage dethl
             self.enemy_requirements["BUZZ_BLOB"] = OR(BOMB, BOW, MAGIC_ROD, BOOMERANG, self.sword_beam) # use sword beams to damage buzz blob
         
+        # Silver arrows for the Nightmare: its last form (Dethl) cannot be hurt without them (patches/swords.py)
+        if getattr(options, "silverarrows", "") and getattr(options, "silvernightmare", False):
+            self.enemy_requirements["SHADOW_DETHL"] = AND(self.enemy_requirements["SHADOW_DETHL"], SILVER_ARROWS)
+
         # add final nightmare as per the assembly, shadow forms are just forms of final nightmare
         self.enemy_requirements["FINAL_NIGHTMARE"] = AND(self.enemy_requirements["SHADOW_BLOB"], self.enemy_requirements["SHADOW_AGAHNIM"], self.enemy_requirements["SHADOW_MOLDORM"], self.enemy_requirements["SHADOW_GANON"], self.enemy_requirements["SHADOW_LANMOLA"], self.enemy_requirements["SHADOW_DETHL"])

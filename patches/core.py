@@ -593,3 +593,7 @@ def fixHealthFullCheck(rom):
     # Setup a different table for max health, override some DMG specific data.
     rom.patch(0x14, 0x0EA8, 0x0EA8 + 15, "000810182028303840485058606870")
     rom.patch(0x14, 0x0B11, ASM("ld hl, $4AAD"), ASM("ld hl, $4EA8"))
+
+def dungeonNameOnce(rom):
+    # A dungeon's name shows only the first time it is entered in a save (DungeonNameOnce, bank3e.asm/dungeonname.asm)
+    rom.patch(0x01, 0x21EE, "FA1CC1FE00200DFA7BC1A72007F0F7C656CD8523C9", ASM("ld a, $2B\nrst 8\nret"), fill_nop=True)

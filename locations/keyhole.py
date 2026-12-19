@@ -2,6 +2,11 @@ from .itemInfo import ItemInfo
 from .constants import *
 from assembler import ASM
 
+# Bank 2: the keyhole stubs, in space nothing else uses (the quick lift and the free camera have $7D00-$7DFF, the egg
+# path $7E00-$7E71, the lost woods $7F00)
+KEYHOLE_STUB = 0x7E80       # 9 bytes: give the item
+ROOM_STATUS_STUB = 0x7EFB   # 5 bytes, to $7EFF; each keyhole's room check goes before it (12 bytes each, 5 rooms)
+
 
 class KeyHole(ItemInfo):
     OPTIONS = [POWER_BRACELET, SHIELD, BOW, HOOKSHOT, MAGIC_ROD, PEGASUS_BOOTS, OCARINA,
@@ -39,9 +44,9 @@ class KeyHole(ItemInfo):
             return
 
         if rom.banks[0x02][0x2FA9] == 0xF0:
-            rom.patch(0x02, 0x2FA9, ASM("ldh a, [hRoomStatus]\nbit 4, a"), ASM("call $8000-5"), fill_nop=True)
-            rom.patch(0x02, 0x4000-5, "00" * 5, ASM("ldh a, [hRoomStatus]\nbit 4, a\nret"), fill_nop=True)
-            rom.patch(0x02, 0x3D00, "00" * 9, ASM("""
+            rom.patch(0x02, 0x2FA9, ASM("ldh a, [hRoomStatus]\nbit 4, a"), ASM("call $%04X" % ROOM_STATUS_STUB), fill_nop=True)
+            rom.patch(0x02, ROOM_STATUS_STUB - 0x4000, "00" * 5, ASM("ldh a, [hRoomStatus]\nbit 4, a\nret"), fill_nop=True)
+            rom.patch(0x02, KEYHOLE_STUB - 0x4000, "00" * 9, ASM("""
                 and a
                 jr  z, skip  
                 ld a, $09 ; give "owl statue" item and message
@@ -76,7 +81,7 @@ class KeyHole(ItemInfo):
             cp  ${room_nr:02x}
             jr  nz, skip
             ld  a, [${key_addr:04x}]
-            jp  $7D00
+            jp  ${KEYHOLE_STUB:04x}
         skip:""")
         cs = len(code) // 2
         rom.patch(0x02, target_addr - cs - 0x4000, "00" * cs, code)

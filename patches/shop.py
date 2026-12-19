@@ -1,4 +1,5 @@
 from assembler import ASM
+from utils import formatText
 from roomEditor import RoomEditor, Object, ObjectHorizontal
 
 
@@ -260,6 +261,38 @@ def pickPrices(rnd, mode):
     return {room: [rnd.randint(low, high), rnd.randint(low, high)] for room in SHOP_ROOMS}
 
 
+# Crazy Tracy's medicine (with the shop prices setting): one price per seed, a tenth of the shops' range (so that a
+# spare medicine, worth half of it, stays small). MedicinePriceCharacters (BCD) and MedicinePriceDecimal: her two
+# prices (28, 42), then the discount every 8th purchase (7).
+MEDICINE_PRICES = (0x06, 0x1F81, 0x1F89)
+VANILLA_MEDICINE_PRICE = 28
+
+
+def pickMedicinePrice(rnd, mode):
+    low, high = PRICE_RANGES[mode]
+    return max(1, rnd.randint(low, high) // 10)
+
+
+def setMedicinePrice(rom, price):
+    bank, bcd_at, dec_at = MEDICINE_PRICES
+    assert 1 <= price <= 99
+    assert rom.banks[bank][bcd_at:bcd_at + 4] == b"\x28\x42\x07\x07", rom.banks[bank][bcd_at:bcd_at + 4].hex()
+    assert rom.banks[bank][dec_at:dec_at + 4] == bytes([28, 42, 7, 7])
+    discount = max(1, price // 4)
+    rom.banks[bank][bcd_at:bcd_at + 4] = bytes([_bcd(price)[1]] * 2 + [_bcd(discount)[1]] * 2)
+    rom.banks[bank][dec_at:dec_at + 4] = bytes([price, price, discount, discount])
+    if len(rom.texts[0x18]) > 1:  # (not with no text)
+        rom.texts[0x18] = formatText("Will you give me %d {RUPEES} for my secret?" % price, ask="Give Don't")
+        rom.texts[0x19] = formatText("How about it? %d {RUPEES} for my little secret..." % price, ask="Give Don't")
+        rom.texts[0x1E] = formatText("...You're so cute! I'll give you a %d {RUPEE} discount!" % discount)
+
+
+def readMedicinePrice(rom):
+    bank, bcd_at, dec_at = MEDICINE_PRICES
+    price = rom.banks[bank][dec_at]
+    return None if rom.banks[bank][dec_at:dec_at + 2] == bytes([28, 42]) else price
+
+
 def _bcd(value):
     return [value // 100, ((value // 10) % 10) << 4 | (value % 10)]
 
@@ -332,4 +365,8 @@ def spoilerLines(rom, shopsanity):
     if not prices:
         return []
     rooms = SHOP_ROOMS if shopsanity else SHOP_ROOMS[:1]
-    return ["Shop prices: %s: %d, %d" % (SHOP_NAMES[room], *prices[room]) for room in rooms if room in prices]
+    lines = ["Shop prices: %s: %d, %d" % (SHOP_NAMES[room], *prices[room]) for room in rooms if room in prices]
+    medicine = readMedicinePrice(rom)
+    if medicine:
+        lines.append("Shop prices: Crazy Tracy's medicine: %d" % medicine)
+    return lines
