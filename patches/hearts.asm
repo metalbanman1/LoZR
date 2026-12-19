@@ -5,7 +5,7 @@
 ; the mail on). In the bar a heart shows its top layer: gold, blue or red (a part of one, a half heart).
 ;
 ; The bar can only use the colour sets the room loads, so the STAT interrupt puts blue and gold in sets 6 and 7 as
-; the screen reaches the bar, and the room's own back after it (heartsstat.asm, in WRAM bank 6: HeartsTick copies it).
+; the screen reaches the bar, and the room's own back after it (heartsstat.asm, in WRAM bank 4: HeartsTick copies it).
 
 BLUE        := $DA79    ; blue hearts in 1/8 heart (room $279's status: saved); bit 7: the bar's colours to draw again
 GOLD        := $D9ED    ; gold hearts (bits 0-6, room $1ED's status); bit 7: the mail's blue hearts were filled once
@@ -511,13 +511,13 @@ SplitColors:
     ret
 
 StatCode:
-    ; the STAT interrupt's code (heartsstat.asm) in WRAM bank 6 at $D000, unless it is there (its first two bytes)
+    ; the STAT interrupt's code (heartsstat.asm) at STAT_BANK:STAT_ADDR, unless it is there (its first two bytes)
     ldh  a, [$FF70]
     push af
     di
-    ld   a, $06
+    ld   a, STAT_BANK
     ldh  [$FF70], a
-    ld   hl, $D000
+    ld   hl, STAT_ADDR
     ld   a, [hl+]
     cp   $4C
     jr   nz, .copy
@@ -526,7 +526,7 @@ StatCode:
     jr   z, .done
 .copy:
     ld   hl, StatImage
-    ld   de, $D000
+    ld   de, STAT_ADDR
     ld   bc, StatImageEnd - StatImage
 .loop:
     ld   a, [hl+]
@@ -541,7 +541,7 @@ StatCode:
     ldh  [$FF70], a
     pop  af
     ldh  [$FF70], a
-    ld   a, $06
+    ld   a, STAT_BANK
     ldh  [$FF95], a     ; STAT_ON: 00:005B goes there
     ei
     ret

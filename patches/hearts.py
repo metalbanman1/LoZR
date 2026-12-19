@@ -7,7 +7,7 @@ See hearts.asm.
 
 Hooks: UpdateHealth's tick (02:6342) and LoadHeartsCount (02:6414) go to hearts.asm (bank $36, $7300) through rst 8
 $32/$33 (bank $3E extra.asm) and FarCall37 (from its bank switch, for bank $36). The STAT interrupt (00:03FC, the world's case) goes to heartsstat.asm in
-WRAM bank 6 through 00:005B (no ROM bank switch: the game switches banks itself while it is on).
+WRAM bank 4 at $DC00 through 00:005B (no ROM bank switch: the game switches banks itself while it is on).
 """
 import os
 import assembler
@@ -15,6 +15,9 @@ from assembler import ASM, Assembler
 import patches.controls
 
 BANK, ADDR, END = 0x36, 0x7300, 0x7F00  # bank $36: free from $7300 in the original game (patches/enemies.py has $7F00)
+# The STAT interrupt's code in WRAM: the game uses banks 1-3 and 5, the free camera bank 4 to $D5FF (its entity
+# pages), bank 6 to $DEFF (its records) and parts of bank 7; the stack is at the top of each bank
+STAT_BANK, STAT_ADDR, STAT_END = 0x04, 0xDC00, 0xDF00
 
 # the colours of the blue and gold hearts (light, dark: as the red ones' $1419, $100A)
 BLUE_LIGHT, BLUE_DARK = (6, 14, 31), (1, 3, 18)
@@ -51,18 +54,19 @@ def addLayeredHearts(rom):
 .own:
     ld   [LINK_PAL], a
 """ if own_link_pal else ""
-    # The STAT interrupt's code, for WRAM bank 6 at $D000 (HeartsTick copies it there)
+    # The STAT interrupt's code, for WRAM bank STAT_BANK at STAT_ADDR (HeartsTick copies it there)
     copy = lambda n: "\n".join("    ld   a, [hl+]\n    ldh  [c], a" for _ in range(n))
     stat = open(os.path.join(os.path.dirname(__file__), "heartsstat.asm")).read()
     stat = stat.replace("COPY10", copy(10)).replace("COPY6", copy(6))
     for name, color in (("BLUE_LIGHT", BLUE_LIGHT), ("BLUE_DARK", BLUE_DARK), ("GOLD_LIGHT", GOLD_LIGHT), ("GOLD_DARK", GOLD_DARK)):
         stat = stat.replace(name, _rgb(color))
     asm = Assembler()
-    asm.process(stat, base_address=0xD000)
+    asm.process(stat, base_address=STAT_ADDR)
     asm.link()
     image = list(asm.getSections())[0].data
-    assert len(image) < 0x400, "heartsstat.asm: %d bytes" % len(image)
+    assert len(image) <= STAT_END - STAT_ADDR, "heartsstat.asm: %d bytes" % len(image)
     source = open(os.path.join(os.path.dirname(__file__), "hearts.asm")).read()
+    source = source.replace("STAT_BANK", "$%02X" % STAT_BANK).replace("STAT_ADDR", "$%04X" % STAT_ADDR)
     source = source.replace("LINK_PAL_OWN\n", own).replace("PURPLE", _rgb(PURPLE))
     source = source.replace("STAT_IMAGE", "\n".join("    db   " + ", ".join("$%02X" % b for b in image[i:i + 16]) for i in range(0, len(image), 16)))
     asm = Assembler()
@@ -74,12 +78,12 @@ def addLayeredHearts(rom):
     assert not any(bank[ADDR - 0x4000:ADDR - 0x4000 + len(code)]), "bank $36 space for the layered hearts is not free"
     bank[ADDR - 0x4000:ADDR - 0x4000 + len(code)] = code
 
-    # The STAT interrupt: in the world, the game's handler would only clear SCX (it is off there): ours, in WRAM bank 6
-    # (heartsstat.asm), once HeartsTick put it there and STAT_ON ($FF95, unused, cleared at start) to 6. In the free
-    # bytes between the interrupt vectors (the joypad one is never on; patches/instanttext.py has $0051-$0056):
+    # The STAT interrupt: in the world, the game's handler would only clear SCX (it is off there): ours, in WRAM bank
+    # STAT_BANK (heartsstat.asm), once HeartsTick put it there and STAT_ON ($FF95, unused, cleared at start) to it. In
+    # the free bytes between the interrupt vectors (the joypad one is never on; patches/instanttext.py has $0051-$0056):
     rom.patch(0x00, 0x03FC, "AFE043", "CD5B00")                      # xor a / ldh [rSCX], a -> call $005B
     rom.patch(0x00, 0x005B, "0000000000D900", "47F095A7C818E9")     # ld b, a (wGameplayType) / ldh a, [STAT_ON] / and a / ret z / jr $004B
-    rom.patch(0x00, 0x004B, "0000000000", "E070C302D0")             # ldh [rSVBK], a / jp $D002
+    rom.patch(0x00, 0x004B, "0000000000", "E070C3%02X%02X" % ((STAT_ADDR + 2) & 0xFF, (STAT_ADDR + 2) >> 8))  # ldh [rSVBK], a / jp STAT_ADDR + 2
     rom.patch(0x00, 0x0043, "00000000", "AFE070C9")                 # $0043, the way back: xor a / ldh [rSVBK], a / ret
                                                                      # (WRAM bank 1: the stack is in banked WRAM)
     # LCDOff waits for line 145: the STAT interrupt off as well as the VBlank one meanwhile (00:28D3)
@@ -89,8 +93,19 @@ def addLayeredHearts(rom):
     rom.patch(0x00, 0x30F4, "3E01", "3E03")                          # ld a, IEF_VBLANK -> ld a, IEF_VBLANK | IEF_STAT
     # UpdateHealth (02:6342-63A2): the health tick, e = 1 when the health ran out (02:63A3)
     rom.patch(0x02, 0x2342, "F0E7E601285AFA00D6", "3E32CF7BA7C8C3A363")  # -> ld a, $32 / rst 8 / ld a, e / and a / ret z / jp $63A3
-    # LoadHeartsCount (02:6414): the hearts and their colour sets
-    rom.patch(0x02, 0x2414, "FA00D65F", "3E33CFC9")                  # -> ld a, $33 / rst 8 / ret
+    # LoadHeartsCount (02:6414): the hearts and their colour sets. rst 8 comes back to wCurrentBank, which is not 2 when
+    # the caller switched banks itself (00:3E3F LoadHeartsAndRupeesCount, from bank 1 on map loads): 2 meanwhile
+    rom.patch(0x02, 0x2414, "FA00D65F1600C614EA00D62101D619D501", ASM("""
+        ld   a, [$DBAF]
+        push af
+        ld   a, $02
+        ld   [$DBAF], a
+        ld   a, $33
+        rst  8
+        pop  af
+        ld   [$DBAF], a
+        ret
+    """, 0x6414))
     # The hit (03:6D94): no half damage for the blue mail, no less for the acorn (the layers take it)
     rom.patch(0x03, 0x2D94, "FA0FDC", "181500")                      # -> jr $6DAB
     # The red mail's power (sword damage, recoil, ...): bit 4 of wTunics, red or purple (hearts.asm PurpleMail)

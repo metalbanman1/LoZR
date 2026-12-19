@@ -4594,6 +4594,7 @@ EmitHeader:
 ; ---------------------------------------------------------------------------------------------------------------
 PAGES     := $D000          ; WRAM bank 4: entity pages 1 and 2 ($D000, $D300), laid out like the 48 tables at
 PAGE_BANK := $04            ; $C200 (16 slots each): they run every frame (EntityLoop), the slots' tables swapped
+                            ; (bank 4 from $DC00: patches/hearts.py's STAT interrupt code)
 PAGE_NO   := $DDBC          ; EntityLoop: the page whose entities are in the slots' tables (0: the game's own)
 PAGE_OAM  := $DDCA          ; RunPages: wOAMNextAvailableSlot before the last page entity drew
 PAGE_USED := $DDCB          ; and wC3C1 (the dynamic sprite bytes used this frame)

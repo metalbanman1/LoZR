@@ -1,15 +1,17 @@
-; Layered hearts (patches/hearts.py): the bar's colours, the STAT interrupt. WRAM bank 6 from $D000: HeartsTick
+; Layered hearts (patches/hearts.py): the bar's colours, the STAT interrupt. WRAM bank 4 from $DC00: HeartsTick
 ; (hearts.asm) copies this there.
 ;
 ; The game's handler (00:0388) comes to 00:03FC in the world and the inventory, with its registers saved and WRAM bank
-; 1 on (c: the bank to put back). There 00:005B jumps to Entry with WRAM bank 6 on, b = wGameplayType, once HeartsTick
-; put this here (STAT_ON = 6); the way back is 00:0043 (WRAM bank 1 on, then ret: the stack is in banked WRAM).
+; 1 on (c: the bank to put back). There 00:005B jumps to Entry with WRAM bank 4 on, b = wGameplayType, once HeartsTick
+; put this here (STAT_ON = 4); the way back is 00:0043 (WRAM bank 1 on, then ret: the stack is in banked WRAM).
 ; No ROM bank is switched: the interrupt can come while the game reads a bank it switched to itself (LoadRoom).
 ;
 ; The bar is the window's first 16 lines, from T = WY (128 in the world, 0 in the inventory). It shows the hearts in
 ; colour sets 6 and 7 (blue and gold), so they go in for the bar and the room's own back after it:
-;   line 144 (the VBlank, after the game's handler copied its colours): the room's colours back if the bar's are still
-;     there, then the room's read (SAVE); for a bar at the top (T < 2) the bar's colours now.
+;   line 145 (in the VBlank, after the game's handler copied its colours: it turns the interrupts on after that; line
+;     144's interrupt can come first): the room's colours back if the bar's are still there, then the room's read (SAVE)
+;     and SCX written again (the LoZR core's per-room BG takes the room's colours then); for a bar at the top (T < 2)
+;     the bar's colours now.
 ;   line T-1: the bar's colours, in the HBlanks of lines T-1 and T (the bar's first line only has colour 0).
 ;   line T+14 (a bar higher than the world's), or 28 for a bar at the top: the room's back (in the inventory its sets
 ;     6 and 7 start lower, and it times a raster effect on line 16).
@@ -44,7 +46,7 @@ Stat:
     ld   d, a           ; d = T
     ldh  a, [$FF45]
     ld   e, a           ; e = this interrupt's line
-    cp   144
+    cp   145
     jr   z, .vblank
     ld   a, [SWAPPED]
     and  a
@@ -52,13 +54,13 @@ Stat:
     ; the bar's colours (line T-1)
     ld   a, d
     cp   130            ; (the bar out of sight)
-    jr   nc, .at144
+    jr   nc, .atVBlank
     dec  a
     cp   e
-    jr   nz, .at144
+    jr   nz, .atVBlank
     call SwapIn
 .end:
-    ; the line to put the room's back: T+14, or 28 for a bar at the top; 144 for the world's (its last lines only
+    ; the line to put the room's back: T+14, or 28 for a bar at the top; 145 for the world's (its last lines only
     ; have the hearts' tips)
     ld   a, d
     cp   2
@@ -67,22 +69,24 @@ Stat:
     ld   a, d
     add  14
     cp   142
-    jr   nc, .at144
+    jr   nc, .atVBlank
 .setLine:
     ldh  [$FF45], a
     ret
-.at144:
-    ld   a, 144
+.atVBlank:
+    ld   a, 145
     jr   .setLine
 
 .back:
     ; the room's colours back, after this line
     call SwapOut
-    jr   .at144
+    jr   .atVBlank
 
 .vblank:
     call SwapOut
     call Read
+    ldh  a, [$FF43]     ; SCX again, as it is: the LoZR core takes the room's colours at SCX writes (per-room BG,
+    ldh  [$FF43], a     ; command 8), and the game's VBlank handler wrote it while the bar's were in
     ld   a, d
     cp   2
     jr   nc, .lower
@@ -90,7 +94,7 @@ Stat:
     jr   .end
 .lower:
     cp   130
-    jr   nc, .at144
+    jr   nc, .atVBlank
     dec  a
     jr   .setLine
 
