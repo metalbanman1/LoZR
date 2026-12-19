@@ -132,12 +132,34 @@ TrapHarm:
     add  hl, de
     ld   a, [hl]
     pop  bc
+    push af
+    call MarkTrap
+    pop  af
     rst  0
     dw   Damage
     dw   Freeze
     dw   Invert
     dw   Ambush
     dw   Lock
+
+MarkTrap:
+    ; a: the kind (0-4): its bit in the bingo goals' event flags ($DA33, patches/bingo.py EVENT_FLAGS)
+    ld   e, a
+    inc  e
+    ld   a, $80
+.shift:
+    rlca
+    dec  e
+    jr   nz, .shift
+    ld   hl, $DA33
+    or   [hl]
+    ld   [hl], a
+CountTrap:
+    ld   hl, $DAC4              ; one more trap set off (patches/bingo.py TRAP_COUNT), up to 255
+    inc  [hl]
+    ret  nz
+    dec  [hl]
+    ret
 
 Damage:
     ; 1, 3 or 8 hearts, or death; random: 1 to 15 hearts, or death
@@ -220,6 +242,9 @@ TrapRupoor:
     push bc
     call TrapInit
     call Jingle
+    ld   hl, $DA33              ; a rupoor: bit 5 of the bingo goals' event flags (patches/bingo.py EVENT_FLAGS)
+    set  5, [hl]
+    call CountTrap
     ldh  a, [$FFF1]             ; (the item, GiveItemFromChest)
     sub  $77
     jr   nc, .other

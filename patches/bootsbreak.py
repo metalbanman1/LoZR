@@ -205,6 +205,13 @@ def addBootsBreak(rom):
 
     ; the object's pieces fly off, as a dashed rock's (02:736A)
     Smash:
+        ld   hl, $DA33          ; it broke: bit 6 of the bingo goals' event flags (patches/bingo.py EVENT_FLAGS)
+        set  6, [hl]
+        ld   hl, $DAD4          ; and one more (WALL_COUNT), up to 255
+        inc  [hl]
+        jr   nz, wallCounted
+        dec  [hl]
+    wallCounted:
         ld   a, $05             ; ENTITY_LIFTABLE_ROCK
         call $3B86              ; SpawnNewEntity_trampoline: de
         ret  c

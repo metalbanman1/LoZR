@@ -9,7 +9,8 @@ Everything runs locally and offline: the randomizer runs inside the page (Pyodid
     `--rebuild` builds it again, for example after changing the randomizer.
 
 The tracker page (tracker.html) reads the running game from RetroArch through this server: /api/memory asks
-RetroArch over its network commands (Settings > Network > Network Commands, UDP port 55355).
+RetroArch over its network commands (Settings > Network > Network Commands, UDP port 55355). /api/seed keeps each
+seed's tracker data (in ~/.lozr/tracker), so a page that never got the ROM, such as an OBS browser source, finds it.
 """
 
 import argparse
@@ -28,6 +29,9 @@ REPO_DIR = os.path.dirname(DESKTOP_DIR)
 SOURCE_WEB_DIR = os.path.join(DESKTOP_DIR, "web")
 PORT = 8642  # fixed, so the browser keeps the page's settings between runs
 RETROARCH_PORT = 55355  # RetroArch's network commands
+SEEDS_DIR = os.path.join(os.path.expanduser("~"), ".lozr", "tracker")
+KEEP_SEEDS = 8
+MAX_SEED_SIZE = 8 * 1024 * 1024
 
 MIME_TYPES = {
     ".wasm": "application/wasm",
@@ -103,6 +107,28 @@ class RetroArch:
         return data if len(data) == length else None
 
 
+def seed_path(header):
+    """The file of a seed's tracker data, by its ROM header (hex), or None for anything else"""
+    if not header or len(header) > 64 or any(c not in "0123456789abcdef" for c in header):
+        return None
+    return os.path.join(SEEDS_DIR, header + ".json")
+
+
+def store_seed(body):
+    header = json.loads(body).get("header")
+    path = seed_path(header)
+    if path is None:
+        raise ValueError("no header")
+    os.makedirs(SEEDS_DIR, exist_ok=True)
+    with open(path + ".new", "wb") as f:
+        f.write(body)
+    os.replace(path + ".new", path)
+    files = sorted((os.path.join(SEEDS_DIR, name) for name in os.listdir(SEEDS_DIR) if name.endswith(".json")),
+                   key=os.path.getmtime, reverse=True)
+    for old in files[KEEP_SEEDS:]:
+        os.remove(old)
+
+
 def make_handler(directory, retroarch):
     class Handler(http.server.SimpleHTTPRequestHandler):
         extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, **MIME_TYPES}
@@ -125,7 +151,35 @@ def make_handler(directory, retroarch):
             self.end_headers()
             self.wfile.write(body)
 
+        def do_GET(self):
+            # /api/seed?header=<hex>: a seed's tracker data, as the tracker page stored it
+            if self.path.startswith("/api/seed?header="):
+                path = seed_path(self.path.split("=", 1)[1])
+                if path is None or not os.path.exists(path):
+                    self.send_error(404)
+                    return
+                with open(path, "rb") as f:
+                    body = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            super().do_GET()
+
         def do_POST(self):
+            if self.path == "/api/seed":
+                try:
+                    length = int(self.headers.get("Content-Length", 0))
+                    if not 0 < length <= MAX_SEED_SIZE:
+                        raise ValueError("size")
+                    store_seed(self.rfile.read(length))
+                except (ValueError, TypeError, AttributeError, OSError):
+                    self.send_error(400)
+                    return
+                self._json({"stored": True})
+                return
             # /api/memory {"reads": [[address, length], ...]} -> {"status": ..., "data": [hex or null, ...]}
             if self.path != "/api/memory":
                 self.send_error(404)

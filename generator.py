@@ -18,6 +18,7 @@ import patches.bosssouls
 import patches.swords
 import patches.dungeon
 import patches.entrances
+import patches.warplog
 import patches.enemies
 import patches.titleScreen
 import patches.aesthetics
@@ -398,6 +399,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.chest.setMultiChest(rom, world_setup.multichest)
     if settings.overworld not in {"dungeondive", "dungeonchain", "random", "alttp"}:
         patches.entrances.changeEntrances(rom, world_setup.entrance_mapping)
+        if settings.entranceshuffle != "none" or settings.dungeonshuffle:
+            patches.warplog.addWarpLog(rom)  # the tracker follows the doors taken
     for spot in item_list:
         if spot.item and spot.item.startswith("*"):
             spot.item = spot.item[1:]

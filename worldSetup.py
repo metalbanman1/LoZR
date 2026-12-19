@@ -270,7 +270,7 @@ class WorldSetup:
             else:
                 self.goal_count = int(settings.goalcount)
         if self.goal in {"bingo", "bingo-double", "bingo-triple", "bingo-full"} or (self.goal == "mix" and settings.mix_bingo):
-            self.bingo_goals = bingo.randomizeGoals(rnd, settings)
+            self.bingo_goals = bingo.randomizeGoals(rnd, settings, self.pots, self.enemies)
 
         if settings.overworld == "dungeonchain":
             self._buildDungeonChain(settings, rnd)

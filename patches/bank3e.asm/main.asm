@@ -52,6 +52,8 @@ MainJumpTable:
         dw   EnemyDraw                            ; 2D
         dw   EnemyRoom                            ; 2E
         dw   TrapJoypadHook                       ; 2F (patches/traps.py, traps.asm)
+        dw   MazeSolved                           ; 30 (patches/bingo.py: the signpost maze's last sign)
+        dw   WarpLog                              ; 31 (patches/warplog.py)
 
 FreeCameraLoop:
         ; 00:39EE: the entity loop, in the free camera bank (patches/freecamera.py EntityLoop)
