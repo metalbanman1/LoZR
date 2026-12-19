@@ -91,3 +91,15 @@ MazeSolved:
         ld   hl, $DA33
         set  7, [hl]
         ret
+
+HeartsTickFar:
+        ; patches/hearts.py: the layered hearts' code is in bank HEARTS_BANK (FarCall37 from its bank switch)
+        ld   hl, HEARTS_TICK
+HeartsFar:
+        ld   a, [$DBAF]
+        push af
+        ld   a, HEARTS_BANK
+        jp   FARCALL_BANK
+HeartsDrawFar:
+        ld   hl, HEARTS_DRAW
+        jr   HeartsFar

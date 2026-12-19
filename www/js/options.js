@@ -290,6 +290,15 @@ var options =
   "default": false
  },
  {
+  "key": "layeredhearts",
+  "category": "Items",
+  "short_key": "_L",
+  "label": "Layered hearts",
+  "description": "Blue mail doubles your hearts instead of halving damage. The acorn adds gold hearts until they're used up. Both mails combine into purple mail.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
   "key": "goldenleaves",
   "category": "Items",
   "short_key": "_g",

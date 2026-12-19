@@ -19,6 +19,7 @@ import patches.swords
 import patches.dungeon
 import patches.entrances
 import patches.warplog
+import patches.hearts
 import patches.enemies
 import patches.titleScreen
 import patches.aesthetics
@@ -108,6 +109,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.controls.setConstants(settings)
     patches.wallets.setConstants(settings)
     patches.traps.setConstants(settings)
+    patches.hearts.setConstants(settings)
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
     assembler.const("SWORD_MAX_LEVEL", 4 if settings.swords4 else 2)
@@ -434,6 +436,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.traps.addTraps(rom, settings)
     if settings.bootsbreak:
         patches.bootsbreak.addBootsBreak(rom)
+    if settings.layeredhearts:
+        patches.hearts.addLayeredHearts(rom)
     if logic.world_setup.enemies:  # (after the enemizer: it finds each enemy by its tile)
         patches.enemydrops.addEnemyDrops(rom, logic.world_setup.enemies, settings.enemycolor, settings.enemymarker, bool(settings.traps))
     if args.doubletrouble:

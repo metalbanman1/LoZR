@@ -142,6 +142,8 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description='Double tap a direction to run, even without the Pegasus Boots. The logic still expects the real boots.'),
             Setting('bootsbreak', 'Items', '_x', 'Boots break walls', default=False,
                 description="Real boots break bombable walls. Changes logic."),
+            Setting('layeredhearts', 'Items', '_L', 'Layered hearts', default=False,
+                description="Blue mail doubles your hearts instead of halving damage. The acorn adds gold hearts until they're used up. Both mails combine into purple mail."),
             Setting('goldenleaves', 'Items', '_g', '1 golden leaf', default=False,
                 description='Only need 1 golden leaf for Richard.'),
             Setting('traps', 'Items', '_t', 'Traps', options=[('', '', 'Off'), ('few', 'f', 'Few'), ('many', 'm', 'Many')], default='',

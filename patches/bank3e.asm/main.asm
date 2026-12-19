@@ -54,6 +54,8 @@ MainJumpTable:
         dw   TrapJoypadHook                       ; 2F (patches/traps.py, traps.asm)
         dw   MazeSolved                           ; 30 (patches/bingo.py: the signpost maze's last sign)
         dw   WarpLog                              ; 31 (patches/warplog.py)
+        dw   HeartsTickFar                        ; 32 (patches/hearts.py: UpdateHealth's tick)
+        dw   HeartsDrawFar                        ; 33 (LoadHeartsCount)
 
 FreeCameraLoop:
         ; 00:39EE: the entity loop, in the free camera bank (patches/freecamera.py EntityLoop)
@@ -70,6 +72,12 @@ FreeCameraLoop:
 
 CycleTunic:
         ; Next tunic you have: green -> red -> blue -> green (like the phone, patches/phone.py)
+#IF LAYERED_HEARTS
+        ld   a, [$DB6D]
+        and  $03
+        cp   $03
+        ret  z          ; both mails: the purple mail, for good (patches/hearts.py)
+#ENDIF
         ld   a, [$DC0F] ; wTunicType
         ld   hl, $DB6D  ; wCollectedTunics: bit 0 red, bit 1 blue
         inc  a

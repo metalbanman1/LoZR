@@ -553,6 +553,16 @@ LinkPal:
     jr   z, .set
     inc  a
 .set:
+    cp   $03                    ; blue: the purple mail (patches/hearts.py, bit 3 of $DB6D) adds attribute bit 4
+    jr   nz, .store
+    push bc
+    ld   b, a
+    ld   a, [$DB6D]
+    and  $08
+    rlca
+    or   b
+    pop  bc
+.store:
     ld   [LINK_PAL], a
     ret
 

@@ -1,4 +1,4 @@
-**New in v0.14**
-- Tracker (open it from the LoZR page): items, dungeons, bingo, map with notes, Go Mode. Live with RetroArch, plus an OBS view.
-- Entrance rando, insanity too: doors fill in as you go, with notes and lines (red = one way).
-- Bingo goals fit your settings, plus new LoZR goals.
+**New in v0.15**
+- Layered hearts (setting): blue mail adds a row of blue hearts instead of halving damage. The acorn adds gold hearts until they're used up.
+- Both mails combine into purple mail: red's attack, blue's hearts.
+- LoZR core: purple Link, and half hearts show the layer behind.
