@@ -65,6 +65,13 @@ WATER = {0x99, 0xCC}  # only in water, and water spots only get these
 GOOMBA = 0x9F
 OVERWORLD_LOGIC_ROOMS = {0x24, 0xE2, 0xF2, 0x5A, 0x58}  # the logic needs their enemies (as patches.enemies)
 ROOM_COUNT = 0x316
+VIRE = 0xBD
+# The villages (where the village music plays: Mabe, Animal Village); no Vire in them or in a room around them, as
+# it flies over walls (and with the free camera from room to room)
+VILLAGE_ROOMS = {0x81, 0x82, 0x83, 0x90, 0x91, 0x92, 0x93, 0xA0, 0xA1, 0xA2, 0xA3, 0xB0, 0xB1, 0xB2, 0xB3,
+                 0xCC, 0xCD, 0xDC, 0xDD}
+NO_VIRE_ROOMS = {(y + dy) * 16 + x + dx for r in VILLAGE_ROOMS for y, x in [divmod(r, 16)]
+                 for dy in (-1, 0, 1) for dx in (-1, 0, 1) if 0 <= y + dy < 16 and 0 <= x + dx < 16}
 
 
 INDOOR_SPRITES = None  # set by randomizeEnemies: the original indoor sprite sheets
@@ -140,14 +147,16 @@ def _valid(room, re, types, replacements):
     return True
 
 
-def _pickRoom(rnd, settings, room, re, types, to_replace, pool, req, target=None):
+def _pickRoom(rnd, settings, room, re, types, to_replace, pool, req, target=None, same_req=False):
     """Replacements for the enemy types of one room, or {} when nothing fits the sprite slots.
-    target: the tier for the room with the Ramp difficulty."""
+    target: the tier for the room with the Ramp difficulty. same_req: an overworld room with an enemy that holds a
+    check (patches/enemydrops.py): replacements the logic kills the same way, as indoors."""
     def filtered(e, slots, any_tier, slack):
         return [c for c in pool
                 if (any_tier or _tierAllowed(settings.enemydifficulty, ENEMIES[e][0], ENEMIES[c][0], target, slack))
                 and (c in WATER) == (e in WATER)
-                and (room < 0x100 or (req[e] is not None and req[c] == req[e]))
+                and not (c == VIRE and room in NO_VIRE_ROOMS)
+                and ((room < 0x100 and not same_req) or (req[e] is not None and req[c] == req[e]))
                 and (slots is None or _fits(slots, c, re))]
 
     def candidatesFor(e, slots):
@@ -252,17 +261,18 @@ def roomTiers(rom, logic):
     if not overworld:
         overworld = [(room, sphere) for room, sphere in by_room.items() if room < 0x100]
     values = {}
-    for room in range(0x100):  # overworld: the earliest entrance within 1 screen (else the nearest)
-        dist = lambda r: abs((r & 0x0F) - (room & 0x0F)) + abs((r >> 4) - (room >> 4))
+    for room in range(0x100 if overworld else 0):  # overworld: the earliest entrance within 1 screen (else the
+        dist = lambda r: abs((r & 0x0F) - (room & 0x0F)) + abs((r >> 4) - (room >> 4))  # nearest). (None: a chain)
         near = [s for r, s in overworld if dist(r) <= 1]
         if not near:
             nearest = min(dist(r) for r, s in overworld)
             near = [s for r, s in overworld if dist(r) == nearest]
         values[room] = min(near)
-    ranked = sorted(values.values())  # thirds of the screens: weak, medium, strong
-    ow_low, ow_high = ranked[len(ranked) // 3], ranked[2 * len(ranked) // 3]
-    for room, value in values.items():
-        result[room] = WEAK if value < ow_low else (MEDIUM if value < ow_high else STRONG)
+    if values:
+        ranked = sorted(values.values())  # thirds of the screens: weak, medium, strong
+        ow_low, ow_high = ranked[len(ranked) // 3], ranked[2 * len(ranked) // 3]
+        for room, value in values.items():
+            result[room] = WEAK if value < ow_low else (MEDIUM if value < ow_high else STRONG)
     dungeons = {}
     for room, dungeon in dungeonRooms(rom).items():
         dungeons.setdefault(dungeon, []).append(room)
@@ -294,6 +304,9 @@ def randomizeEnemies(rom, rnd, settings, enemy_swaps=None, logic=None):
     shared = {}
     dungeon_of = dungeonRooms(rom) if enemy_swaps is not None else {}
     tiers = roomTiers(rom, logic) if settings.enemydifficulty == 'ramp' and logic is not None else {}
+    # Enemy sanity: the overworld rooms with an enemy that holds a check, and the rooms sharing their entity list
+    check_rooms = {e[0] for e in logic.world_setup.enemies} if logic is not None else set()
+    check_keys = {(False, tuple(RoomEditor(rom, room).entities), tiers.get(room)) for room in check_rooms if room < 0x100}
     for room in rooms:
         re = RoomEditor(rom, room)
         types = {e for x, y, e in re.entities}
@@ -315,7 +328,7 @@ def randomizeEnemies(rom, rnd, settings, enemy_swaps=None, logic=None):
         key = (room >= 0x100, tuple(re.entities), tiers.get(room))
         replacements = shared.get(key)
         if replacements is None or not _valid(room, re, types, replacements):
-            replacements = _pickRoom(rnd, settings, room, re, types, to_replace, pool, req, tiers.get(room))
+            replacements = _pickRoom(rnd, settings, room, re, types, to_replace, pool, req, tiers.get(room), key in check_keys)
             shared.setdefault(key, replacements)
         if replacements:
             re.entities = [(x, y, replacements.get(e, e)) for x, y, e in re.entities]

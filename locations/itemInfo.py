@@ -1,5 +1,6 @@
 import typing
 from checkMetadata import checkMetadataTable
+from .items import RUPOORS
 
 
 class ItemInfo:
@@ -51,12 +52,16 @@ class ItemInfo:
         if getattr(options, "wallets", False) and "RUPEES_500" in self.OPTIONS:
             self.OPTIONS += ["WALLET", "RUPEES_1", "RUPEES_5", "MAX_RUPEES"]
 
+        # The silver arrows go wherever the bow can
+        if getattr(options, "silverarrows", "") and "BOW" in self.OPTIONS:
+            self.OPTIONS += ["SILVER_ARROWS"]
+
         # Traps can go wherever junk can (not in shops)
         if "GEL" in self.OPTIONS and type(self).__name__ != "ShopItem":
-            self.OPTIONS += ["TRAP_DAMAGE", "TRAP_RUPEES"]
+            self.OPTIONS += ["TRAP_DAMAGE"] + list(RUPOORS)
             if getattr(options, "bosssouls", False):
                 self.OPTIONS += ["BOSS_SOUL%d" % (n + 1) for n in range(8)]
-            if getattr(options, "goal", None) == "triforce":
+            if getattr(options, "goal", None) == "triforce" or (getattr(options, "goal", None) == "mix" and getattr(options, "mix_triforce", False)):
                 self.OPTIONS += ["TRIFORCE_PIECE"]
 
         # Chests match contents: chests that can't be colored only hold junk

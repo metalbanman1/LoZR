@@ -43,6 +43,7 @@ _NAMES = {
     RUPEES_5: "5 Rupees",
     MAX_RUPEES: "Max Rupees",
     WALLET: "Wallet",
+    SILVER_ARROWS: "Silver Arrows",
     SEASHELL: "Secret Seashell",
 
     KEY: "Small Key",
@@ -66,8 +67,16 @@ _NAMES = {
     KEYRING8: "Key Ring for Turtle Rock",
     KEYRING0: "Key Ring for Color Dungeon",
 
-    TRAP_DAMAGE: "Trap (damage)",
-    TRAP_RUPEES: "Trap (rupees)",
+    TRAP_DAMAGE: "Trap",
+    RUPOOR_1: "Rupoor (1)",
+    RUPOOR_5: "Rupoor (5)",
+    RUPOOR_20: "Rupoor (20)",
+    TRAP_RUPEES: "Rupoor (50)",
+    RUPOOR_100: "Rupoor (100)",
+    RUPOOR_200: "Rupoor (200)",
+    RUPOOR_500: "Rupoor (500)",
+    RUPOOR_999: "Rupoor (999)",
+    RUPOOR_ALL: "Rupoor (all)",
 
     BOSS_SOUL1: "Soul of Moldorm",
     BOSS_SOUL2: "Soul of Genie",

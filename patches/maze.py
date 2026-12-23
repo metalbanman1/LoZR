@@ -335,6 +335,8 @@ def buildMaze(rnd):
         while len(signs) < 20:
             cx, cy = signs[-1]
             options = get_options_from(signs, all_options, cx, cy)
+            if not options:
+                break  # a dead end: start over
             nx, ny, arrow = rnd.choice(options)
             for x in range(cx, nx, -1 if nx < cx else 1):
                 if (x, cy) in all_options:
@@ -348,6 +350,8 @@ def buildMaze(rnd):
                         all_options.remove((x, y))
             signs.append((nx, ny))
             directions.append(arrow)
+        if len(signs) < 20:
+            continue
         # We got a maze, now we just need to connect it to the egg
         below_egg_options = get_options_from(signs, all_options, 65, 5)
         from_last_sign_options = get_options_from(signs, all_options, signs[-1][0], signs[-1][1])

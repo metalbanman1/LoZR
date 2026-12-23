@@ -23,13 +23,14 @@ def getUnusedBitFlag():
 
 
 class Goal:
-    def __init__(self, description, code, tile_info, *, kill_code=None, group=None, extra_patches=None):
+    def __init__(self, description, code, tile_info, *, kill_code=None, group=None, extra_patches=None, when=None):
         self.description = description
         self.code = code
         self.tile_info = tile_info
         self.kill_code = kill_code
         self.group = group
         self.extra_patches = extra_patches or []
+        self.when = when  # LoZR: the goal is in the pool only when this is true of the settings
 
 
 class TileInfo:
@@ -90,6 +91,283 @@ class TileInfo:
                 d.append(a)
                 d.append(b)
             data = bytes(d)
+        return data
+
+
+# LoZR's own icons for its goals (original art): rows of 16, colors 1 light, 2 main, 3 outline (0 the board's white),
+# with their colors for the tracker (trackerData.py)
+ART = {
+    "damage": (((248, 144, 144), (216, 40, 48), (56, 8, 16)), (
+        "................",
+        "..333333333333..",
+        ".33111233111233.",
+        "3312222322222233",
+        "3122222231222223",
+        "3122222322222223",
+        "3122222231222223",
+        "3222222322222223",
+        "3322222231222233",
+        ".33222232222233.",
+        "..331222312233..",
+        "...3222312233...",
+        "...332212233....",
+        "....3322233.....",
+        ".....33233......",
+        "......333.......",
+    )),
+    "freeze": (((232, 248, 255), (136, 208, 248), (24, 64, 136)), (
+        "................",
+        ".......3........",
+        "......222.......",
+        "...3...2...3....",
+        "....2..2..2.....",
+        ".....2.2.2......",
+        "..2...222...2...",
+        ".3222221222223..",
+        "..2...222...2...",
+        ".....2.2.2......",
+        "....2..2..2.....",
+        "...3...2...3....",
+        "......222.......",
+        ".......3........",
+        "................",
+        "................",
+    )),
+    "invert": (((248, 240, 160), (232, 184, 40), (88, 48, 8)), (
+        "...333..3333333.",
+        "..33233.3111123.",
+        ".33122333122223.",
+        "331222233122223.",
+        "312222223122223.",
+        "222222222222223.",
+        "331222233122223.",
+        ".31222233122223.",
+        ".31222233122223.",
+        ".312222331222233",
+        ".312222212222212",
+        ".312222322222223",
+        ".312222332222233",
+        ".31222233322233.",
+        ".3222223.33233..",
+        ".3333333..333...",
+    )),
+    "ambush": (((176, 240, 136), (64, 176, 64), (16, 56, 16)), (
+        "................",
+        "................",
+        ".....333333.....",
+        "....33111233....",
+        "...3312222233...",
+        "..331222222233..",
+        ".33122222222233.",
+        ".31222222222223.",
+        "3312232222322233",
+        "3122232222322223",
+        "3122222222222223",
+        "3122222222222223",
+        "3122222222222223",
+        "3222222222222223",
+        "3333333333333333",
+        "................",
+    )),
+    "lock": (((248, 232, 152), (200, 152, 40), (64, 40, 8)), (
+        ".....333333.....",
+        "....33111233....",
+        "....31222223....",
+        "...3312332233...",
+        "...3123333123...",
+        "...3123..3123...",
+        ".33312333312333.",
+        ".31122111122123.",
+        ".31222222222223.",
+        ".31222233222223.",
+        ".31222233222223.",
+        ".31222232222223.",
+        ".31222222222223.",
+        ".31222222222223.",
+        ".32222222222223.",
+        ".33333333333333.",
+    )),
+    "traps": (((248, 240, 160), (240, 200, 40), (40, 24, 0)), (
+        "......333.......",
+        ".....33233......",
+        ".....31223......",
+        "....3312233.....",
+        "....3122223.....",
+        "...331233233....",
+        "...312233223....",
+        "..33122332233...",
+        "..31222332223...",
+        ".3312222222233..",
+        ".3122222222223..",
+        "331222233222233.",
+        "312222222222223.",
+        "3122222222222233",
+        "2222222222222223",
+        "3333333333333333",
+    )),
+    "wall": (((200, 192, 176), (152, 136, 120), (56, 48, 40)), (
+        "3333333333333333",
+        "3111131111131123",
+        "312223222.232223",
+        "31222322.2232223",
+        "3333333333333333",
+        "31322222.2222323",
+        "3132222.32222323",
+        "3132222.32222323",
+        "3333333333333333",
+        "312223.222232223",
+        "312223.222232223",
+        "31222.2222232223",
+        "3333333333333333",
+        "3132222232222323",
+        "3232222232222323",
+        "3333333333333333",
+    )),
+    "pot": (((240, 176, 112), (184, 112, 56), (64, 32, 8)), (
+        "...3333333333...",
+        "...3111111123...",
+        "...3133333323...",
+        "...3222222223...",
+        "...3312222233...",
+        "..331222222233..",
+        ".33122222222233.",
+        "3312222222222233",
+        "3122222222222223",
+        "3122222222222223",
+        "3122222222222223",
+        "3222222222222223",
+        "3322222222222233",
+        ".33222222222233.",
+        "..332222222233..",
+        "...3322222233...",
+    )),
+    "dungeon": (((200, 192, 176), (136, 128, 120), (40, 32, 32)), (
+        "................",
+        ".33333333333333.",
+        ".31123312331123.",
+        ".31223312331223.",
+        ".31221122112223.",
+        ".31222222222223.",
+        ".31222222222223.",
+        ".31222222222223.",
+        ".31222233222223.",
+        ".31222333322223.",
+        ".31222333322223.",
+        ".31222333322223.",
+        ".31222333322223.",
+        ".31222333322223.",
+        ".32222333322223.",
+        ".33333333333333.",
+    )),
+    "chest": (((248, 216, 96), (176, 104, 40), (56, 24, 8)), (
+        "................",
+        "..333333333333..",
+        ".33111111111233.",
+        "3312222222222233",
+        "3122222222222223",
+        "3122222222222223",
+        "3122222222222223",
+        "3333333113333333",
+        "3122222332222223",
+        "3122222112222223",
+        "3122222222222223",
+        "3122222222222223",
+        "3122222222222223",
+        "3122222222222223",
+        "3222222222222223",
+        "3333333333333333",
+    )),
+    "skull": (((255, 255, 240), (216, 208, 192), (40, 32, 32)), (
+        ".....333333.....",
+        "...3331112333...",
+        "..331122221233..",
+        ".33122222222233.",
+        ".31222222222223.",
+        ".31233222233223.",
+        ".31233222233223.",
+        ".31222222222223.",
+        ".32222233222223.",
+        ".33222222222233.",
+        "..331222222233..",
+        "...3123232323...",
+        "...3123232323...",
+        "...3222222223...",
+        "...3333333333...",
+        "................",
+    )),
+    "sign": (((232, 192, 128), (168, 112, 56), (56, 32, 8)), (
+        "................",
+        "3333333333333333",
+        "3111111111111123",
+        "3122222222232223",
+        "3123333333333223",
+        "3122222222232223",
+        "3123333333333223",
+        "3122222222222223",
+        "3122222222222223",
+        "3222222222222223",
+        "3333333123333333",
+        "......3123......",
+        "......3123......",
+        "......3123......",
+        "......3223......",
+        "......3333......",
+    )),
+    "explore": (((240, 220, 180), (176, 136, 96), (64, 40, 16)), (
+        ".........3333333",
+        ".........3232323",
+        ".........3333333",
+        ".........3311233",
+        ".........3122223",
+        "3333333..3122223",
+        "3232323..3222223",
+        "3333333..3312233",
+        "3311233...31223.",
+        "3122223...32223.",
+        "3122223...33333.",
+        "3222223.........",
+        "3312233.........",
+        ".31223..........",
+        ".32223..........",
+        ".33333..........",
+    )),
+    "glow": (((232, 120, 248), (64, 176, 64), (16, 56, 16)), (
+        "................",
+        "....11111111....",
+        "...1133333311...",
+        "..113311123311..",
+        ".11331222223311.",
+        "1133122222223311",
+        "1331222222222331",
+        "1312222222222231",
+        "3312232222322233",
+        "3122232222322223",
+        "3122222222222223",
+        "3122222222222223",
+        "3122222222222223",
+        "3222222222222223",
+        "3333333333333333",
+        "1111111111111111",
+    )),
+}
+
+
+class ArtTiles:
+    """An ART icon as the board's 4 tiles (top left, bottom left, top right, bottom right), as TileInfo.get gives them"""
+    def __init__(self, name):
+        self.name = name
+
+    def get(self, rom):
+        rows = ART[self.name][1]
+        data = b""
+        for left, top in ((0, 0), (0, 8), (8, 0), (8, 8)):
+            for y in range(top, top + 8):
+                low = high = 0
+                for x in range(left, left + 8):
+                    color = ".123".index(rows[y][x])
+                    low = low << 1 | (color & 1)
+                    high = high << 1 | (color >> 1)
+                data += bytes([low, high])
         return data
 
 
@@ -250,7 +528,9 @@ def InventoryGoal(item, *, memory_location=None, msg=None, group=None):
         """
     if msg is None:
         msg = "Find the {%s}" % (item)
-    return Goal(msg, code, ITEM_TILES[item], group=group)
+    goal = Goal(msg, code, ITEM_TILES[item], group=group)
+    goal.item = item
+    return goal
 
 
 def KillGoal(description, entity_id, tile_info, extra_check=None, extra_value=0, group=None):
@@ -384,6 +664,247 @@ COMPASS_ADDRESSES = ("$DB17", "$DB1C", "$DB21", "$DB26", "$DB2B", "$DB30", "$DB3
 BEAK_ADDRESSES = ("$DB18", "$DB1D", "$DB22", "$DB27", "$DB2C", "$DB31", "$DB36", "$DB3B", "$DDDC")
 OW_KEY_CHECKS = (("$D8D3", "$10"), ("$D8B5", "$10"), ("$D82B", "$10"), ("$D88C", "$10"), ("$D80E", "$10"))
 
+# LoZR's goals, each in the pool only with its setting (Goal.when). The game's events they need set a bit of
+# EVENT_FLAGS: patches/traps.py (a trap of each kind, a rupoor) and patches/bootsbreak.py (a wall broken)
+EVENT_FLAGS = "$DA33"  # the room status of room $233 (an unused D8 room)
+TRAP_FLAGS = {"damage": 0x01, "freeze": 0x02, "invert": 0x04, "ambush": 0x08, "lock": 0x10, "rupoor": 0x20}
+WALL_FLAG = 0x40
+MAZE_FLAG = 0x80  # the signpost maze solved (patches/bank3e.asm/main.asm MazeSolved)
+# Counters in the room status of unused rooms (patches/core.py cleanup): traps set off (patches/traps.py), walls broken
+# with the boots (patches/bootsbreak.py), up to 255 each, and the enemies defeated (2 bytes, setBingoGoal's kill code)
+TRAP_COUNT, WALL_COUNT, KILL_COUNT = "$DAC4", "$DAD4", "$DA77"
+DUNGEONS = ("Tail Cave", "Bottle Grotto", "Key Cavern", "Angler's Tunnel", "Catfish's Maw", "Face Shrine",
+            "Eagle's Tower", "Turtle Rock", "Color Dungeon")
+DUNGEON_ENTRANCES = ("$D917", "$D936", "$D952", "$D97A", "$D9A1", "$D9D4", "$DA0E", "$DA5D", "$DDF2")  # visited: $80
+
+
+def lozrTile(tile):
+    """A LoZR item sprite (tile in VRAM bank 1: bank $3F, patches/bank3f.py) as a TileInfo index"""
+    return (0x3F - 0x2C) * 0x400 + 0x280 + tile
+
+
+def trapKinds(options):
+    """The kinds of traps a seed can have (patches/traps.py), by TRAP_FLAGS name"""
+    if not options.traps:
+        return []
+    import patches.traps
+    names = ("damage", "freeze", "invert", "ambush", "lock")
+    kinds = [names[kind] for kind in patches.traps.harmKinds(options) or [patches.traps.DAMAGE_KIND]]
+    return kinds + (["rupoor"] if options.traprupoor != "off" else [])
+
+
+def checkMemoryLessEqual(location, count):
+    return """
+        ld  a, [%s]
+        cp  %s + 1
+        jp  c, setZ
+        jp  clearZ
+    """ % (location, count)
+
+
+def checkCount16(location, count):
+    """A 2-byte count (low byte first) of at least count"""
+    return """
+        ld   hl, %s
+        ld   a, [hl+]
+        sub  $%02X
+        ld   a, [hl]
+        sbc  $%02X
+        jp   c, clearZ
+        jp   setZ
+    """ % (location, count & 0xFF, count >> 8)
+
+
+def checkOverworldVisited(count):
+    """At least count overworld screens visited (wOverworldRoomStatus, $80)"""
+    return """
+        ld   hl, $D800
+        ld   de, $0000
+    .loop:
+        bit  7, [hl]
+        jr   z, .next
+        inc  de
+    .next:
+        inc  l
+        jr   nz, .loop
+        ld   a, e
+        sub  $%02X
+        ld   a, d
+        sbc  $%02X
+        jp   c, clearZ
+        jp   setZ
+    """ % (count & 0xFF, count >> 8)
+
+
+def TrapGoal(description, kind, tile_info):
+    return Goal(description, checkMemoryMask(EVENT_FLAGS, "$%02X" % TRAP_FLAGS[kind]), tile_info, group="trap",
+                when=lambda options: kind in trapKinds(options))
+
+
+SHOP_ROOMS = (0x2A1, 0x2CB, 0x29B, 0x2B4, 0x29C, 0x29D, 0x2CC, 0x2E3, 0x299)  # patches/shop.py SHOP_ROOMS
+SHOP_CHECKS = [("$DA%02X" % (room & 0xFF), mask) for room in SHOP_ROOMS for mask in ("$10", "$20")]
+SOUL_CHECKS = [("$DAFF", "$%02X" % (1 << n)) for n in range(8)]
+WALLETS = lambda options: bool(options.wallets)
+TRIFORCE = lambda options: options.goal == "mix" and bool(options.mix_triforce)
+
+LOZR_GOALS = [
+    Goal("Find the L3 {SWORD}", checkMemoryEqualGreater("wSwordLevel", "3"), TileInfo(0x84, 0x85, 0x06, 0xB3),
+         group="swords4", when=lambda options: options.swords4),
+    Goal("Find the L4 {SWORD}", checkMemoryEqualGreater("wSwordLevel", "4"), TileInfo(0x84, 0x85, 0x06, 0xB4),
+         group="swords4", when=lambda options: options.swords4),
+    Goal("Find the {SILVER_ARROWS}", checkMemoryMask("$DB6D", "$04"), TileInfo(lozrTile(0x88), shift4=True),
+         when=lambda options: options.silverarrows),
+    Goal("Find the large wallet", checkMemoryEqualGreater("$DB59", "2"), TileInfo(lozrTile(0x44), shift4=True),
+         group="wallets", when=WALLETS),
+    Goal("Find the tycoon wallet", checkMemoryEqualGreater("$DB59", "3"), TileInfo(lozrTile(0x4A), shift4=True),
+         group="wallets", when=WALLETS),
+    Goal("Have 1000 or more rupees", checkMemoryEqualGreater("$DB5D", "$10"), TileInfo(0xA6, 0xA7, 0xA6, 0xA7),
+         group="rupees", when=WALLETS),
+    Goal("Find 10 {TRIFORCE_PIECE}s", checkMemoryEqualGreater("$D9AE", "$10"), TileInfo(lozrTile(0x42), shift4=True),
+         group="triforce", when=TRIFORCE),
+    Goal("Find 15 {TRIFORCE_PIECE}s", checkMemoryEqualGreater("$D9AE", "$15"), TileInfo(lozrTile(0x42), shift4=True),
+         group="triforce", when=TRIFORCE),
+] + [
+    Goal("Find %d Boss Souls" % count, checkCountMemoryMasks(SOUL_CHECKS, count), TileInfo(lozrTile(0x9C), shift4=True),
+         group="souls", when=lambda options: options.bosssouls) for count in (3, 4, 5)
+] + [
+    Goal("Buy %d shop items" % count, checkCountMemoryMasks(SHOP_CHECKS, count), TileInfo(0x0880, colormap=[2, 3, 1, 0]),
+         group="shops", when=lambda options: bool(options.shopsanity)) for count in (6, 10)
+] + [
+    TrapGoal("Survive a damage trap", "damage", ArtTiles("damage")),
+    TrapGoal("Get frozen by a trap", "freeze", ArtTiles("freeze")),
+    TrapGoal("Get your controls flipped by a trap", "invert", ArtTiles("invert")),
+    TrapGoal("Survive an ambush trap", "ambush", ArtTiles("ambush")),
+    TrapGoal("Get your items locked by a trap", "lock", ArtTiles("lock")),
+    TrapGoal("Get robbed by a rupoor", "rupoor", TileInfo(lozrTile(0x48), shift4=True)),
+    Goal("Set off 3 kinds of traps", checkCountMemoryMasks([(EVENT_FLAGS, "$%02X" % flag) for flag in TRAP_FLAGS.values()], 3),
+         ArtTiles("traps"), group="traps", when=lambda options: len(trapKinds(options)) >= 3),
+    Goal("Break a wall with the {PEGASUS_BOOTS}", checkMemoryMask(EVENT_FLAGS, "$%02X" % WALL_FLAG), ArtTiles("wall"),
+         group="walls", when=lambda options: options.bootsbreak),
+    Goal("Have 5 or less Heart Containers", checkMemoryLessEqual("$DB5B", "5"), TileInfo(0xAA, flipH=True),
+         group="Health", when=lambda options: options.hpmode == "inverted"),
+    Goal("Set off 5 traps", checkMemoryEqualGreater(TRAP_COUNT, "5"), ArtTiles("traps"), group="traps",
+         when=lambda options: bool(options.traps)),
+    Goal("Break 5 walls with the {PEGASUS_BOOTS}", checkMemoryEqualGreater(WALL_COUNT, "5"), ArtTiles("wall"),
+         group="walls", when=lambda options: options.bootsbreak),
+    # for every seed
+    Goal("Visit 6 dungeons", checkCountMemoryMasks([(room, "$80") for room in DUNGEON_ENTRANCES], 6),
+         ArtTiles("dungeon"), group="visit"),
+    Goal("Visit all 9 dungeons", checkCountMemoryMasks([(room, "$80") for room in DUNGEON_ENTRANCES], 9),
+         ArtTiles("dungeon"), group="visit"),
+    Goal("Explore 100 overworld screens", checkOverworldVisited(100), ArtTiles("explore"), group="explore"),
+    Goal("Explore 150 overworld screens", checkOverworldVisited(150), ArtTiles("explore"), group="explore"),
+    Goal("Defeat 100 enemies", checkCount16(KILL_COUNT, 100), ArtTiles("skull"), group="kills"),
+    Goal("Defeat 250 enemies", checkCount16(KILL_COUNT, 250), ArtTiles("skull"), group="kills"),
+    Goal("Have exactly 777 rupees", """
+        ld   a, [$DB5D]
+        cp   $07
+        ret  nz
+        ld   a, [$DB5E]
+        cp   $77
+        ret
+    """, TileInfo(0xA6, 0xA7, 0xA6, 0xA7), group="rupees"),
+    Goal("Loot the Moblin cave", checkMemoryMask("$DAE2", "$10"), TileInfo(0x17C0, colormap=[2, 3, 1, 0])),
+    Goal("Trade with Papahl on the mountain", checkMemoryMask("$D819", "$20"), TileInfo(lozrTile(0xB8))),
+    Goal("Finish the signpost maze", checkMemoryMask(EVENT_FLAGS, "$%02X" % MAZE_FLAG), ArtTiles("sign"),
+         extra_patches=[(0x18, 0x22D3, ASM("ld a, $02\nldh [$FFF2], a"), ASM("ld a, $30\nrst 8\nnop"))]),
+]
+
+
+def spotTarget(spots):
+    """How many items of the seed's spots a goal asks for: about a quarter, in round numbers, from 5 up to 300"""
+    target = spots / 4
+    step = 5 if target < 50 else 10 if target < 200 else 25
+    return min(spots, max(5, min(300, int(round(target / step)) * step)))
+
+
+def checkSpots(first, end, count):
+    """At least count of the spots first..end-1 taken (patches/pots.py: a bit each, the enemies' after the pots', in
+    SRAM: POT_PEND for this session, else POT_SAVED, patches/bank3e.asm/pots.asm PotSession)"""
+    first_byte, last_byte = first // 8, (end - 1) // 8
+    first_mask = (0xFF << (first % 8)) & 0xFF
+    last_mask = 0xFF >> (7 - (end - 1) % 8)
+    if first_byte == last_byte:
+        first_mask &= last_mask
+    return """
+        ld   a, $0A
+        ld   [$0000], a         ; SRAM on
+        ld   a, [$B501]         ; POT_SIGN: none taken yet without it
+        cp   $A5
+        jp   nz, clearZ
+        ld   hl, $%04X          ; POT_PEND, while POT_TAG is the session (POT_SESSION)
+        ld   a, [$D9DE]
+        ld   b, a
+        ld   a, [$B500]
+        cp   b
+        jr   z, .count
+        ld   hl, $%04X          ; POT_SAVED: a reset since the last save
+    .count:
+        ld   de, $0000
+        ld   c, $%02X           ; bytes
+        ld   a, [hl+]
+        and  $%02X              ; (the first byte's spots only)
+        jr   .bit
+    .byte:
+        ld   a, [hl+]
+        dec  c
+        jr   nz, .bit
+        and  $%02X              ; (the last byte's spots only)
+    .bit:
+        and  a
+        jr   z, .next
+        ld   b, a
+        dec  a
+        and  b
+        inc  de
+        jr   .bit
+    .next:
+        ld   a, c
+        and  a
+        jr   nz, .byte
+        ld   a, e
+        sub  $%02X
+        ld   a, d
+        sbc  $%02X
+        jp   c, clearZ
+        jp   setZ
+    """ % (0xB300 + first_byte, 0xB400 + first_byte, last_byte - first_byte, first_mask, last_mask, count & 0xFF,
+           count >> 8)
+
+
+def SpotGoal(pots):
+    """Collect items from the seed's pots, bushes and rocks"""
+    count = spotTarget(len(pots))
+    kinds = [name for kind, name in (("pot", "pots"), ("bush", "bushes"), ("rock", "rocks"))
+             if any(pot[5] == kind for pot in pots)]
+    where = kinds[0] if len(kinds) == 1 else ", ".join(kinds[:-1]) + " or " + kinds[-1]
+    return Goal("Collect %d items from %s" % (count, where), checkSpots(0, len(pots), count), ArtTiles("pot"),
+                group="spots")
+
+
+def DropGoal(pots, enemies):
+    """Items from the seed's glowing enemies (patches/enemydrops.py: their bits follow the pots')"""
+    count = spotTarget(len(enemies))
+    return Goal("Get items from %d glowing enemies" % count, checkSpots(len(pots), len(pots) + len(enemies), count),
+                ArtTiles("glow"), group="drops")
+
+
+def ClearGoal(dungeon, options):
+    """Every check of a dungeon (checkMetadata, patches/mapbar.py checkFlag; owl statues only when they hold items)"""
+    from checkMetadata import checkMetadataTable
+    import patches.mapbar
+    owls = options.owlstatues in ("dungeon", "both")
+    flags = sorted({patches.mapbar.checkFlag(name_id) for name_id, metadata in checkMetadataTable.items()
+                    if metadata.area == dungeon and (owls or "Owl" not in name_id)} - {None})
+    code = ""
+    for address, mask, alternate in flags:
+        code += "ld a, [$%04X]\n" % address
+        if alternate:
+            code += "ld hl, $%04X\nor [hl]\n" % alternate
+        code += "and $%02X\njp z, clearZ\n" % mask
+    return Goal("Get every item in %s" % dungeon, code + "jp setZ\n", ArtTiles("chest"), group="clear")
+
+
 BINGO_GOALS = [
     InventoryGoal(BOOMERANG),
     InventoryGoal(HOOKSHOT),
@@ -403,7 +924,7 @@ BINGO_GOALS = [
     Goal("Find 5 Secret Seashells", checkForSeashellsCode(0x05), ITEM_TILES[SEASHELL], group="seashells"),
     Goal("Find 10 Secret Seashells", checkForSeashellsCode(0x10), ITEM_TILES[SEASHELL], group="seashells"),
     Goal("Find 15 Secret Seashells", checkForSeashellsCode(0x15), ITEM_TILES[SEASHELL], group="seashells"),
-    Goal("Find the L2 {SWORD}", checkMemoryEqualCode("wSwordLevel", "2"), TileInfo(0x84, 0x85, 0x06, 0xB2)),
+    Goal("Find the L2 {SWORD}", checkMemoryEqualGreater("wSwordLevel", "2"), TileInfo(0x84, 0x85, 0x06, 0xB2)),
     Goal("Find the {TAIL_KEY}", checkMemoryNotZero("$DB11"), TileInfo(0xC0, shift4=True)),
     Goal("Find the {SLIME_KEY}", checkMemoryNotZero("$DB15"), TileInfo(0x28E, shift4=True)),
     Goal("Find the {ANGLER_KEY}", checkMemoryNotZero("$DB12"), TileInfo(0xC2, shift4=True)),
@@ -586,11 +1107,156 @@ BINGO_GOALS = [
     KillGoal("Kill a group of Three-of-a-Kinds (diamonds)", 0x90, TileInfo(0x1590, colormap=[2, 3, 1, 0]), extra_check="Direction", extra_value=1, group="3-of-a-kind"),
     KillGoal("Kill a group of Three-of-a-Kinds (spades)", 0x90, TileInfo(0x1598, colormap=[2, 3, 1, 0]), extra_check="Direction", extra_value=2, group="3-of-a-kind"),
     KillGoal("Kill a group of Three-of-a-Kinds (clubs)", 0x90, TileInfo(0x159C, colormap=[2, 3, 1, 0]), extra_check="Direction", extra_value=3, group="3-of-a-kind"),
-]
+] + LOZR_GOALS
 
 
-def randomizeGoals(rnd, options):
-    goals = BINGO_GOALS.copy()
+def unfitGoals(options):
+    """The goals the settings make impossible, or done from the start, and LoZR's goals of settings that are off"""
+    from itempool import startsWithGoldenLeaves
+    hearts = ["Have at least %d Heart Containers" % n for n in (8, 9, 10)]
+    skip = set()
+    if options.hpmode in ("5hit", "extralow"):  # no heart containers or pieces
+        skip.update(hearts)
+    elif options.hpmode == "low":  # heart pieces only: 8 hearts at most
+        skip.update(hearts[1:])
+    elif options.hpmode == "inverted":  # 9 hearts at the start
+        skip.update(hearts[:2])
+    if options.bowwow == "swordless":
+        skip.add("Find the L2 {SWORD}")
+    if startsWithGoldenLeaves(options):  # 4 leaves at the start
+        skip.update(("Find 3 of the Golden Leaves", "Find 4 of the Golden Leaves"))
+    start = {options.startitem1, options.startitem2}
+    return [goal for goal in BINGO_GOALS if goal.description in skip or getattr(goal, "item", None) in start
+            or (goal.when is not None and not goal.when(options))]
+
+
+# What a goal needs, for the overworlds other than the normal one (randomizeGoals with have, from availability):
+# "ow": the game's overworld, its places and people (normal, no dungeons); ("rooms", n): dungeon n's rooms (0: the
+# Color Dungeon); ("instrument", n): dungeon n's instrument; ("dungeons", k): k dungeons' rooms; ("item", NAME, k): k
+# of an item in the item pool; ("items", PREFIX, k): k items whose name starts with it; ("hearts", k): k hearts in
+# all; ("rupees", k): k rupees in the pool. A goal not listed needs nothing. (Where an enemy lives: its rooms in the
+# game, "ow" or ("rooms", n); any one of them will do: ("any", need, need...))
+_OW = ("ow",)
+def _rooms(*n): return ("any",) + tuple(("rooms", d) for d in n)
+NEEDS = {
+    "Find the {BOOMERANG}": [("item", BOOMERANG, 1)], "Find the {HOOKSHOT}": [("item", HOOKSHOT, 1)],
+    "Find the {MAGIC_ROD}": [("item", MAGIC_ROD, 1)], "Find the {PEGASUS_BOOTS}": [("item", PEGASUS_BOOTS, 1)],
+    "Find the {FEATHER}": [("item", FEATHER, 1)], "Find the {POWER_BRACELET}": [("item", POWER_BRACELET, 1)],
+    "Find the L2 {POWER_BRACELET}": [("item", POWER_BRACELET, 2)], "Find the {FLIPPERS}": [("item", FLIPPERS, 1)],
+    "Find the {OCARINA}": [("item", OCARINA, 1)], "Have the {MEDICINE}": [("item", MEDICINE, 1)],
+    "Find the {BOW}": [("item", BOW, 1)], "Find the {SHOVEL}": [("item", SHOVEL, 1)],
+    "Have the {TOADSTOOL}": [("item", TOADSTOOL, 1)], "Find the L2 {SHIELD}": [("item", SHIELD, 2)],
+    "Find 5 Secret Seashells": [("item", SEASHELL, 5)], "Find 10 Secret Seashells": [("item", SEASHELL, 10)],
+    "Find 15 Secret Seashells": [("item", SEASHELL, 15)], "Find the L2 {SWORD}": [("item", SWORD, 2)],
+    "Find the {TAIL_KEY}": [("item", TAIL_KEY, 1)], "Find the {SLIME_KEY}": [("item", SLIME_KEY, 1)],
+    "Find the {ANGLER_KEY}": [("item", ANGLER_KEY, 1)], "Find the {FACE_KEY}": [("item", FACE_KEY, 1)],
+    "Find the {BIRD_KEY}": [("item", BIRD_KEY, 1)],
+    "Talk to a buzz blob": [_OW], "Turtle Rock Entrance Boss": [_OW], "Kill Master Stalfos": [("rooms", 5)],
+    "{BOMB} upgrade": [("item", MAX_BOMBS_UPGRADE, 1)], "Arrow upgrade": [("item", MAX_ARROWS_UPGRADE, 1)],
+    "{MAGIC_POWDER} upgrade": [("item", MAX_POWDER_UPGRADE, 1)], "Kill the giant ghini": [_OW],
+    "Got the Ballad of the Wind Fish": [("item", SONG1, 1)], "Got the Manbo's Mambo": [("item", SONG2, 1)],
+    "Got the Frog's Song of Soul": [("item", SONG3, 1)],
+    "Find 3 of the Golden Leaves": [("item", GOLD_LEAF, 3)], "Find 4 of the Golden Leaves": [("item", GOLD_LEAF, 4)],
+    "Find the 5 Golden Leaves": [("item", GOLD_LEAF, 5)],
+    "Win the Yoshi Doll item in the Trendy Game": [_OW], "Give the banana to Kiki": [_OW],
+    "Have 900 or more rupees": [("rupees", 900)], "Have 1000 or more rupees": [("rupees", 1000)],
+    "Have exactly 777 rupees": [("rupees", 777)], "Bonk the Beach Monkey": [_OW],
+    "Got the Red Tunic": [("item", RED_TUNIC, 1)], "Got the Blue Tunic": [("item", BLUE_TUNIC, 1)],
+    "Buy the first shop item": [_OW], "Buy the second shop item": [_OW], "Buy 6 shop items": [_OW],
+    "Buy 10 shop items": [_OW], "Visit the 4 Fountain Fairies": [_OW],
+    "Have at least 8 Heart Containers": [("hearts", 8)], "Have at least 9 Heart Containers": [("hearts", 9)],
+    "Have at least 10 Heart Containers": [("hearts", 10)],
+    "Open the 4 Overworld Warp Holes": [_OW], "Finish the Raft Minigame": [_OW],
+    "Kill the Ball and Chain Trooper": [_OW], "Destroy all Pillars with the Ball": [("rooms", 7)],
+    "Fish the pond empty": [_OW], "Kill an Anti-Kirby": [_rooms(7)], "Kill a Rolling Bones": [_rooms(1, 8)],
+    "Kill a Hinox": [_rooms(2, 7, 8)], "Kill a Stone Hinox": [_rooms(0)], "Kill a Dodongo": [_rooms(3, 6, 8)],
+    "Kill a Cue Ball": [_rooms(4, 8)], "Kill a Smasher": [_rooms(6, 8)],
+    "Save Marin on the Mountain Bridge": [_OW], "Save Raccoon Tarin": [_OW],
+    "Trade the {TOADSTOOL} with the witch": [_OW], "Beat the Color Dungeon": [("rooms", 0)],
+    "Solve the 3 statue puzzles in Color Dungeon": [("rooms", 0)],
+    "Enter the secret rupee room in Color Dungeon ": [("rooms", 0)], "Play the Chest Game": [_OW],
+    "Get the item in the fishing pond": [_OW], "Empty out the Trendy Game": [_OW], "Open the Kanalet Castle gate": [_OW],
+    "Read the mural in Southern Face Shrine": [_OW], "Let Marin sing for the walrus": [_OW],
+    "Play a song for the walrus after Marin left": [_OW], "Get cursed by the 3 Mad Batters": [_OW],
+    "Get sucked in by a Vacuum Mouth": [_OW],
+    "Collect 4 Maps": [("items", "MAP", 4)], "Collect 5 Maps": [("items", "MAP", 5)],
+    "Collect 6 Maps": [("items", "MAP", 6)], "Collect 4 Compasses": [("items", "COMPASS", 4)],
+    "Collect 5 Compasses": [("items", "COMPASS", 5)], "Collect 6 Compasses": [("items", "COMPASS", 6)],
+    "Collect 4 Stone Beaks": [("items", "STONE_BEAK", 4)], "Collect 5 Stone Beaks": [("items", "STONE_BEAK", 5)],
+    "Collect 6 Stone Beaks": [("items", "STONE_BEAK", 6)], "Learn 2 songs": [("items", "SONG", 2)],
+    "Find 3 instruments": [("items", "INSTRUMENT", 3)], "Find 4 instruments": [("items", "INSTRUMENT", 4)],
+    "Find 5 instruments": [("items", "INSTRUMENT", 5)], "Activate 3 dungeon warps": [("dungeons", 4)],
+    "Activate 4 dungeon warps": [("dungeons", 5)], "Activate 5 dungeon warps": [("dungeons", 6)],
+    "Use 2 keys on the overworld": [_OW], "Use 3 keys on the overworld": [_OW], "Use 4 keys on the overworld": [_OW],
+    "Kill an Armos Statue": [_OW], "Kill a Pokey": [_OW], "Kill a Piranha Plant": [_rooms(2, 3)],
+    "Kill a Wizrobe": [_rooms(6, 7)], "Kill a group of Three-of-a-Kinds (hearts)": [_rooms(1, 7)],
+    "Kill a group of Three-of-a-Kinds (diamonds)": [_rooms(1, 7)], "Kill a group of Three-of-a-Kinds (spades)": [_rooms(1, 7)],
+    "Kill a group of Three-of-a-Kinds (clubs)": [_rooms(1, 7)],
+    "Find the L3 {SWORD}": [("item", SWORD, 3)], "Find the L4 {SWORD}": [("item", SWORD, 4)],
+    "Find the {SILVER_ARROWS}": [("item", SILVER_ARROWS, 1)], "Find the large wallet": [("item", WALLET, 1)],
+    "Find the tycoon wallet": [("item", WALLET, 2)], "Find 10 {TRIFORCE_PIECE}s": [("item", TRIFORCE_PIECE, 10)],
+    "Find 15 {TRIFORCE_PIECE}s": [("item", TRIFORCE_PIECE, 15)], "Find 3 Boss Souls": [("items", "BOSS_SOUL", 3)],
+    "Find 4 Boss Souls": [("items", "BOSS_SOUL", 4)], "Find 5 Boss Souls": [("items", "BOSS_SOUL", 5)],
+    "Visit 6 dungeons": [("dungeons", 6)], "Visit all 9 dungeons": [("dungeons", 9)],
+    "Explore 100 overworld screens": [_OW], "Explore 150 overworld screens": [_OW],
+    "Loot the Moblin cave": [_OW], "Trade with Papahl on the mountain": [_OW], "Finish the signpost maze": [_OW],
+}
+for _n, _name in enumerate(DUNGEONS):  # (MAP1 is Tail Cave's, MAP0 the Color Dungeon's)
+    NEEDS["Map and Compass in %s" % _name] = [("item", "MAP%d" % ((_n + 1) % 9), 1), ("item", "COMPASS%d" % ((_n + 1) % 9), 1)]
+for _n in range(1, 9):
+    NEEDS["Find the {INSTRUMENT%d}" % _n] = [("item", "INSTRUMENT%d" % _n, 1)]
+for _goal in BINGO_GOALS:
+    if "photo" in _goal.description:
+        NEEDS[_goal.description] = [_OW]
+assert all(any(goal.description == name for goal in BINGO_GOALS) for name in NEEDS), "NEEDS names a goal that is not there"
+
+
+def availability(settings, world_setup, logic, item_pool):
+    """What the overworld has, for NEEDS: (overworld places, {dungeons with their rooms}, {item: count in the pool})"""
+    ow = settings.overworld in ("normal", "nodungeons")
+    if settings.overworld == "nodungeons":  # (only each boss room)
+        rooms = set()
+    elif settings.overworld == "dungeonchain":  # (the game's dungeons in the chain; the others are made up)
+        rooms = {d for d in world_setup.dungeon_chain if isinstance(d, int)}
+    else:
+        rooms = {location.dungeon for location in logic.location_list if location.dungeon is not None}
+    return ow, rooms, dict(item_pool)
+
+
+def fits(goal, have):
+    ow, rooms, pool = have
+    def met(need):
+        kind = need[0]
+        if kind == "ow":
+            return ow
+        if kind == "rooms":
+            return need[1] in rooms
+        if kind == "any":
+            return any(met(n) for n in need[1:])
+        if kind == "dungeons":
+            return len(rooms) >= need[1]
+        if kind == "item":
+            return pool.get(need[1], 0) >= need[2]
+        if kind == "items":
+            return sum(count for name, count in pool.items() if name.startswith(need[1])) >= need[2]
+        if kind == "hearts":
+            return 3 + pool.get(HEART_CONTAINER, 0) + pool.get(HEART_PIECE, 0) // 4 >= need[1]
+        if kind == "rupees":
+            return sum(int(name[7:]) * count for name, count in pool.items() if name.startswith("RUPEES_") and name[7:].isdigit()) >= need[1]
+        raise ValueError(need)
+    return all(met(need) for need in NEEDS.get(goal.description, ()))
+
+
+def randomizeGoals(rnd, options, pots=(), enemies=(), have=None):
+    """25 goals of different groups. have (availability): only the goals the overworld can do."""
+    unfit = unfitGoals(options)
+    goals = [goal for goal in BINGO_GOALS if goal not in unfit and (have is None or fits(goal, have))]
+    if pots:
+        goals.append(SpotGoal(pots))
+    if enemies:
+        goals.append(DropGoal(pots, enemies))
+    goals += [ClearGoal(dungeon, options) for n, dungeon in enumerate(DUNGEONS)
+              if have is None or (n + 1) % 9 in have[1]]
     rnd.shuffle(goals)
     has_group = set()
     for n in range(len(goals)):
@@ -600,10 +1266,15 @@ def randomizeGoals(rnd, options):
             else:
                 has_group.add(goals[n].group)
     goals = [goal for goal in goals if goal is not None]
+    if len(goals) < 25:  # (randomizer.py tries another world)
+        raise RuntimeError("Only %d kinds of bingo goals fit this overworld" % len(goals))
     return goals[:25]
 
 
-def setBingoGoal(rom, goals, mode):
+def setBingoGoal(rom, goals, mode, mixed=False, game_map=True):
+    # game_map: the overworld is the game's (normal, no dungeons): the egg's rooms are where the game has them
+    # mixed: one of the mix and match goals (patches/goal.py setMixGoal): a done board sets bit 0 of $D9AF (the
+    # room status of room $1AF, an unused D5 room) and the game goes on
     assert len(goals) == 25
 
     for goal in goals:
@@ -758,15 +1429,15 @@ init:
 checkGoalDone:
     ld   a, $02
     ld   [wState], a
-    ; Check if the egg event is already triggered
-    ld   a, [$D806]
-    and  $10
-    ret  nz
+    ; Check if the egg event is already triggered (mixed: if the bingo is done)
+    {done_check}
 
     call checkAnyGoal
     ret  c
 
     ; Goal done, give a message and goto state to finish the game
+    ld   hl, $D9AF
+    set  0, [hl]
     ld   a, $04
     ld   [wState], a
     ld   a, $E7 
@@ -902,12 +1573,7 @@ finishGame:
     and  a
     ret  z
     
-    ; Goto "credits"
-    xor  a
-    ld   [$DB96], a 
-    inc  a
-    ld   [$DB95], a
-    ret
+    {finish}
 
 multiA24:
     ld   c, a
@@ -1103,7 +1769,9 @@ checkGoalDiagonal1:
     ret
 
 messageTable:
-""".format(inc_counter="jr nz, 3 \n pop de \n inc d \n push de", req_rows=REQUIRED_ROWS[mode]) +
+""".format(inc_counter="jr nz, 3 \n pop de \n inc d \n push de", req_rows=REQUIRED_ROWS[mode],
+           done_check="ld a, [$D9AF]\n and $01\n ret nz" if mixed else "ld a, [$D806]\n and $10\n ret nz",
+           finish="jp exitMural" if mixed else 'xor a\n ld [$DB96], a\n inc a\n ld [$DB95], a\n ret  ; Goto "credits"') +
     "\n".join(["dw message_%d" % (n) for n in range(25)]) + "\n" +
     "\n".join(["message_%d:\n  db m\"%s\"" % (n, goal.description) for n, goal in
                enumerate(goals)]) + "\n" +
@@ -1114,7 +1782,7 @@ messageTable:
     "\n".join(["dw goalcheck_%d" % (n) for n in range(25)]) + "\n" +
     "\n".join(["goalcheck_%d:\n  %s\n" % (n, goal.code) for n, goal in
                enumerate(goals)]) + "\n", 0x4000), fill_nop=True)
-    rom.texts[0xE7] = formatText("BINGO!\nPress any button to finish.")
+    rom.texts[0xE7] = formatText("BINGO!" if mixed else "BINGO!\nPress any button to finish.")
 
     # Patch the game to call a bit of our code when an enemy is killed by patching into the drop item handling
     rom.patch(0x00, 0x3F50, ASM("ld a, $03\nld [$C113], a\nld [$2100], a\ncall $55CF"), ASM("""
@@ -1124,8 +1792,14 @@ messageTable:
         call $7000
     """))
     rom.patch(0x0D, 0x3000, 0x4000, ASM("""
+        ld   hl, %s     ; LoZR: one more enemy defeated (KILL_COUNT)
+        inc  [hl]
+        jr   nz, killCounted
+        inc  hl
+        inc  [hl]
+    killCounted:
         ldh  a, [$FFEB] ; active entity
-    """ + "\n".join([goal.kill_code for goal in goals if goal.kill_code is not None]) + """
+    """ % KILL_COUNT + "\n".join([goal.kill_code for goal in goals if goal.kill_code is not None]) + """
 done:   ; Return to normal item drop handler
         ld   a,  $03   ;normal drop item handler bank
         ld   hl, $55CF ;normal drop item handler address
@@ -1133,21 +1807,25 @@ done:   ; Return to normal item drop handler
         jp   $080F ; switch bank
     """, 0x7000), fill_nop=True)
 
-    # Patch Dethl to warp you outside
-    rom.patch(0x15, 0x0682, 0x069B, ASM("""
-        ld   a, $0B
-        ld   [$DB95], a
-        call $0C7D
+    if not mixed:  # the bingo wins: Dethl does not, and the egg is open
+        # Patch Dethl to warp you outside
+        rom.patch(0x15, 0x0682, 0x069B, ASM("""
+            ld   a, $0B
+            ld   [$DB95], a
+            call $0C7D
 
-        ld   a, $07
-        ld   [$DB96], a
-    """), fill_nop=True)
-    re = RoomEditor(rom, 0x274)
-    re.objects += [ObjectWarp(0, 0, 0x06, 0x58, 0x40)] * 4
-    re.store(rom)
-    # Patch the egg to be always open
-    rom.patch(0x00, 0x31f5, ASM("ld a, [$D806]\nand $10\njr z, $25"), ASM(""), fill_nop=True)
-    rom.patch(0x20, 0x2dea, ASM("ld a, [$D806]\nand $10\njr z, $29"), ASM(""), fill_nop=True)
+            ld   a, $07
+            ld   [$DB96], a
+        """), fill_nop=True)
+        re = RoomEditor(rom, 0x274)
+        re.objects += [ObjectWarp(0, 0, 0x06, 0x58, 0x40)] * 4
+        re.store(rom)
+        # Patch the egg to be always open (its room's status: $D806, or the random overworld's egg room, mapgen
+        # EggEntrance)
+        for bank, addr, jump in ((0x00, 0x31F5, 0x25), (0x20, 0x2DEA, 0x29)):
+            code = rom.banks[bank][addr:addr + 7]
+            assert code[0] == 0xFA and code[2] == 0xD8 and code[3:] == bytes([0xE6, 0x10, 0x28, jump]), code.hex()
+            rom.banks[bank][addr:addr + 7] = bytes(7)
 
     # Patch unused entity 4C into our bingo board.
     rom.patch(0x03, 0x004C, "41", "82")
@@ -1164,30 +1842,32 @@ done:   ; Return to normal item drop handler
     re.entities.append((2, 0, 0x4C))
     re.store(rom)
 
-    # Add the bingo board to the room before the egg
-    re = RoomEditor(rom, 0x016)
-    re.removeObject(4, 5)
-    re.entities.append((3, 4, 0x4C))
-    re.updateOverlay()
-    re.store(rom)
+    if game_map:
+        # Add the bingo board to the room before the egg
+        re = RoomEditor(rom, 0x016)
+        re.removeObject(4, 5)
+        re.entities.append((3, 4, 0x4C))
+        re.updateOverlay()
+        re.store(rom)
 
-    # Remove the egg event from the egg room (no bomb triggers for you!)
-    re = RoomEditor(rom, 0x006)
-    re.entities = []
-    re.store(rom)
+    if not mixed and game_map:  # the bingo wins: Dethl does not, and the egg is open
+        # Remove the egg event from the egg room (no bomb triggers for you!)
+        re = RoomEditor(rom, 0x006)
+        re.entities = []
+        re.store(rom)
 
-    rom.texts[0xCF] = formatText("""
-        Bingo!
-        Young lad, I mean... #####, the hero!
-        You have bingo!
-        You have proven your wisdom, courage and power!
-        ... ... ... ...
-        As part of the Wind Fish's spirit, I am the guardian of his dream world...
-        But one day, we decided to have a bingo game.
-        Then you, #####, came to win the bingo...
-        Thank you, #####...
-        My work is done...
-        The Wind Fish will wake soon.
-        Good bye...Bingo!
-    """)
-    rom.texts[0xCE] = rom.texts[0xCF]
+        rom.texts[0xCF] = formatText("""
+            Bingo!
+            Young lad, I mean... #####, the hero!
+            You have bingo!
+            You have proven your wisdom, courage and power!
+            ... ... ... ...
+            As part of the Wind Fish's spirit, I am the guardian of his dream world...
+            But one day, we decided to have a bingo game.
+            Then you, #####, came to win the bingo...
+            Thank you, #####...
+            My work is done...
+            The Wind Fish will wake soon.
+            Good bye...Bingo!
+        """)
+        rom.texts[0xCE] = rom.texts[0xCF]

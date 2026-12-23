@@ -48,10 +48,13 @@ public class MainActivity extends Activity {
     private static final int REQUEST_SAVE_FILE = 2;
     private static final int REQUEST_PICK_FOLDER = 3;
     private static final int REQUEST_PICK_FILE = 4;
+    private static final int REQUEST_PICK_PACK_ZIP = 5;
+    private static final int REQUEST_PICK_PACK_FOLDER = 6;
     private static final int MAX_PICKED_FILE_SIZE = 16 * 1024 * 1024;
     private static final String PREFS = "ladxr";
     private static final String PREF_SAVE_FOLDER = "saveFolder";
     private static final String PREF_SETTINGS = "settings";
+    private static final String PREF_MUSIC_PACK = "musicPack";
 
     private static final Map<String, String> MIME_TYPES = new HashMap<>();
     static {
@@ -174,6 +177,10 @@ public class MainActivity extends Activity {
             pendingPickInput = null;
             if (resultCode == RESULT_OK && data != null && data.getData() != null && inputId != null) {
                 deliverPickedFile(inputId, data.getData());
+            }
+        } else if (requestCode == REQUEST_PICK_PACK_ZIP || requestCode == REQUEST_PICK_PACK_FOLDER) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                installMusicPack(data.getData(), requestCode == REQUEST_PICK_PACK_FOLDER);
             }
         } else if (requestCode == REQUEST_PICK_FOLDER) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
@@ -338,6 +345,108 @@ public class MainActivity extends Activity {
             clearPendingSave();
             Toast.makeText(this, "No app available to save files", Toast.LENGTH_LONG).show();
         }
+    }
+
+    // --- Music pack: copied once into the ROM folder's "LoZR music" folder (MusicPack), played by the LoZR core ---
+
+    private void chooseMusicPack() {
+        if (getSaveFolder() == null) {
+            Toast.makeText(this, "Choose a ROM folder first (at the top of the page)", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Add a music pack")
+                .setMessage("Pick the pack's zip file, or its folder (with the .msu and .pcm files). It is copied into "
+                        + folderName(getSaveFolder()) + "/" + MusicPack.FOLDER + ", next to your ROMs.\n\n"
+                        + "Then make ROMs with Music: Music pack.")
+                .setPositiveButton("Zip file", (d, w) -> {
+                    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("*/*");
+                    startPicker(intent, REQUEST_PICK_PACK_ZIP);
+                })
+                .setNeutralButton("Folder", (d, w) -> startPicker(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),
+                        REQUEST_PICK_PACK_FOLDER))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void startPicker(Intent intent, int request) {
+        try {
+            startActivityForResult(intent, request);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No file picker available", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void installMusicPack(Uri source, boolean isFolder) {
+        Uri romFolder = getSaveFolder();
+        if (romFolder == null) return;
+        final boolean[] stop = {false};
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Copying the music pack")
+                .setMessage("Starting\u2026")
+                .setCancelable(false)
+                .setNegativeButton("Stop", (d, w) -> stop[0] = true)
+                .show();
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        new Thread(() -> {
+            String message;
+            ContentResolver resolver = getContentResolver();
+            long[] last = {0};
+            MusicPack.Progress progress = (files, bytes) -> {
+                long now = System.currentTimeMillis();
+                if (now - last[0] > 250) {
+                    last[0] = now;
+                    String text = files + " files, " + (bytes >> 20) + " MB copied\u2026";
+                    runOnUiThread(() -> dialog.setMessage(text));
+                }
+                return !stop[0];
+            };
+            try {
+                Uri folder = MusicPack.freshFolder(resolver, romFolder);
+                MusicPack.Result result = isFolder ? MusicPack.fromFolder(resolver, source, folder, progress)
+                        : MusicPack.fromZip(resolver, source, folder, progress);
+                if (result.name == null || result.tracks == 0) {
+                    MusicPack.remove(resolver, romFolder);
+                    message = "No music pack there (it needs a .msu file and .pcm files)";
+                } else {
+                    String name = result.name + " (" + result.tracks + " tracks)";
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_MUSIC_PACK, name).apply();
+                    message = "Music pack added: " + name;
+                }
+            } catch (IOException | SecurityException | IllegalArgumentException e) {
+                try {
+                    MusicPack.remove(resolver, romFolder);
+                } catch (IOException | RuntimeException ignored) {
+                }
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_MUSIC_PACK).apply();
+                message = stop[0] ? "Stopped: no music pack" : "Copying the music pack failed: " + e.getMessage();
+            }
+            final String toast = message;
+            runOnUiThread(() -> {
+                getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                dialog.dismiss();
+                refreshSaveFolderBar();
+                Toast.makeText(this, toast, Toast.LENGTH_LONG).show();
+            });
+        }).start();
+    }
+
+    private void removeMusicPack() {
+        new AlertDialog.Builder(this)
+                .setMessage("Remove the music pack from your ROM folder?")
+                .setPositiveButton("Remove", (d, w) -> new Thread(() -> {
+                    Uri romFolder = getSaveFolder();
+                    try {
+                        if (romFolder != null) MusicPack.remove(getContentResolver(), romFolder);
+                    } catch (IOException | RuntimeException ignored) {
+                    }
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(PREF_MUSIC_PACK).apply();
+                    runOnUiThread(this::refreshSaveFolderBar);
+                }).start())
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void refreshSaveFolderBar() {
@@ -609,6 +718,30 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void showRetroArchSetup() {
             runOnUiThread(MainActivity.this::showRetroArchSetup);
+        }
+
+        /** The music pack in the ROM folder ("name (N tracks)"), or "". */
+        @JavascriptInterface
+        public String getMusicPackName() {
+            Uri folder = getSaveFolder();
+            if (folder == null) return "";
+            try {
+                if (!MusicPack.exists(getContentResolver(), folder)) return "";
+            } catch (RuntimeException e) {
+                return "";
+            }
+            String name = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_MUSIC_PACK, "");
+            return name.isEmpty() ? MusicPack.FOLDER : name;
+        }
+
+        @JavascriptInterface
+        public void addMusicPack() {
+            runOnUiThread(MainActivity.this::chooseMusicPack);
+        }
+
+        @JavascriptInterface
+        public void removeMusicPack() {
+            runOnUiThread(MainActivity.this::removeMusicPack);
         }
 
         @JavascriptInterface

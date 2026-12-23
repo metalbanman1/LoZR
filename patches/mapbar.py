@@ -180,6 +180,13 @@ def _roomStatus(room):
     return 0xD800 + room
 
 
+def dungeonDoor(mapping, name):
+    """The overworld door that leads into dungeon name (shuffled entrances too). Wild modes can put a dungeon behind
+    a door inside another building: that building's door."""
+    door = next((source for source, target in mapping.items() if target == name + ":inside"), name)
+    return door[:-len(":inside")] if door.endswith(":inside") else door
+
+
 def warpDestinations(rom, logic, dungeons):
     """(cell, unlock address or 0, unlock mask, category, map, room, x, y, position tile, z, name)"""
     from roomEditor import RoomEditor
@@ -189,7 +196,7 @@ def warpDestinations(rom, logic, dungeons):
     if dungeons:
         mapping = getattr(logic.world_setup, "entrance_mapping", None) or {}
         for name in DUNGEONS:
-            door = next((source for source, target in mapping.items() if target == name + ":inside"), name)
+            door = dungeonDoor(mapping, name)
             info = ENTRANCE_INFO[name]
             rooms = [info.room] + ([info.alt_room] if info.alt_room is not None else [])
             warp = next(w for room in rooms for w in RoomEditor(rom, room).getWarps() if w.room == info.target)
@@ -229,7 +236,8 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False):
     # Work in dialog codepoints: the font has ' at ^ and the arrows at $F0-$F3
     def codepoints(text):
         return "".join({"'": "^", "<": "\xf2", ">": "\xf3"}.get(c, c) for c in text)
-    used = set(codepoints("".join(group_names + line2_texts + warp_names)) + "0123456789/")
+    door_names = [DUNGEON_NAMES["d%d" % n] for n in COLUMN_DUNGEONS]  # (the dungeon pages' names: DoorNames)
+    used = set(codepoints("".join(group_names + line2_texts + warp_names + door_names)) + "0123456789/")
     if notes:
         import patches.mapnotes
         used |= set(patches.mapnotes.CHARSET)
@@ -274,7 +282,7 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False):
     doors = []
     for index, n in enumerate(COLUMN_DUNGEONS):
         name = "d%d" % n
-        source = next((src for src, tgt in mapping.items() if tgt == name + ":inside"), name)
+        source = dungeonDoor(mapping, name)
         if source in ENTRANCE_INFO:
             doors += [ENTRANCE_INFO[source].room, index]
     data.append("DungeonDoors:\n" + _db(doors + [0xFF]))

@@ -42,8 +42,9 @@ def randomizeEggPath(rom, rnd):
     lengths = bytes(len(route) for route in routes)
 
     # c = direction. Returns z when the route is complete (go on to the next room),
-    # nz to stay in the maze room (wrong step: progress back to 0).
+    # nz to stay in the maze room (wrong step: progress back to 0). bc is kept (02:7A4C adds it to a table: b = 0).
     stub = ASM("""
+        push bc
         ld   a, [$DB7C]     ; wWindFishEggMazeSequenceOffset: route * 8
         rra
         rra
@@ -70,15 +71,18 @@ def randomizeEggPath(rom, rnd):
         xor  a
         ld   [$C5AA], a
         inc  a              ; nz
+        pop  bc
         ret
     correct:
         ld   a, e
         inc  a
         cp   b
-        ret  nz
+        jr   nz, done
         ld   a, $02         ; JINGLE_PUZZLE_SOLVED
         ld   [$C169], a     ; wNextJingle
         xor  a
+    done:
+        pop  bc
         ret
     lengths:
         db   %s
@@ -106,7 +110,7 @@ def spoilerLines(rom):
     if bytes(rom.banks[0x02][0x3A1F:0x3A20]) != b"\xCD":  # the egg path patch calls its stub here
         return []
     stub = bytes(rom.banks[0x02][STUB_ADDR - 0x4000:STUB_ADDR - 0x4000 + 0x100])
-    start = stub.index(bytes.fromhex("3E02EA69C1AFC9")) + 7  # end of the stub code: lengths, then routes
+    start = stub.index(bytes.fromhex("3E02EA69C1AFC1C9")) + 8  # end of the stub code: lengths, then routes
     lengths = stub[start:start + 4]
     table = stub[start + 4:start + 4 + 4 * MAX_STEPS]
     words = {DIRECTION_RIGHT: "right", DIRECTION_LEFT: "left", DIRECTION_UP: "up"}

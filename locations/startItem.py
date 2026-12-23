@@ -20,7 +20,7 @@ class StartItem(DroppedKey):
             self.OPTIONS = [SWORD]
             self.give_bowwow = True
         elif options.randomstartlocation and options.entranceshuffle != 'none':
-            self.OPTIONS.append(FLIPPERS)
+            self.OPTIONS = self.OPTIONS + [FLIPPERS]  # (not the class's list: it would grow each build)
 
     def patch(self, rom, option):
 

@@ -89,7 +89,7 @@ class Dungeon6:
         entrance.connect(entrance_switch_range, BOMB, back=False) # diagonal boomerang throw removed for casual
         entrance.connect(first_elephant_room, r.enemy_requirements["WIZROBE"], back=None)
         entrance.connect(second_elephant_room, COUNT(POWER_BRACELET, 2), back=None)
-        dark_room.connect(entrance, BOMB) #NOTE: with a rom patch for remembering switch state, could connect dark room to fenced_walkway_switched with OR(all switches)
+        dark_room.connect(entrance, r.bomb_wall) #NOTE: with a rom patch for remembering switch state, could connect dark room to fenced_walkway_switched with OR(all switches)
         first_elephant_room.connect(first_elephant_room_chest1, back=False)
         first_elephant_room.connect(second_elephant_room, COUNT(POWER_BRACELET, 2))
         second_elephant_room.connect(second_elephant_room_chest2, back=False)
@@ -131,7 +131,7 @@ class Dungeon6:
         top_left_exit.connect(rapids_island)
         # miniboss
         entrance.connect(before_miniboss, FOUND(KEY6, 1))
-        before_miniboss.connect(miniboss_room, BOMB)
+        before_miniboss.connect(miniboss_room, r.bomb_wall)
         miniboss_room.connect(entrance, r.miniboss_requirements[world_setup.miniboss_mapping[5]], back=False) # miniboss portal
         miniboss_room.connect(after_miniboss, r.miniboss_requirements[world_setup.miniboss_mapping[5]], back=COUNT(POWER_BRACELET, 2))
         after_miniboss.connect(before_b_passage, COUNT(POWER_BRACELET, 2), back=None)

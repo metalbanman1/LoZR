@@ -128,7 +128,7 @@ class Dungeon7:
         pegs_before_ball.connect(after_a_stairs_switch, r.hit_switch, back=False)
         pegs_before_ball.connect((after_a_stairs, pegs_before_ball_chest7, after_d_stairs), back=False)
         # floor 2 center
-        bombwall_corridor.connect((bombwall_pit, nw_pillar), BOMB)
+        bombwall_corridor.connect((bombwall_pit, nw_pillar), r.bomb_wall)
         bombwall_corridor.connect(after_d_stairs, back=False) # push blocks from inside corridor to get to hinox area
         bombwall_pit.connect(sw_pillar, AND(HOOKSHOT, "D7_TOAK_CLEAR"), back=False) #NOTE: chest despawns after 6 room transisions, must walke through tile fight room and bombwall coridor
         sw_pillar.connect(sw_pillar_chest6, "D7_TOAK_CLEAR", back=False)

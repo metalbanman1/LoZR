@@ -1,6 +1,7 @@
 ; Handle the multiworld link (mostly removed, but lolzols still use this)
 
 MainLoop:
+    call RupeeColors            ; rupees.asm
 #IF FREE_CAMERA
     ; Free camera (patches/freecamera.py), with the game's Farcall
     ld   a, FREE_CAMERA_BANK
@@ -22,6 +23,22 @@ MainLoop:
     ld   a, [$DB95]
     cp   $0B
     ret  nz
+#IF SPOT_COLORS
+    ; Spots that still hold a check: their colors (patches/spotcolors.py SpotFrame, in POT_BANK)
+    ld   hl, $6C06
+    ld   a, POT_BANK
+    call FarBank                ; extra.asm
+#ENDIF
+#IF TRAPS
+    ; Traps (patches/traps.py): Link's tint while he is frozen or locked
+    call TrapFrameFar           ; traps.asm
+#ENDIF
+#IF ENEMY_CHECKS
+    ; Enemies that still hold a check: a miniboss room's check, their glow (patches/enemydrops.py EnemyFrame)
+    ld   hl, $4006
+    ld   a, ENEMY_BANK
+    call FarBank
+#ENDIF
     ; Check if the world subtype is the normal one
     ld   a, [$DB96]
     cp   $07
@@ -53,9 +70,9 @@ MainLoop:
     and  a
     ret  nz
 #IF TRIFORCE_HUNT
-    ; Triforce hunt: once enough pieces are found (BCD count in $D97E, AddTriforcePiece) and the message is
+    ; Triforce hunt: once enough pieces are found (BCD count in $D9AE, AddTriforcePiece) and the message is
     ; closed, the game is won: go to the credits
-    ld   a, [$D97E]
+    ld   a, [$D9AE]
     cp   TRIFORCE_HUNT
     jr   c, .notWon
     xor  a
@@ -64,6 +81,9 @@ MainLoop:
     ld   [$DB95], a
     ret
 .notWon:
+#ENDIF
+#IF GOAL_MIX
+    call GoalMixCheck           ; goalmix.asm
 #ENDIF
 
     ld   a, [wLinkSpawnDelay]

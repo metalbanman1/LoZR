@@ -63,12 +63,12 @@ noinc:
 
 
 def setTriforceGoal(rom, count):
-    # The instrument ceremony opens the egg once enough triforce pieces are found (the count is BCD in $D97E,
+    # The instrument ceremony opens the egg once enough triforce pieces are found (the count is BCD in $D9AE,
     # see AddTriforcePiece in patches/bank3e.asm/chest.asm); the instruments are not needed.
     setRequiredInstrumentCount(rom, 0)
     rom.texts[0x1A3] = formatText("You need %d {TRIFORCE_PIECE}s" % (count))
     rom.patch(0x19, 0x3F2B, 0x3F2B + 26, ASM("""
-        ld   a, [$D97E]
+        ld   a, [$D9AE]
         cp   $%02x
         jp   c, $4C1A ; not enough pieces
         jp   $4C0B    ; enough pieces
@@ -346,3 +346,33 @@ raftOffWorld:
     # Finally skip some waking up on the log.
     rom.patch(0x17, 0x23BC, None, ASM("jp $4CD9"))
     rom.patch(0x17, 0x2476, None, ASM("jp $4CD9"))
+
+
+def setMixGoal(rom, settings, bingo_goals):
+    # Mix and match: the goals the settings pick, all of them or any one (GoalMixCheck in
+    # patches/bank3e.asm/goalmix.asm, each frame), open the egg or win right away.
+    import patches.bingo
+    goals = []
+    if settings.mix_instruments:
+        goals.append("%s instrument%s" % (settings.mix_instruments, "s" if settings.mix_instruments != "1" else ""))
+    if settings.mix_seashells:
+        goals.append("%s {SEASHELL}s" % settings.mix_seashells)
+    if settings.mix_triforce:
+        goals.append("20 {TRIFORCE_PIECE}s")
+    if settings.mix_bingo:
+        goals.append({"bingo": "a bingo", "bingo-double": "a double bingo", "bingo-triple": "a triple bingo",
+                      "bingo-full": "a full bingo card"}[settings.mix_bingo])
+    need = "You need all of:\n" if settings.mix_need == "all" and len(goals) > 1 else "You need one of:\n" if len(goals) > 1 else "You need "
+    rom.texts[0x1A3] = formatText(need + "\n".join(goals))
+    if settings.mix_end == "egg":
+        # The instruments do not open the egg: the goals do
+        setRequiredInstrumentCount(rom, 0)
+        rom.texts[0x1A3] = formatText(need + "\n".join(goals))
+        rom.patch(0x19, 0x3F2B, 0x3F2B + 26, ASM("jp $4C1A"), fill_nop=True)
+    if settings.mix_seashells:
+        # The Seashell Mansion would take the seashells: a heart piece instead
+        re = RoomEditor(rom, 0x2E9)
+        re.entities = [(4, 4, 0x35)]
+        re.store(rom)
+    if settings.mix_bingo:
+        patches.bingo.setBingoGoal(rom, bingo_goals, settings.mix_bingo, mixed=True, game_map=settings.overworld in ("normal", "nodungeons"))

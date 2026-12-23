@@ -220,7 +220,7 @@ INFO = {
     "toadstool_exit": EntranceInfo(),
 
     "richard_house": EntranceInfo(
-        items={None: 1},
+        items={None: 1 - 5, GOLD_LEAF: 5},  # its one spot, and the 5 leaves Richard wants (in place of filler elsewhere)
         logic=lambda c, w, r: Location().connect(Location().add(Chest(0x2C8)), AND(COUNT(GOLD_LEAF, 5), OR(FEATHER, HOOKSHOT, ROOSTER))),
         exits=[("richard_maze", lambda loc: Location().connect(loc, COUNT(GOLD_LEAF, 5)))],
     ),

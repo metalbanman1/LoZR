@@ -88,7 +88,7 @@ class World:
             Location().add(BoomerangGuy()).connect(boomerang_cave, AND(r.shuffled_magnifier, OR(BOOMERANG, HOOKSHOT, MAGIC_ROD, PEGASUS_BOOTS, FEATHER, SHOVEL)))
         elif options.boomerang == 'gift':
             Location().add(BoomerangGuy()).connect(boomerang_cave, r.shuffled_magnifier)
-        self._addEntrance("boomerang_cave", sword_beach, boomerang_cave, BOMB)
+        self._addEntrance("boomerang_cave", sword_beach, boomerang_cave, r.bomb_wall)
         self._addEntranceRequirementExit("boomerang_cave", None) # if exiting, you do not need bombs
 
         sword_beach_to_ghost_hut = Location("Sword Beach to Ghost House").add(Chest(0x0E5)).connect(sword_beach, POWER_BRACELET)
@@ -101,8 +101,12 @@ class World:
         if options.lostwoods:
             # The way in from Mabe goes through the Lost Woods clearing: you need the route (the hint, when
             # there is one to find), and to cut the bushes. Going south out of the woods is always possible.
+            # Every screen of the route has bushes to cut (2 or more), and they grow back on each loop: magic powder
+            # runs out, so it doesn't count for the way in.
+            woods_bush = r.bush.copyWithModifiedItemNames(lambda name: name)
+            woods_bush.remove(MAGIC_POWDER)
             forest.connect(mabe_village, r.bush, back=False)
-            mabe_village.connect(forest, AND(r.bush, "LOSTWOODS_HINT") if lostwoods_hint_needed else r.bush, back=False)
+            mabe_village.connect(forest, AND(woods_bush, "LOSTWOODS_HINT") if lostwoods_hint_needed else woods_bush, back=False)
         else:
             forest.connect(mabe_village, r.bush)
         Location().add(Chest(0x071)).connect(forest, POWER_BRACELET)  # chest at start forest with 2 zols
@@ -113,7 +117,7 @@ class World:
         self._addEntrance("witch", forest, witch_hut, None)
         crazy_tracy_hut = Location("Outside Crazy Tracy's House").connect(forest, POWER_BRACELET)
         crazy_tracy_hut_inside = Location("Crazy Tracy's House")
-        Location("Medicine Purchase").add(KeyLocation("MEDICINE2")).connect(crazy_tracy_hut_inside, None, back=BUY(42))
+        Location("Medicine Purchase").add(KeyLocation("MEDICINE2")).connect(crazy_tracy_hut_inside, None, back=BUY(getattr(world_setup, "medicine_price", None) or 42))
         self._addEntrance("crazy_tracy", crazy_tracy_hut, crazy_tracy_hut_inside, None)
         start_house.connect(crazy_tracy_hut, AND(OCARINA, SONG2), back=False) # Manbo's Mambo into the pond outside Tracy
 
@@ -170,7 +174,7 @@ class World:
 
         graveyard_cave_left = Location("Graveyard Cave West")
         graveyard_cave_right = Location("Graveyard Cave East").connect(graveyard_cave_left, OR(FEATHER, ROOSTER))
-        graveyard_heartpiece = Location().add(HeartPiece(0x2DF)).connect(graveyard_cave_right, OR(AND(BOMB, OR(HOOKSHOT, PEGASUS_BOOTS), FEATHER), ROOSTER))  # grave cave
+        graveyard_heartpiece = Location().add(HeartPiece(0x2DF)).connect(graveyard_cave_right, OR(AND(r.bomb_wall, OR(HOOKSHOT, PEGASUS_BOOTS), FEATHER), ROOSTER))  # grave cave
         outside_graveyard_left = Location("Inside Ghost Grave Rock Circle")
         ghost_grave.connect(outside_graveyard_left, POWER_BRACELET)
         self._addEntrance("graveyard_cave_left", outside_graveyard_left, graveyard_cave_left, None)
@@ -186,13 +190,13 @@ class World:
         self._addEntrance("prairie_left_phone", ukuku_prairie, self._createShopSanity(options, 3, 0x2B4), None)
         self._addEntrance("prairie_right_phone", ukuku_prairie, self._createShopSanity(options, 4, 0x29C), None)
         self._addEntrance("prairie_left_cave1", ukuku_prairie, Location().add(Chest(0x2CD)), None) # cave next to town
-        self._addEntrance("prairie_left_fairy", ukuku_prairie, None, BOMB)
+        self._addEntrance("prairie_left_fairy", ukuku_prairie, None, r.bomb_wall)
         self._addEntranceRequirementExit("prairie_left_fairy", None) # if exiting, you do not need bombs
 
         prairie_left_cave2 = Location("Boots 'n' Bomb Cave")  # Bomb cave
         Location().add(Chest(0x2F4)).connect(prairie_left_cave2, PEGASUS_BOOTS)
-        Location().add(HeartPiece(0x2E5)).connect(prairie_left_cave2, AND(BOMB, PEGASUS_BOOTS))
-        self._addEntrance("prairie_left_cave2", ukuku_prairie, prairie_left_cave2, BOMB)
+        Location().add(HeartPiece(0x2E5)).connect(prairie_left_cave2, AND(r.bomb_wall, PEGASUS_BOOTS))
+        self._addEntrance("prairie_left_cave2", ukuku_prairie, prairie_left_cave2, r.bomb_wall)
         self._addEntranceRequirementExit("prairie_left_cave2", None) # if exiting, you do not need bombs
 
         mamu = Location("Mamu").connect(Location().add(Song(0x2FB)), AND(OCARINA, BUY(300)), back=None)
@@ -226,7 +230,7 @@ class World:
 
         prairie_cave = Location("Bay Cliff Cave")
         prairie_cave_secret_exit = Location("Bay Cliff to Plateau").connect(prairie_cave, OR(FEATHER, ROOSTER), back=False)
-        prairie_cave.connect(prairie_cave_secret_exit, AND(BOMB, OR(FEATHER, ROOSTER)), back=False) # bomb walls are one-way        
+        prairie_cave.connect(prairie_cave_secret_exit, AND(r.bomb_wall, OR(FEATHER, ROOSTER)), back=False) # bomb walls are one-way        
         self._addEntrance("prairie_right_cave_top", ukuku_prairie, prairie_cave, None)
         self._addEntrance("prairie_right_cave_bottom", left_bay_area, prairie_cave, None)
         self._addEntrance("prairie_right_cave_high", prairie_plateau, prairie_cave_secret_exit, None)
@@ -243,7 +247,7 @@ class World:
         self._addEntrance("prairie_madbatter", bay_madbatter_connector_outside, bay_madbatter, None)
 
         seashell_mansion = Location("Seashell Mansion")
-        if options.goal != "seashells":
+        if options.goal != "seashells" and not (options.goal == "mix" and options.mix_seashells):
             Location().add(SeashellMansionBonus(0)).connect(seashell_mansion, COUNT(SEASHELL, 5))
             Location().add(SeashellMansionBonus(1)).connect(seashell_mansion, COUNT(SEASHELL, 10))
             Location().add(SeashellMansion(0x2E9)).connect(seashell_mansion, COUNT(SEASHELL, 20))
@@ -337,15 +341,15 @@ class World:
         desert_lanmola = Location().add(AnglerKey()).connect(desert, r.enemy_requirements["DESERT_LANMOLA"])
 
         animal_village_bombcave = Location("Bomb Arrow Cave")
-        self._addEntrance("animal_cave", desert, animal_village_bombcave, BOMB)
+        self._addEntrance("animal_cave", desert, animal_village_bombcave, r.bomb_wall)
         self._addEntranceRequirementExit("animal_cave", None) # if exiting, you do not need bombs
-        animal_village_bombcave_heartpiece = Location().add(HeartPiece(0x2E6)).connect(animal_village_bombcave, OR(AND(BOMB, FEATHER, HOOKSHOT), ROOSTER))  # cave in the upper right of animal town
+        animal_village_bombcave_heartpiece = Location().add(HeartPiece(0x2E6)).connect(animal_village_bombcave, OR(AND(r.bomb_wall, FEATHER, HOOKSHOT), ROOSTER))  # cave in the upper right of animal town
 
         desert_cave = Location("Desert Cave")
         self._addEntrance("desert_cave", desert, desert_cave, None)
         desert.connect(desert_cave, None, back=False) # Drop down the sinkhole
 
-        Location().add(HeartPiece(0x1E8)).connect(desert_cave, BOMB)  # above the quicksand cave
+        Location().add(HeartPiece(0x1E8)).connect(desert_cave, r.bomb_wall)  # above the quicksand cave
         Location().add(Seashell(0x0FF)).connect(desert, POWER_BRACELET) # bottom right corner of the map
 
         armos_maze = Location("Armos Maze").connect(animal_village, POWER_BRACELET)
@@ -359,7 +363,7 @@ class World:
         self._addEntrance("armos_temple", outside_armos_temple, armos_temple, None)
 
         armos_fairy_entrance = Location("Outside D6 Fairy").connect(bay_water, FLIPPERS).connect(animal_village, POWER_BRACELET)
-        self._addEntrance("armos_fairy", armos_fairy_entrance, None, BOMB)
+        self._addEntrance("armos_fairy", armos_fairy_entrance, None, r.bomb_wall)
         self._addEntranceRequirementExit("armos_fairy", None) # if exiting, you do not need bombs
 
         d6_connector_left = Location("To D6 West")
@@ -459,7 +463,7 @@ class World:
 
         multichest_cave = Location("5 Chest Game Tunnel")
         multichest_cave_secret = Location("To 5 Chest Game").connect(multichest_cave, None, back=False) # bomb walls are one-way
-        multichest_cave.connect(multichest_cave_secret, BOMB, back=False)
+        multichest_cave.connect(multichest_cave_secret, r.bomb_wall, back=False)
         water_cave_hole = Location("Near Hole to Damp Cave")  # Location with the hole that drops you onto the heart piece under water
         if options.logic != "casual":
             water_cave_hole.connect(heartpiece_swim_cave, FLIPPERS, back=False)
@@ -490,7 +494,7 @@ class World:
         self._addEntrance("right_taltal_connector4", right_taltal_connector_outside2, right_taltal_connector3, None)
         self._addEntrance("right_taltal_connector5", right_taltal_connector_outside2, right_taltal_connector4, None)
         self._addEntrance("right_taltal_connector6", d7_platau, right_taltal_connector4, None)
-        self._addEntrance("right_fairy", right_taltal_connector_outside2, None, BOMB)
+        self._addEntrance("right_fairy", right_taltal_connector_outside2, None, r.bomb_wall)
         self._addEntranceRequirementExit("right_fairy", None) # if exiting, you do not need bombs
         self._addEntrance("d7", d7_tower, None, None)
 
@@ -518,7 +522,7 @@ class World:
         self._addEntranceRequirementExit("left_to_right_taltalentrance", None) # leaving doesn't require pit_bush
         self._addEntrance("left_taltal_entrance", taltal_boulder_zone, left_right_connector_cave_exit, None)
         mountain_heartpiece = Location().add(HeartPiece(0x2BA)) # heartpiece in connecting cave
-        left_right_connector_cave_entrance.connect(mountain_heartpiece, BOMB, back=False)  # in the connecting cave from right to left. one_way to prevent access to left_side_mountain via glitched logic
+        left_right_connector_cave_entrance.connect(mountain_heartpiece, r.bomb_wall, back=False)  # in the connecting cave from right to left. one_way to prevent access to left_side_mountain via glitched logic
 
         taltal_boulder_zone.add(Chest(0x004)) # top of falling rocks hill
         taltal_madbatter = Location("Mountain Mad Batter").connect(Location().add(MadBatter(0x1E2)), MAGIC_POWDER)
@@ -531,7 +535,7 @@ class World:
         taltal_boulder_zone.connect(outside_fire_cave, None, back=False)
         fire_cave_bottom = Location("Fire Cave South")
         fire_cave_top = Location("Fire Cave North").connect(fire_cave_bottom, COUNT(SHIELD, 2))
-        self._addEntrance("fire_cave_entrance", outside_fire_cave, fire_cave_bottom, BOMB)
+        self._addEntrance("fire_cave_entrance", outside_fire_cave, fire_cave_bottom, r.bomb_wall)
         self._addEntranceRequirementExit("fire_cave_entrance", None) # if exiting, you do not need bombs
 
         d8_entrance = Location("Outside D8")
@@ -561,7 +565,7 @@ class World:
             crow_gold_leaf.connect(castle_courtyard, POWER_BRACELET) # bird on tree at left side kanalet, can use both rocks to kill the crow removing the kill requirement
             castle_inside.connect(kanalet_chain_trooper, BOOMERANG, back=False) # kill the ball and chain trooper from the left side, then use boomerang to grab the dropped item
             animal_village_bombcave_heartpiece.connect(animal_village_bombcave, r.boots_jump) # jump across horizontal 4 gap to heart piece
-            animal_village_bombcave_heartpiece.connect(animal_village_bombcave, AND(BOMB, FEATHER, BOOMERANG))  # use jump + boomerang to grab the item from below the ledge
+            animal_village_bombcave_heartpiece.connect(animal_village_bombcave, AND(r.bomb_wall, FEATHER, BOOMERANG))  # use jump + boomerang to grab the item from below the ledge
 
             armos_maze.connect(outside_armos_cave, None) # dodge the armos statues by activating them and running
             armos_maze.connect(outside_armos_temple, None) # dodge the armos statues by activating them and running
@@ -658,7 +662,7 @@ class World:
             
             self._addEntranceRequirementEnter("mamu", AND(r.pit_buffer_itemless, r.pit_buffer_boots, POWER_BRACELET)) # can clear the gaps at the start with multiple pit buffers, can reach bottom left sign with bonking along the bottom wall
             self._addEntranceRequirement("castle_jump_cave", r.pit_buffer_boots) # pit buffer to clip bottom wall and boots bonk across
-            prairie_cave_secret_exit.connect(prairie_cave, AND(BOMB, OR(r.boots_bonk_pit, r.hookshot_spam_pit))) # hookshot spam or boots bonk across pits can go from left to right by pit buffering on top of the bottom wall then boots bonk across
+            prairie_cave_secret_exit.connect(prairie_cave, AND(r.bomb_wall, OR(r.boots_bonk_pit, r.hookshot_spam_pit))) # hookshot spam or boots bonk across pits can go from left to right by pit buffering on top of the bottom wall then boots bonk across
             richard_cave_chest.connect(richard_cave, r.damage_boost) # use the zol on the other side of the pit to damage boost across (requires damage from pit + zol)
             richard_cave_chest.connect(richard_cave, r.boots_bonk) # bonk over the pit instead of damage boosting
             ukuku_prairie.connect(dungeon3_entrance, AND(r.jesus_buffer, r.jesus_buffer_hookshot), back=False) # boots bonk from the right into a jesus buffer down to the bottom wall, then bonk all the way across. Hookshot is needed to restart the buffer after transitions
@@ -726,7 +730,7 @@ class World:
             left_right_connector_cave_entrance.connect(left_right_connector_cave_exit, AND(r.boots_jump, r.pit_buffer), back=False) # boots jump to bottom left corner of pits, pit buffer and jump to left
             left_right_connector_cave_exit.connect(left_right_connector_cave_entrance, AND(ROOSTER, OR(r.boots_roosterhop, r.super_jump_rooster)), back=False)  # pass through the passage in reverse using a boots rooster hop or rooster superjump in the one way passage area
             
-            windfish.connect(nightmare, AND(r.enemy_requirements["SHADOW_BLOB"], r.enemy_requirements["SHADOW_AGAHNIM"], r.enemy_requirements["SHADOW_MOLDORM"], r.enemy_requirements["SHADOW_GANON"], r.enemy_requirements["SHADOW_LANMOLA"], AND(OCARINA, OR(SONG1, SONG3)))) # Can use ocarina to freeze one of ganon's bats to skip dethl eye phase
+            windfish.connect(nightmare, AND(r.enemy_requirements["SHADOW_BLOB"], r.enemy_requirements["SHADOW_AGAHNIM"], r.enemy_requirements["SHADOW_MOLDORM"], r.enemy_requirements["SHADOW_GANON"], r.enemy_requirements["SHADOW_LANMOLA"], AND(OCARINA, OR(SONG1, SONG3)), r.enemy_requirements["SHADOW_DETHL"] if getattr(options, "silvernightmare", False) and getattr(options, "silverarrows", "") else None)) # Can use ocarina to freeze one of ganon's bats to skip dethl eye phase
             
         self.start = start_house
         self.egg = windfish_egg
@@ -783,9 +787,9 @@ class DungeonDiveOverworld:
         egg = Location().connect(start_house, AND(r.bush, BOMB))
         Location().add(MadBatter(0x1E1)).connect(start_house, MAGIC_POWDER)
         if options.boomerang == 'trade':
-            Location().add(BoomerangGuy()).connect(start_house, AND(BOMB, OR(BOOMERANG, HOOKSHOT, MAGIC_ROD, PEGASUS_BOOTS, FEATHER, SHOVEL)))
+            Location().add(BoomerangGuy()).connect(start_house, AND(r.bomb_wall, OR(BOOMERANG, HOOKSHOT, MAGIC_ROD, PEGASUS_BOOTS, FEATHER, SHOVEL)))
         elif options.boomerang == 'gift':
-            Location().add(BoomerangGuy()).connect(start_house, BOMB)
+            Location().add(BoomerangGuy()).connect(start_house, r.bomb_wall)
 
         nightmare = Location()
         windfish = Location().connect(nightmare, AND(r.enemy_requirements["FINAL_NIGHTMARE"]))
@@ -838,6 +842,10 @@ class DungeonChain:
         dungeon.final_room.items = [i for i in dungeon.final_room.items if not isinstance(i, Instrument)]
         dungeon.final_room.items = [i for i in dungeon.final_room.items if not isinstance(i, TunicFairy)]
 
+    def endChain(self):
+        # The last room leads into the egg (patches/dungeon.py patchDungeonChain: the chain ends with "egg")
+        self.__end.connect(self.nightmare, None, back=False)
+
 
 class ALttP:
     def __init__(self, options, world_setup, r):
@@ -848,7 +856,7 @@ class ALttP:
         self._addEntrance("start_house", start_area, start_house, None)
         Location().add(Song(0x0A5)).connect(start_area, AND(OCARINA, r.bush))  # Marins song
         seashell_mansion = Location()
-        if options.goal != "seashells":
+        if options.goal != "seashells" and not (options.goal == "mix" and options.mix_seashells):
             Location().add(SeashellMansionBonus(0)).connect(seashell_mansion, COUNT(SEASHELL, 5))
             Location().add(SeashellMansionBonus(1)).connect(seashell_mansion, COUNT(SEASHELL, 10))
             Location().add(SeashellMansion(0x2E9)).connect(seashell_mansion, COUNT(SEASHELL, 20))
@@ -860,13 +868,13 @@ class ALttP:
         graveyard_bush.connect(start_area, r.bush)
         graveyard_cave_left = Location()
         graveyard_cave_right = Location().connect(graveyard_cave_left, OR(FEATHER, ROOSTER))
-        graveyard_heartpiece = Location().add(HeartPiece(0x2DF)).connect(graveyard_cave_right, OR(AND(BOMB, OR(HOOKSHOT, PEGASUS_BOOTS), FEATHER), ROOSTER))  # grave cave
+        graveyard_heartpiece = Location().add(HeartPiece(0x2DF)).connect(graveyard_cave_right, OR(AND(r.bomb_wall, OR(HOOKSHOT, PEGASUS_BOOTS), FEATHER), ROOSTER))  # grave cave
         self._addEntrance("graveyard_cave_left", start_area, graveyard_cave_left, None)
         # self._addEntrance("graveyard_cave_right", graveyard, graveyard_cave_right, None)
 
         start_area.connect(Location().add(Seashell(0xC7)), AND(POWER_BRACELET, HAMMER))
         self._addEntrance("d1", start_area, None, None)
-        self._addEntrance("prairie_left_cave1", start_area, Location().add(Chest(0x2CD)), BOMB)  # cave next to town
+        self._addEntrance("prairie_left_cave1", start_area, Location().add(Chest(0x2CD)), r.bomb_wall)  # cave next to town
         banana_seller = Location()
         banana_seller.connect(Location().add(TradeSequenceItem(0x2FE, TRADING_ITEM_BANANAS)), TRADING_ITEM_DOG_FOOD)
         self._addEntrance("banana_seller", start_area, banana_seller, r.bush)
@@ -875,7 +883,7 @@ class ALttP:
             Location().add(BoomerangGuy()).connect(boomerang_cave, OR(BOOMERANG, HOOKSHOT, MAGIC_ROD, PEGASUS_BOOTS, FEATHER, SHOVEL))
         elif options.boomerang == 'gift':
             Location().add(BoomerangGuy()).connect(boomerang_cave, None)
-        self._addEntrance("boomerang_cave", start_area, boomerang_cave, BOMB)
+        self._addEntrance("boomerang_cave", start_area, boomerang_cave, r.bomb_wall)
         self._addEntranceRequirementExit("boomerang_cave", None) # if exiting, you do not need bombs
         bay_madbatter = Location().connect(Location().add(MadBatter(0x1E0)), MAGIC_POWDER)
         self._addEntrance("prairie_madbatter", start_area, bay_madbatter, None)
@@ -908,7 +916,7 @@ class ALttP:
         kennel.connect(Location().add(TradeSequenceItem(0x2B2, TRADING_ITEM_DOG_FOOD)), TRADING_ITEM_RIBBON)
         self._addEntrance("kennel", start_area, kennel, None)
         desert_cave = Location()
-        Location().add(HeartPiece(0x1E8)).connect(desert_cave, BOMB)  # above the quicksand cave
+        Location().add(HeartPiece(0x1E8)).connect(desert_cave, r.bomb_wall)  # above the quicksand cave
         self._addEntrance("desert_cave", start_area, desert_cave, None)
 
         castle_courtyard = Location()
@@ -980,7 +988,7 @@ class ALttP:
 
         multichest_cave = Location()
         multichest_cave_secret = Location().connect(multichest_cave, None, back=False) # bomb walls are one-way
-        multichest_cave.connect(multichest_cave_secret, BOMB, back=False)
+        multichest_cave.connect(multichest_cave_secret, r.bomb_wall, back=False)
         multichest_outside = Location().add(HeartPiece(0x25))
         mountain_left = Location()
         self._addEntrance("multichest_left", start_area, multichest_cave, POWER_BRACELET)
@@ -993,7 +1001,7 @@ class ALttP:
 
         prairie_left_cave2 = Location()  # Bomb cave
         Location().add(Chest(0x2F4)).connect(prairie_left_cave2, PEGASUS_BOOTS)
-        Location().add(HeartPiece(0x2E5)).connect(prairie_left_cave2, AND(BOMB, PEGASUS_BOOTS))
+        Location().add(HeartPiece(0x2E5)).connect(prairie_left_cave2, AND(r.bomb_wall, PEGASUS_BOOTS))
         self._addEntrance("prairie_left_cave2", mountain_left, prairie_left_cave2, None)
         self._addEntrance("castle_jump_cave", mountain_left, Location().add(Chest(0x1FD)), None)
 
@@ -1011,7 +1019,7 @@ class ALttP:
 
         prairie_cave = Location()
         prairie_cave_secret_exit = Location().connect(prairie_cave, OR(FEATHER, AND(ROOSTER, POWER_BRACELET)), back=False)
-        prairie_cave.connect(prairie_cave_secret_exit, AND(BOMB, OR(FEATHER, AND(ROOSTER, POWER_BRACELET))), back=False) # bomb walls are one-way
+        prairie_cave.connect(prairie_cave_secret_exit, AND(r.bomb_wall, OR(FEATHER, AND(ROOSTER, POWER_BRACELET))), back=False) # bomb walls are one-way
         self._addEntrance("prairie_right_cave_top", Location(), prairie_cave, None)
         self._addEntrance("prairie_right_cave_bottom", mountain_right, prairie_cave, None)
         self._addEntrance("prairie_right_cave_high", mountain_right, prairie_cave_secret_exit, None)
@@ -1021,8 +1029,8 @@ class ALttP:
         self._addEntrance("papahl_exit", mountain_top_right, papahl_cave, None)
 
         animal_village_bombcave = Location()
-        self._addEntrance("animal_cave", mountain_top_right, animal_village_bombcave, BOMB)
-        animal_village_bombcave_heartpiece = Location().add(HeartPiece(0x2E6)).connect(animal_village_bombcave, OR(AND(BOMB, FEATHER, HOOKSHOT), ROOSTER))  # cave in the upper right of animal town
+        self._addEntrance("animal_cave", mountain_top_right, animal_village_bombcave, r.bomb_wall)
+        animal_village_bombcave_heartpiece = Location().add(HeartPiece(0x2E6)).connect(animal_village_bombcave, OR(AND(r.bomb_wall, FEATHER, HOOKSHOT), ROOSTER))  # cave in the upper right of animal town
         self._addEntrance("d3", mountain_top_right, None, AND(COUNT(POWER_BRACELET, 2), HAMMER))
 
         left_right_connector_cave_entrance = Location()
@@ -1031,7 +1039,7 @@ class ALttP:
         self._addEntrance("left_to_right_taltalentrance", mountain_top_right, left_right_connector_cave_entrance, None)
         self._addEntrance("left_taltal_entrance", mountain_left, left_right_connector_cave_exit, None)
         mountain_heartpiece = Location().add(HeartPiece(0x2BA)) # heartpiece in connecting cave
-        left_right_connector_cave_entrance.connect(mountain_heartpiece, BOMB, back=False)  # in the connecting cave from right to left. one_way to prevent access to left_side_mountain via glitched logic
+        left_right_connector_cave_entrance.connect(mountain_heartpiece, r.bomb_wall, back=False)  # in the connecting cave from right to left. one_way to prevent access to left_side_mountain via glitched logic
 
         self._addEntrance("d7", mountain_top_right, None, HAMMER)
 

@@ -1,6 +1,4 @@
-**New in v0.8**
-- Wallets: small, large and tycoon wallets, a 4-digit rupee counter, and new rupees with their own colors. Start with the small wallet, or with none.
-- Stealing: new No stealing choice. Link can't bring himself to do it.
-- Logic: shop prices follow the rupees you can get. Casual counts only rupees you find; Normal and up count farming too.
-- Fixed: starting items weren't counted by the logic (and a copy stayed in the world).
-- Fixed: Final Fantasy Adventure music could still stop a seed from generating.
+**New in v0.15**
+- Layered hearts (setting): blue mail adds a row of blue hearts instead of halving damage. The acorn adds gold hearts until they're used up.
+- Both mails combine into purple mail: red's attack, blue's hearts.
+- LoZR core: purple Link, and half hearts show the layer behind.

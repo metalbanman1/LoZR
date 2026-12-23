@@ -1,19 +1,25 @@
 BuildItemMessage:
-    ld   hl, ItemNamePointers
-    ldh  a, [$FFF1]
-    ld   d, $00
-    ld   e, a
-    add  hl, de
-    add  hl, de
-    ldi  a, [hl]
-    ld   h, [hl]
-    ld   l, a
+    ; (bc is kept: the item message handlers' callers keep their entity's index in it)
+    push bc
+    call BuildItemMessageGo
+    pop  bc
+    ret
+BuildItemMessageGo:
     ldh  a, [$FFF1]
     cp   $72 ; wallets.asm: the wallet says what it holds
     jr   c, .notWallet
     cp   $76
     jp   c, WalletItemMessageFar
 .notWallet:
+#IF TRAPS
+    cp   $68 ; the rupoors say what they took
+    jp   z, RupoorMessageFar
+    cp   $77
+    jr   c, .notRupoor
+    cp   $7F
+    jp   c, RupoorMessageFar
+.notRupoor:
+#ENDIF
 #IF WALLETS
     cp   $1B ; the rupees say how many, in the same words
     jr   c, .notRupees
@@ -22,15 +28,14 @@ BuildItemMessage:
 .notRupees:
 #ENDIF
 
-    ld   de, wCustomMessage
-    call MessageCopyString
+    call ItemNameFar ; its name
     ldh  a, [$FFF1]
     cp   $71 ; triforce piece: add the count, as "7 of 20"
     ret  nz
     ld   a, $20
     ld   [de], a
     inc  de
-    ld   a, [$D97E] ; triforce pieces (BCD), in the room status of room $17E (an unused D4 room)
+    ld   a, [$D9AE] ; triforce pieces (BCD), in the room status of room $1AE (an unused D5 room)
     ld   c, a
     swap a
     and  $0F
@@ -74,18 +79,8 @@ OverrideShopMessage:
 
 DoShopMessage1:
     call GetRoomItem
-    ld   hl, ShopItemNamePointers
     ldh  a, [$FFF1]
-    ld   d, $00
-    ld   e, a
-    add  hl, de
-    add  hl, de
-    ldi  a, [hl]
-    ld   h, [hl]
-    ld   l, a
-
-    ld   de, wCustomMessage
-    call MessageCopyString
+    call ShopItemNameFar
     call MessagePad
     ld   hl, ShopMessageOnly
     call MessageCopyString
@@ -105,17 +100,7 @@ DoShopMessage2:
     ldh  a, [hMapRoom]
     ld   e, a
     call $29ED ; Get chest item (in A)
-    ld   hl, ShopItemNamePointers
-    ld   d, $00
-    ld   e, a
-    add  hl, de
-    add  hl, de
-    ldi  a, [hl]
-    ld   h, [hl]
-    ld   l, a
-
-    ld   de, wCustomMessage
-    call MessageCopyString
+    call ShopItemNameFar
     call MessagePad
     ld   hl, ShopMessageOnly
     call MessageCopyString
@@ -161,352 +146,21 @@ MessageAddSpace:
     ld   [de], a
     ret
 
-ItemNamePointers:
-    dw M"Got the {POWER_BRACELET}"
-    dw M"Got a {SHIELD}"
-    dw M"Got the {BOW}"
-    dw M"Got the {HOOKSHOT}"
-    dw M"Got the {MAGIC_ROD}"
-    dw M"Got the {PEGASUS_BOOTS}"
-    dw M"Got the {OCARINA}"
-    dw M"Got the {FEATHER}"
-    dw M"Got the {SHOVEL}"
-    dw M"Got {MAGIC_POWDER}"
-    dw M"Got {BOMB}"
-    dw M"Got a {SWORD}"
-    dw M"Got the {FLIPPERS}"
-    dw ItemNameNone
-    dw M"Got the {BOOMERANG}"
-    dw M"Got the {SLIME_KEY}"
-    dw M"Got some {MEDICINE}"
-    dw M"Got the {TAIL_KEY}"
-    dw M"Got the {ANGLER_KEY}"
-    dw M"Got the {FACE_KEY}"
-    dw M"Got the {BIRD_KEY}"
-    dw M"Got the {GOLD_LEAF}"
-    dw M"Got the {MAP}"
-    dw M"Got the {COMPASS}"
-    dw M"Got the {STONE_BEAK}"
-    dw M"Got the {NIGHTMARE_KEY}"
-    dw M"Got a {KEY}"
-    dw M"Got 50 {RUPEES}"
-    dw M"Got 20 {RUPEES}"
-    dw M"Got 100 {RUPEES}"
-    dw M"Got 200 {RUPEES}"
-    dw M"Got 500 {RUPEES}!"
-    dw M"Got a {SEASHELL}"
-    dw M"Got ... nothing?"
-    dw ItemNameZol
-    dw M"Got a {KEY1}"
-    dw M"Got a {KEY2}"
-    dw M"Got a {KEY3}"
-    dw M"Got a {KEY4}"
-    dw M"Got a {KEY5}"
-    dw M"Got a {KEY6}"
-    dw M"Got a {KEY7}"
-    dw M"Got a {KEY8}"
-    dw M"Got a {KEY0}"
-    dw M"Got the {MAP1}"
-    dw M"Got the {MAP2}"
-    dw M"Got the {MAP3}"
-    dw M"Got the {MAP4}"
-    dw M"Got the {MAP5}"
-    dw M"Got the {MAP6}"
-    dw M"Got the {MAP7}"
-    dw M"Got the {MAP8}"
-    dw M"Got the {MAP0}"
-    dw M"Got the {COMPASS1}"
-    dw M"Got the {COMPASS2}"
-    dw M"Got the {COMPASS3}"
-    dw M"Got the {COMPASS4}"
-    dw M"Got the {COMPASS5}"
-    dw M"Got the {COMPASS6}"
-    dw M"Got the {COMPASS7}"
-    dw M"Got the {COMPASS8}"
-    dw M"Got the {COMPASS0}"
-    dw M"Got the {STONE_BEAK1}"
-    dw M"Got the {STONE_BEAK2}"
-    dw M"Got the {STONE_BEAK3}"
-    dw M"Got the {STONE_BEAK4}"
-    dw M"Got the {STONE_BEAK5}"
-    dw M"Got the {STONE_BEAK6}"
-    dw M"Got the {STONE_BEAK7}"
-    dw M"Got the {STONE_BEAK8}"
-    dw M"Got the {STONE_BEAK0}"
-    dw M"Got the {NIGHTMARE_KEY1}"
-    dw M"Got the {NIGHTMARE_KEY2}"
-    dw M"Got the {NIGHTMARE_KEY3}"
-    dw M"Got the {NIGHTMARE_KEY4}"
-    dw M"Got the {NIGHTMARE_KEY5}"
-    dw M"Got the {NIGHTMARE_KEY6}"
-    dw M"Got the {NIGHTMARE_KEY7}"
-    dw M"Got the {NIGHTMARE_KEY8}"
-    dw M"Got the {NIGHTMARE_KEY0}"
-    dw M"Got the {TOADSTOOL}"
-    dw ItemNameZol ; 0x51
-    dw ItemNameZol ; 0x52
-    dw ItemNameZol ; 0x53
-    dw ItemNameZol ; 0x54
-    dw ItemNameZol ; 0x55
-    dw ItemNameZol ; 0x56
-    dw M"Got the {HAMMER}!" ; 0x57
-    dw M"Tail Cave opened!" ; 0x58
-    dw M"Key Cavern opened!" ; 0x59
-    dw M"Angler Tunnel opened!" ; 0x5a
-    dw M"Face Shrine opened!" ; 0x5b
-    dw M"Castle gate opened!" ; 0x5c
-    dw M"Eagle tower opened!" ; 0x5d
-    dw M"Got the {KEYRING1}" ; 0x5e
-    dw M"Got the {KEYRING2}" ; 0x5f
-    dw M"Got the {KEYRING3}" ; 0x60
-    dw M"Got the {KEYRING4}" ; 0x61
-    dw M"Got the {KEYRING5}" ; 0x62
-    dw M"Got the {KEYRING6}" ; 0x63
-    dw M"Got the {KEYRING7}" ; 0x64
-    dw M"Got the {KEYRING8}" ; 0x65
-    dw M"Got the {KEYRING0}" ; 0x66
-    dw M"It's a trap!" ; 0x67
-    dw M"It's a trap!" ; 0x68
-    dw M"Got the {BOSS_SOUL1}" ; 0x69
-    dw M"Got the {BOSS_SOUL2}" ; 0x6a
-    dw M"Got the {BOSS_SOUL3}" ; 0x6b
-    dw M"Got the {BOSS_SOUL4}" ; 0x6c
-    dw M"Got the {BOSS_SOUL5}" ; 0x6d
-    dw M"Got the {BOSS_SOUL6}" ; 0x6e
-    dw M"Got the {BOSS_SOUL7}" ; 0x6f
-    dw M"Got the {BOSS_SOUL8}" ; 0x70
-    dw M"Got a {TRIFORCE_PIECE}!" ; 0x71
-    dw ItemNameNone ; 0x72 (0x72-0x75: patches/wallets.asm WalletItemMessage)
-    dw ItemNameNone ; 0x73
-    dw ItemNameNone ; 0x74
-    dw ItemNameNone ; 0x75
-    dw ItemNameNone ; 0x76
-    dw ItemNameNone ; 0x77
-    dw ItemNameNone ; 0x78
-    dw ItemNameNone ; 0x79
-    dw ItemNameNone ; 0x7a
-    dw ItemNameNone ; 0x7b
-    dw ItemNameNone ; 0x7c
-    dw ItemNameNone ; 0x7d
-    dw ItemNameNone ; 0x7e
-    dw ItemNameNone ; 0x7f
-
-    dw M"Got the {HEART_PIECE}" ; 0x80
-    dw M"Got the {BOWWOW}"
-    dw M"Got {ARROWS_10}"
-    dw M"Got the {SINGLE_ARROW}"
-    dw M"Got the {MAX_POWDER_UPGRADE}"
-    dw M"Got the {MAX_BOMBS_UPGRADE}"
-    dw M"Got the {MAX_ARROWS_UPGRADE}"
-    dw M"Got the {RED_TUNIC}"
-    dw M"Got the {BLUE_TUNIC}"
-    dw M"Got a {HEART_CONTAINER}"
-    dw M"Got the {BAD_HEART_CONTAINER}"
-
-
-    dw M"Got the {SONG1}"
-    dw M"Got {SONG2}"
-    dw M"Got {SONG3}"
-
-    dw M"You've got the {INSTRUMENT1}"
-    dw M"You've got the {INSTRUMENT2}"
-    dw M"You've got the {INSTRUMENT3}"
-    dw M"You've got the {INSTRUMENT4}"
-    dw M"You've got the {INSTRUMENT5}"
-    dw M"You've got the {INSTRUMENT6}"
-    dw M"You've got the {INSTRUMENT7}"
-    dw M"You've got the {INSTRUMENT8}"
-    dw M"You've got the {ROOSTER}"
-
-    dw M"You've got the {TRADING_ITEM_YOSHI_DOLL}"
-    dw M"You've got the {TRADING_ITEM_RIBBON}"
-    dw M"You've got the {TRADING_ITEM_DOG_FOOD}"
-    dw M"You've got the {TRADING_ITEM_BANANAS}"
-    dw M"You've got the {TRADING_ITEM_STICK}"
-    dw M"You've got the {TRADING_ITEM_HONEYCOMB}"
-    dw M"You've got the {TRADING_ITEM_PINEAPPLE}"
-    dw M"You've got the {TRADING_ITEM_HIBISCUS}"
-    dw M"You've got the {TRADING_ITEM_LETTER}"
-    dw M"You've got the {TRADING_ITEM_BROOM}"
-    dw M"You've got the {TRADING_ITEM_FISHING_HOOK}"
-    dw M"You've got the {TRADING_ITEM_NECKLACE}"
-    dw M"You've got the {TRADING_ITEM_SCALE}"
-    dw M"You've got the {TRADING_ITEM_MAGNIFYING_GLASS}"
-
-ShopItemNamePointers:
-    dw M"{POWER_BRACELET}"
-    dw M"{SHIELD}"
-    dw M"{BOW}"
-    dw M"{HOOKSHOT}"
-    dw M"{MAGIC_ROD}"
-    dw M"{PEGASUS_BOOTS}"
-    dw M"{OCARINA}"
-    dw M"{FEATHER}"
-    dw M"{SHOVEL}"
-    dw M"{MAGIC_POWDER}"
-    dw M"{BOMB}"
-    dw M"{SWORD}"
-    dw M"{FLIPPERS}"
-    dw ItemNameNone
-    dw M"{BOOMERANG}"
-    dw M"{SLIME_KEY}"
-    dw M"{MEDICINE}"
-    dw M"{TAIL_KEY}"
-    dw M"{ANGLER_KEY}"
-    dw M"{FACE_KEY}"
-    dw M"{BIRD_KEY}"
-    dw M"{GOLD_LEAF}"
-    dw M"{MAP}"
-    dw M"{COMPASS}"
-    dw M"{STONE_BEAK}"
-    dw M"{NIGHTMARE_KEY}"
-    dw M"{KEY}"
-    dw M"50 {RUPEES}"
-    dw M"20 {RUPEES}"
-    dw M"100 {RUPEES}"
-    dw M"200 {RUPEES}"
-    dw M"500 {RUPEES}"
-    dw M"{SEASHELL}"
-    dw M"Nothing?"
-    dw ItemNameZol
-    dw M"{KEY1}"
-    dw M"{KEY2}"
-    dw M"{KEY3}"
-    dw M"{KEY4}"
-    dw M"{KEY5}"
-    dw M"{KEY6}"
-    dw M"{KEY7}"
-    dw M"{KEY8}"
-    dw M"{KEY0}"
-    dw M"{MAP1}"
-    dw M"{MAP2}"
-    dw M"{MAP3}"
-    dw M"{MAP4}"
-    dw M"{MAP5}"
-    dw M"{MAP6}"
-    dw M"{MAP7}"
-    dw M"{MAP8}"
-    dw M"{MAP0}"
-    dw M"{COMPASS1}"
-    dw M"{COMPASS2}"
-    dw M"{COMPASS3}"
-    dw M"{COMPASS4}"
-    dw M"{COMPASS5}"
-    dw M"{COMPASS6}"
-    dw M"{COMPASS7}"
-    dw M"{COMPASS8}"
-    dw M"{COMPASS0}"
-    dw M"{STONE_BEAK1}"
-    dw M"{STONE_BEAK2}"
-    dw M"{STONE_BEAK3}"
-    dw M"{STONE_BEAK4}"
-    dw M"{STONE_BEAK5}"
-    dw M"{STONE_BEAK6}"
-    dw M"{STONE_BEAK7}"
-    dw M"{STONE_BEAK8}"
-    dw M"{STONE_BEAK0}"
-    dw M"{NIGHTMARE_KEY1}"
-    dw M"{NIGHTMARE_KEY2}"
-    dw M"{NIGHTMARE_KEY3}"
-    dw M"{NIGHTMARE_KEY4}"
-    dw M"{NIGHTMARE_KEY5}"
-    dw M"{NIGHTMARE_KEY6}"
-    dw M"{NIGHTMARE_KEY7}"
-    dw M"{NIGHTMARE_KEY8}"
-    dw M"{NIGHTMARE_KEY0}"
-    dw M"{TOADSTOOL}"
-    dw ItemNameZol ; 0x51
-    dw ItemNameZol ; 0x52
-    dw ItemNameZol ; 0x53
-    dw ItemNameZol ; 0x54
-    dw ItemNameZol ; 0x55
-    dw ItemNameZol ; 0x56
-    dw M"{HAMMER}" ; 0x57
-    dw M"Tail Cave opened!" ; 0x58
-    dw M"Key Cavern opened!" ; 0x59
-    dw M"Angler Tunnel opened!" ; 0x5a
-    dw M"Face Shrine opened!" ; 0x5b
-    dw M"Castle gate opened!" ; 0x5c
-    dw M"Eagle tower opened!" ; 0x5d
-    dw M"{KEYRING1}" ; 0x5e
-    dw M"{KEYRING2}" ; 0x5f
-    dw M"{KEYRING3}" ; 0x60
-    dw M"{KEYRING4}" ; 0x61
-    dw M"{KEYRING5}" ; 0x62
-    dw M"{KEYRING6}" ; 0x63
-    dw M"{KEYRING7}" ; 0x64
-    dw M"{KEYRING8}" ; 0x65
-    dw M"{KEYRING0}" ; 0x66
-    dw M"Trap" ; 0x67
-    dw M"Trap" ; 0x68
-    dw M"{BOSS_SOUL1}" ; 0x69
-    dw M"{BOSS_SOUL2}" ; 0x6a
-    dw M"{BOSS_SOUL3}" ; 0x6b
-    dw M"{BOSS_SOUL4}" ; 0x6c
-    dw M"{BOSS_SOUL5}" ; 0x6d
-    dw M"{BOSS_SOUL6}" ; 0x6e
-    dw M"{BOSS_SOUL7}" ; 0x6f
-    dw M"{BOSS_SOUL8}" ; 0x70
-    dw M"{TRIFORCE_PIECE}" ; 0x71
-    dw M"Wallet" ; 0x72
-    dw M"1 {RUPEES}" ; 0x73
-    dw M"5 {RUPEES}" ; 0x74
-    dw M"Max {RUPEES}" ; 0x75
-    dw ItemNameNone ; 0x76
-    dw ItemNameNone ; 0x77
-    dw ItemNameNone ; 0x78
-    dw ItemNameNone ; 0x79
-    dw ItemNameNone ; 0x7a
-    dw ItemNameNone ; 0x7b
-    dw ItemNameNone ; 0x7c
-    dw ItemNameNone ; 0x7d
-    dw ItemNameNone ; 0x7e
-    dw ItemNameNone ; 0x7f
-
-    dw M"{HEART_PIECE}" ; 0x80
-    dw M"{BOWWOW}"
-    dw M"{ARROWS_10}"
-    dw M"{SINGLE_ARROW}"
-    dw M"{MAX_POWDER_UPGRADE}"
-    dw M"{MAX_BOMBS_UPGRADE}"
-    dw M"{MAX_ARROWS_UPGRADE}"
-    dw M"{RED_TUNIC}"
-    dw M"{BLUE_TUNIC}"
-    dw M"{HEART_CONTAINER}"
-    dw M"{BAD_HEART_CONTAINER}"
-
-
-    dw M"{SONG1}"
-    dw M"{SONG2}"
-    dw M"{SONG3}"
-
-    dw M"{INSTRUMENT1}"
-    dw M"{INSTRUMENT2}"
-    dw M"{INSTRUMENT3}"
-    dw M"{INSTRUMENT4}"
-    dw M"{INSTRUMENT5}"
-    dw M"{INSTRUMENT6}"
-    dw M"{INSTRUMENT7}"
-    dw M"{INSTRUMENT8}"
-    dw M"{ROOSTER}"
-
-    dw M"{TRADING_ITEM_YOSHI_DOLL}"
-    dw M"{TRADING_ITEM_RIBBON}"
-    dw M"{TRADING_ITEM_DOG_FOOD}"
-    dw M"{TRADING_ITEM_BANANAS}"
-    dw M"{TRADING_ITEM_STICK}"
-    dw M"{TRADING_ITEM_HONEYCOMB}"
-    dw M"{TRADING_ITEM_PINEAPPLE}"
-    dw M"{TRADING_ITEM_HIBISCUS}"
-    dw M"{TRADING_ITEM_LETTER}"
-    dw M"{TRADING_ITEM_BROOM}"
-    dw M"{TRADING_ITEM_FISHING_HOOK}"
-    dw M"{TRADING_ITEM_NECKLACE}"
-    dw M"{TRADING_ITEM_SCALE}"
-    dw M"{TRADING_ITEM_MAGNIFYING_GLASS}"
-
-ItemNameNone:
-    db m"NONE", $ff
-
-ItemNameZol:
-    db m"LOL, ZOL!", $ff
+ItemNameFar:
+    ; a = an item: its name into wCustomMessage, de = its end (the $FF). The names are in their own bank
+    ; (itemnames.asm: c = the item, b = 0 its name, 1 its shop name). bc is kept: callers like Tarin's gift keep
+    ; their entity's index in it
+    ld   e, $00
+    jr   ItemNameGo
+ShopItemNameFar:
+    ; a = an item: its shop name, as ItemNameFar
+    ld   e, $01
+ItemNameGo:
+    push bc
+    ld   c, a
+    ld   b, e
+    ld   hl, $4000
+    ld   a, ITEM_NAMES_BANK
+    call FarBank
+    pop  bc
+    ret

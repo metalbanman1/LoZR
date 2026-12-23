@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoZR Tracker</title>
+<link rel="stylesheet" href="tracker.css">
+</head>
+<body>
+<header>
+    <h1>LoZR Tracker</h1>
+    <span id="live" class="pill"><span class="dot"></span><span id="liveText">Starting</span></span>
+    <span id="seedText" class="muted"></span>
+    <span id="goPill" class="pill goPill" hidden>GO MODE</span>
+    <span class="grow"></span>
+    <a id="obsLink" href="tracker.html?view=obs" target="_blank" class="muted" title="A small window or OBS browser source with the items and dungeons">OBS view</a>
+    <input type="file" id="romInput" accept=".gbc,.gb" hidden>
+    <label for="romInput" class="button">Load seed ROM</label>
+</header>
+
+<div id="empty" class="empty">
+    <div class="card">
+        <h2>Load your seed's ROM</h2>
+        <p>Drop the .gbc here or use <b>Load seed ROM</b>. It stays on this computer.</p>
+        <p class="muted">Live tracking: run LoZR.exe and turn on RetroArch's network commands (Settings, Network, Network Commands).</p>
+        <p id="loading" class="muted"></p>
+    </div>
+</div>
+
+<main id="main" hidden>
+    <div id="left">
+        <section id="obs" class="panel">
+            <div id="items" class="items"></div>
+            <div id="dungeons" class="dungeons"></div>
+            <div class="footer"><span id="goalText"></span><span id="checksText"></span></div>
+            <div id="bingo" class="bingo" hidden></div>
+        </section>
+    </div>
+    <section id="mapArea">
+        <div id="map" class="map"><img id="mapImage" alt=""><svg id="links" viewBox="0 0 2560 2048" preserveAspectRatio="none"></svg><div id="cells"></div><p id="mapWait" class="muted">Drawing the map...</p></div>
+        <aside id="room" class="panel">
+            <h3 id="roomTitle"></h3>
+            <ul id="roomDoors"></ul>
+            <ul id="roomChecks"></ul>
+            <p id="unknownDoors" class="muted hint" hidden></p>
+            <p id="lineControls" class="hint" hidden><label><input type="checkbox" id="showLines" checked> Lines on the map</label>
+                <button id="restoreLines" class="link" hidden>Show all again</button></p>
+            <textarea id="note" placeholder="Notes for this room"></textarea>
+            <p class="muted hint">Click a room, or use the arrows (Ctrl+arrows while typing). Enter to type, Esc to stop.</p>
+        </aside>
+    </section>
+</main>
+<div id="tip" class="tip" hidden></div>
+
+<script src="js/trackerCpu.js"></script>
+<script src="js/trackerLogic.js"></script>
+<script src="js/tracker.js"></script>
+</body>
+</html>

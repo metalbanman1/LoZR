@@ -9,8 +9,8 @@ HandleOwlStatue:
     call OffsetPointerByRoomNumber
     ld   a, [hl]
     ldh  [$FFF1], a
+    call GiveItemFromChest ; (first: messages tell what it did, as the wallet's or a rupoor's)
     call ItemMessage
-    call GiveItemFromChest
     ld   d, $00
     ret
 

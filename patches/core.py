@@ -120,6 +120,142 @@ def disablePhotoPrint(rom):
     rom.patch(0x28, 0x0483, ASM("ld a, $13"), ASM("jr $EA", 0x4483)) # Do not print on A press, but jump to cancel
     rom.patch(0x28, 0x0492, ASM("ld hl, $4439"), ASM("ret"), fill_nop=True) # Do not show the print/cancel overlay
 
+def scrollInVBlank(rom):
+    # The scroll was only set at the start of the main loop, after the VBlank handler: when the VBlank work ran long,
+    # past line 0, the top lines kept the last frame's scroll. Now the VBlank handler sets it first, once the frame is
+    # done (the main loop still sets it too).
+    # Needs the free bytes allowColorDungeonSpritesEverywhere leaves at $079A, and comes after removeFlashingLights.
+    alt = rom.banks[0][0x01EB:0x01F0].hex().upper()  # the scroll Y of the alternate background (flashing or not)
+    assert alt in ("F0E70FE680", "3E80000000"), alt
+    # RenderLoop: the scroll code becomes SetScroll ($01E3)
+    rom.patch(0x00, 0x01DE, 0x0206, ASM("""
+        call $01E3
+        db   $18, $23       ; jr $0206
+    SetScroll:
+        ld   hl, $C156      ; wScreenShakeVertical
+        ld   a, [$C500]     ; wAlternateBackgroundEnabled
+        and  a
+        jp   nz, $079A
+    .default:
+        ldh  a, [$FF97]     ; hBaseScrollY
+        add  a, [hl]
+    .set:
+        ldh  [$FF42], a
+        dec  l              ; wScreenShakeHorizontal
+        ldh  a, [$FF96]     ; hBaseScrollX
+        add  a, [hl]
+        ld   l, $BF         ; wScrollXOffset
+        add  a, [hl]
+        ldh  [$FF43], a
+        ret
+    """, 0x01DE), fill_nop=True)
+    assert rom.banks[0][0x01ED:0x01F2].hex().upper() == "F09786E042"  # .default ($01ED), .set ($01F0)
+    rom.patch(0x00, 0x079A, "00" * 16, ASM("""
+        ld   a, [$DB95]     ; wGameplayType: the world
+        cp   $0B
+        jp   nz, $01ED
+        db   $%s
+        jp   $01F0
+    """ % ", $".join(alt[i:i + 2] for i in range(0, 10, 2)), 0x079A))
+    # A VBlank that comes while the frame is still being computed (a lag frame) skips its work, and no longer sets
+    # hVBlankOccurred: the main loop then waits for the next VBlank, as the game did with only the VBlank interrupt
+    # on. With the STAT one on too (layered hearts), its line 127 woke the loop, which started the next frame there:
+    # every VBlank after came mid-frame and skipped its work (palettes, sprites) for good. ($01FC: free, after SetScroll)
+    rom.patch(0x00, 0x01FC, "00" * 10, ASM("""
+        ei
+        pop  bc
+        ld   a, c
+        ldh  [$FF70], a     ; rSVBK
+        pop  hl
+        pop  de
+        pop  bc
+        pop  af
+        reti
+    """, 0x01FC))
+    # InterruptVBlank: the photo album check in fewer bytes (no di: an interrupt turns them off), then SetScroll
+    rom.patch(0x00, 0x0479, "F3FA95DBFE0D200CFA96DBFE093805FE12DA7705F0FDA7C26905", ASM("""
+        ld   a, [$DB95]     ; wGameplayType
+        cp   $0D
+        jr   nz, notAlbum
+        ld   a, [$DB96]     ; wGameplaySubtype $09-$11: the album's handler
+        sub  $09
+        cp   $09
+        jp   c, $0577
+    notAlbum:
+        ldh  a, [$FFFD]     ; hIsComputingFrame
+        and  a
+        jp   nz, $01FC
+        call $01E3
+    """, 0x0479))
+
+
+def fasterManboWarp(rom):
+    # Manbo's Mambo: its wavy fade out and in each ran 192 frames (the fade itself takes 32, from frame $60; the rest
+    # held a white screen). Both start at frame $8E now: the fade in full, 50 frames each.
+    rom.patch(0x02, 0x0AC2, "AFEA80C1EA6BC1EA6CC1", ASM("""
+        ld   hl, $C16B      ; wTransitionSequenceCounter, wC16C
+        xor  a
+        ld   [hl+], a
+        ld   [hl], a
+        ld   l, $80         ; wTransitionGfxFrameCount
+        ld   [hl], $8E
+    """))
+    rom.patch(0x00, 0x19EB, "3E30", "3E8E")   # the way in (TRANSITION_GFX_MANBO_OUT)
+
+
+def safePaletteCopy(rom):
+    # CopyPalettesToVRAM's loop (21:4068: b bytes from hl to the colour register at de) runs last in the VBlank
+    # handler. When the handler runs long it goes on into the first line, where the hardware takes no colours while it
+    # draws: those bytes were lost (wrong colours until the next copy). Now each colour waits for a moment they can be
+    # written (the VBlank, or an HBlank: the next line's start still takes them after it).
+    rom.patch(0x21, 0x0068, "2A120520FBC9", ASM("jp $7E70"), fill_nop=True)
+    code = ASM("""
+    wait:
+        ldh  a, [$FF41]     ; STAT: mode 0 or 1
+        bit  1, a
+        jr   nz, wait
+        ld   a, [hl+]
+        ld   [de], a
+        ld   a, [hl+]
+        ld   [de], a
+        dec  b
+        dec  b
+        jr   nz, wait
+        ret
+    """, 0x7E70)
+    rom.patch(0x21, 0x3E70, "00" * (len(code) // 2), code)
+
+
+def paletteSnapshots(rom):
+    # The menus, the map, the save screen and three cutscenes copy the colours to WRAM bank 3 as they open and put them
+    # back as they close. The sprites' come from the game's clean copy (WRAM bank 2) now, not from the screen's: a palette
+    # borrowed at that moment (patches/enemydrops.py: the glow, patches/traps.py: Link's tint) stayed wrong after it
+    loop = "AFE070463E03E07070230D79A720F1"
+    for bank, addr in ((0x01, 0x002A), (0x01, 0x1660), (0x01, 0x224D), (0x01, 0x2816), (0x01, 0x2B18), (0x20, 0x192D)):
+        rom.patch(bank, addr, loop, ASM("""
+            xor  a
+            ldh  [$FF70], a     ; (the stack's bank)
+            ld   a, $3B         ; PaletteSnapshot (bank3e.asm/pausescreen.asm)
+            rst  8
+            ld   a, $03
+            ldh  [$FF70], a     ; (as the loop leaves it)
+        """), fill_nop=True)
+
+
+def quietSolvedRooms(rom):
+    # A room's trigger met again when Link comes back plays no jingle (patches/bank3e.asm/solvedjingle.asm decides,
+    # in its own bank). MarkTriggerAsResolved (00:0C60) keeps af itself; the registers rst 8 changes are kept here.
+    rom.patch(0x00, 0x0C71, "FA9DC1A720043E02E0F2", ASM("""
+        push hl
+        push de
+        push bc
+        ld   a, $39         ; SolvedJingle (bank3e.asm/main.asm)
+        rst  8
+        pop  bc
+        pop  de
+        pop  hl
+    """), fill_nop=True)
+
 def fixMarinFollower(rom):
     # Allow opening of D0 with marin
     rom.patch(0x02, 0x3402, ASM("ld a, [wIsMarinFollowingLink]"), ASM("xor a"), fill_nop=True)
@@ -593,3 +729,18 @@ def fixHealthFullCheck(rom):
     # Setup a different table for max health, override some DMG specific data.
     rom.patch(0x14, 0x0EA8, 0x0EA8 + 15, "000810182028303840485058606870")
     rom.patch(0x14, 0x0B11, ASM("ld hl, $4AAD"), ASM("ld hl, $4EA8"))
+
+def dungeonNameOnce(rom):
+    # A dungeon's name shows only the first time it is entered in a save (DungeonNameOnce, bank3e.asm/dungeonname.asm)
+    # (reached by callsb from 00:0F6A, with wCurrentBank still 2: rst 8 returns to the bank wCurrentBank says)
+    rom.patch(0x01, 0x21EE, "FA1CC1FE00200DFA7BC1A72007F0F7C656CD8523C9", ASM("""
+        ld   a, [$DBAF]
+        push af
+        ld   a, $01
+        ld   [$DBAF], a
+        ld   a, $2B
+        rst  8
+        pop  af
+        ld   [$DBAF], a
+        ret
+    """), fill_nop=True)

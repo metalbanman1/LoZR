@@ -266,6 +266,16 @@ function updateSettingsVisibility() {
     }
 }
 
+// Settings that need the LoZR core (the custom SameBoy) for their full effect (settings.py needs_core): a note under them
+function updateCoreNotes() {
+    for (var s of options) {
+        if (!s.needs_core || !ID(s.key) || !ID("corenote-" + s.key)) continue;
+        var value = ID(s.key).value;
+        var needs = Array.isArray(s.needs_core) ? s.needs_core.includes(value) : value != String(s.default);
+        ID("corenote-" + s.key).classList.toggle("hidden", !needs);
+    }
+}
+
 function updateGfxModImage() {
     if (!ID('gfxmod')) return;
     var gfxmod = ID('gfxmod').value
@@ -290,6 +300,7 @@ function updateGfxModImage() {
 function updateSettingsString(filter_function) {
     var sss = generateSettingsString(filter_function);
     document.location.hash = sss.replace(/%/g, "%25"); // (decodeSettingsHash reads it back)
+    if (ID("settingscheck")) scheduleSettingsCheck();
     return sss;
 }
 
@@ -306,7 +317,7 @@ function generateSettingsString(filter_function) {
                 for(var o of s.options) { if (o.key == e.value) { sss += s.short_key + o.short; } }
             }
         } else if (s.default != e.value) {
-            sss += s.short_key + e.value + ">";
+            sss += s.short_key + e.value + "~";
         }
         if(s.key == 'seed' || (s.default == e.value || (s.default && e.value=='true') || (!s.default && e.value=='false'))) {
             e.style['font-weight'] = 'normal'
@@ -338,10 +349,12 @@ function loadShortSettingsString(sss)
         if (typeof(s.default) == 'boolean') e.value = false;
     }
 
+    // Per setting its key (a letter or digit, or "_"/"-" and one), then its value (settings.py loadShortString)
     var idx = 0;
     while(idx < sss.length) {
-        var key = sss[idx];
-        idx += 1;
+        var keyLength = (sss[idx] == "_" || sss[idx] == "-") ? 2 : 1;
+        var key = sss.substr(idx, keyLength);
+        idx += keyLength;
         for(var s of options) {
             var e = ID(s.key);
             if (s.short_key != key) continue;
@@ -359,7 +372,8 @@ function loadShortSettingsString(sss)
                 }
                 if (!found && s.key == 'superweapons' && e) e.value = 'on';  // older codes: a bare "q"
             } else {
-                var end = sss.indexOf(">", idx);
+                var end = sss.indexOf("~", idx);
+                if (end < 0) end = sss.length;
                 if (e) e.value = sss.substr(idx, end - idx);
                 idx = end + 1;
             }
@@ -422,7 +436,7 @@ function buildUI(filter_function, collapsible) {
             }
             last_cat = s.category;
         }
-        html += `<div class="col-sm-12 col-md-6 col-lg-4 inputcontainerparent">`;
+        html += `<div class="col-sm-12 col-md-6 col-lg-4 inputcontainerparent${s.needs_core ? " hascorenote" : ""}">`;
         html += `<div class="inputcontainer tooltip bottom" aria-label="${s.description.trim().replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}">`;
         html += `<label for='${s.key}'>${s.label}:</label>`;
         var opts = s.options
@@ -452,7 +466,10 @@ function buildUI(filter_function, collapsible) {
         } else {
             html += `<input id='${s.key}' name='${s.key}' placeholder='${s.placeholder?s.placeholder:""}'>`;
         }
-        html += `</div></div>`;
+        html += `</div>`;
+        if (s.needs_core)
+            html += `<div class="corenote hidden" id="corenote-${s.key}">Needs the LoZR core for the full effect.</div>`;
+        html += `</div>`;
     }
     html += `</div>`;
     ID("settings").innerHTML += html;
@@ -460,7 +477,7 @@ function buildUI(filter_function, collapsible) {
     syncSuperWeaponBoxes();
     for(var s of options) {
         if (ID(s.key)) {
-            ID(s.key).oninput = function() { updateSettingsString(); updateSettingsVisibility(); }
+            ID(s.key).oninput = function() { updateSettingsString(); updateSettingsVisibility(); updateCoreNotes(); }
             if (s.key == 'gfxmod') ID(s.key).oninput = function(e) {
                 if (ID('gfxmod').value == 'custom') ID('customgfxfile').click();
                 updateGfxModImage();
@@ -471,6 +488,7 @@ function buildUI(filter_function, collapsible) {
     updateGfxModImage();
     updateSettingsString();
     updateSettingsVisibility();
+    updateCoreNotes();
     checkStoredRom();
     if (!storedRomArray) updateForm();
 
@@ -621,12 +639,42 @@ async function startRomGeneration()
     await postToWorker(data);
 }
 
+// The settings check (settingsCheck.py, in the worker): red text under the Randomize button when no seed can be made
+// with the settings, and the settings that will be changed. Run a moment after the last change.
+var checkTimer = null;
+function scheduleSettingsCheck()
+{
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(function () { postToWorker({type: "check", short: generateSettingsString()}); }, 500);
+}
+
+function showSettingsCheck(data)
+{
+    var box = ID("settingscheck");
+    if (!box || data.short != generateSettingsString()) return;  // (settings changed since: a newer check comes)
+    box.innerHTML = "";
+    data.result.errors.forEach(function (text) {
+        var line = document.createElement("div");
+        line.className = "checkerror";
+        line.textContent = text;
+        box.appendChild(line);
+    });
+    if (data.result.changes.length) {
+        var line = document.createElement("div");
+        line.className = "checkchange";
+        line.textContent = "Changed when generating: " + data.result.changes.join("; ") + ".";
+        box.appendChild(line);
+    }
+}
+
 async function postToWorker(data)
 {
     if (!worker) {
         worker = new Worker("js/worker.js");
         worker.onmessage = function(event) {
-            if (event.data.type == "done")
+            if (event.data.type == "check")
+                showSettingsCheck(event.data);
+            else if (event.data.type == "done")
                 seedComplete(event.data);
             else if (event.data.type == "stdout")
                 seedStdout(event.data.message);

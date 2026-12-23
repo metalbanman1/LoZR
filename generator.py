@@ -10,9 +10,17 @@ import utils
 import mapgen
 import patches.overworld
 import patches.chestcolors
+import patches.spotcolors
+import patches.enemydrops
+import patches.traps
+import patches.bootsbreak
+import patches.pausescreen
 import patches.bosssouls
+import patches.swords
 import patches.dungeon
 import patches.entrances
+import patches.warplog
+import patches.hearts
 import patches.enemies
 import patches.titleScreen
 import patches.aesthetics
@@ -35,6 +43,7 @@ import patches.owl
 import patches.bank3e
 import patches.bank3f
 import patches.wallets
+import patches.rupees
 import patches.inventory
 import patches.controls
 import patches.witch
@@ -74,6 +83,8 @@ import patches.colorBook
 import hints
 import locations.keyLocation
 import locations.items
+import locations.pot
+import patches.pots
 
 
 # Function to generate a final rom, this patches the rom with all required patches
@@ -99,8 +110,33 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     assembler.const("INV_SIZE", 16)
     patches.controls.setConstants(settings)
     patches.wallets.setConstants(settings)
+    patches.rupees.setConstants()
+    patches.traps.setConstants(settings)
+    patches.hearts.setConstants(settings)
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
+    assembler.const("SWORD_MAX_LEVEL", 4 if settings.swords4 else 2)
+    mix = settings.goal == "mix"
+    assembler.const("POT_CHECKS", 1 if logic.world_setup.pots or logic.world_setup.enemies else 0)  # patches/pots.py
+    assembler.const("ENEMY_CHECKS", 1 if logic.world_setup.enemies else 0)  # patches/enemydrops.py
+    enemy_draw = settings.enemycolor != "off" or settings.enemymarker != "none"
+    assembler.const("ENEMY_DRAW", 1 if logic.world_setup.enemies and enemy_draw else 0)  # (the glow, the marker)
+    assembler.const("ENEMY_BANK", patches.enemydrops.ENEMY_BANK)
+    bingo_kills = settings.goal in ("bingo", "bingo-double", "bingo-triple", "bingo-full") or (mix and settings.mix_bingo)
+    assembler.const("ENEMY_NEXT_BANK", 0x0D if bingo_kills else 0x03)  # the drop handler: bingo's (patches/bingo.py) or the game's
+    assembler.const("ENEMY_NEXT_HI", 0x70 if bingo_kills else 0x55)
+    assembler.const("ENEMY_NEXT_LO", 0x00 if bingo_kills else 0xCF)
+    assembler.const("POT_BANK", locations.pot.POT_BANK)
+    assembler.const("MEDICINE_REFUND", (logic.world_setup.medicine_price or 28) // 2)  # a spare medicine (chest.asm)
+    spot_colored = any(c != "off" for c in (settings.potcolor, settings.bushcolor, settings.rockcolor))
+    assembler.const("SPOT_COLORS", 1 if logic.world_setup.pots and spot_colored else 0)  # patches/spotcolors.py
+    assembler.const("GOAL_MIX", 1 if mix else 0)  # patches/bank3e.asm/goalmix.asm
+    assembler.const("GOAL_MIX_INSTRUMENTS", int(settings.mix_instruments or 0) if mix else 0)
+    assembler.const("GOAL_MIX_SEASHELLS", int(settings.mix_seashells or "0", 16) if mix else 0)  # (BCD)
+    assembler.const("GOAL_MIX_TRIFORCE", int(str(locations.items.TRIFORCE_PIECES_NEEDED), 16) if mix and settings.mix_triforce else 0)
+    assembler.const("GOAL_MIX_BINGO", 1 if mix and settings.mix_bingo else 0)
+    assembler.const("GOAL_MIX_ANY", 1 if settings.mix_need == "any" else 0)
+    assembler.const("GOAL_MIX_WIN", 1 if settings.mix_end == "win" else 0)
     assembler.const("DUNGEON_CHAIN", 1 if settings.overworld == 'dungeonchain' else 0)
     assembler.const("ITEM_DIALOGS", 1 if settings.textmode != 'notextbox' else 0)
     assembler.const("KEYSANITY_KEYS", 1 if settings.dungeon_keys == 'keysanity' else 0)
@@ -120,6 +156,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.core.bugfixPowderBagSprite(rom)
     patches.core.bugfixTreasureJingleInterruptedByKirby(rom)
     patches.core.fixEggDeathClearingItems(rom)
+    if settings.textmode != 'notextbox':  # (which removes the names: aesthetics.removeDungeonTexts)
+        patches.core.dungeonNameOnce(rom)
     patches.core.disablePhotoPrint(rom)
     patches.core.easyColorDungeonAccess(rom)
     patches.owl.removeOwlEvents(rom)
@@ -127,6 +165,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.enemies.enemyQoL(rom)
     patches.bank3e.addBank3E(rom, seed, settings)
     patches.bank3f.addBank3F(rom)
+    patches.rupees.addRupeeColors(rom)
     if settings.wallets:
         patches.wallets.addWallets(rom)
     patches.core.removeGhost(rom)
@@ -164,6 +203,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     if settings.owlstatues in ("overworld", "both"):
         patches.owl.upgradeOverworldOwlStatues(rom)
     patches.goldenLeaf.fixGoldenLeaf(rom)
+    patches.pausescreen.addPauseScreen(rom)  # (after fixGoldenLeaf: its count code; after gfxMod: the instruments)
     patches.heartPiece.fixHeartPiece(rom)
     patches.seashell.fixSeashell(rom)
     patches.instrument.fixInstruments(rom)
@@ -230,6 +270,11 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.music.importMusic(rom, rnd, 'ffa')
     if settings.noflash:
         patches.aesthetics.removeFlashingLights(rom)
+    patches.core.scrollInVBlank(rom)
+    patches.core.fasterManboWarp(rom)
+    patches.core.quietSolvedRooms(rom)
+    patches.core.safePaletteCopy(rom)
+    patches.core.paletteSnapshots(rom)
     if settings.hardmode == "oracle":
         patches.hardMode.oracleMode(rom)
     elif settings.hardmode == "hero":
@@ -238,6 +283,10 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.hardMode.oneHitKO(rom)
     if patches.weapons.superWeaponItems(settings):
         patches.weapons.patchSuperWeapons(rom, patches.weapons.superWeaponItems(settings))
+    if settings.swords4:
+        patches.swords.patchSwords(rom)
+    if settings.silverarrows:
+        patches.swords.patchSilverArrows(rom, settings.silvernightmare)
     if (settings.checksonmap or settings.warpmenu) and settings.overworld in ("normal", "nodungeons"):
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, warps=settings.warpmenu or None,
                                   notes=bool(settings.mapnotes))
@@ -303,6 +352,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     if settings.shopsanity != '' or logic.world_setup.shop_prices:
         # After the other shop patches: the shopsanity messages read the prices from here too
         patches.shop.setShopPrices(rom, logic.world_setup.shop_prices or {})
+    if logic.world_setup.medicine_price:  # (after the texts: Crazy Tracy says her price)
+        patches.shop.setMedicinePrice(rom, logic.world_setup.medicine_price)
 
     if settings.hpmode == 'inverted':
         patches.health.setStartHealth(rom, 9)
@@ -337,11 +388,13 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     if world_setup.goal == "raft":
         patches.goal.setRaftGoal(rom)
     elif world_setup.goal in ("bingo", "bingo-double", "bingo-triple", "bingo-full"):
-        patches.bingo.setBingoGoal(rom, world_setup.bingo_goals, world_setup.goal)
+        patches.bingo.setBingoGoal(rom, world_setup.bingo_goals, world_setup.goal, game_map=settings.overworld in ("normal", "nodungeons"))
     elif world_setup.goal == "maze":
         patches.maze.patchMaze(rom, world_setup.sign_maze[0], world_setup.sign_maze[1])
     elif world_setup.goal == "seashells":
         patches.goal.setSeashellGoal(rom, 20)
+    elif world_setup.goal == "mix":
+        patches.goal.setMixGoal(rom, settings, world_setup.bingo_goals)
     elif world_setup.goal == "triforce":
         patches.goal.setTriforceGoal(rom, locations.items.TRIFORCE_PIECES_NEEDED)
     elif world_setup.goal.startswith("="):
@@ -351,10 +404,15 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     else:
         patches.goal.setRequiredInstrumentCount(rom, world_setup.goal_count)
 
+    if world_setup.pots or world_setup.enemies:
+        patches.pots.addPots(rom, world_setup.pots)  # pot sanity (and the enemies' items: patches/enemydrops.py)
+
     # Patch the generated logic into the rom
     patches.chest.setMultiChest(rom, world_setup.multichest)
     if settings.overworld not in {"dungeondive", "dungeonchain", "random", "alttp"}:
         patches.entrances.changeEntrances(rom, world_setup.entrance_mapping)
+        if settings.entranceshuffle != "none" or settings.dungeonshuffle:
+            patches.warplog.addWarpLog(rom)  # the tracker follows the doors taken
     for spot in item_list:
         if spot.item and spot.item.startswith("*"):
             spot.item = spot.item[1:]
@@ -378,12 +436,28 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings)
     patches.endscreen.updateEndScreen(rom)
     patches.aesthetics.updateSpriteData(rom)
+    chest_entries = []
     if settings.chestcolors:
-        patches.chestcolors.chestColors(rom, item_list)
+        chest_entries = patches.chestcolors.chestColors(rom, item_list)
+    spot_colors = {kind: color for kind, color in (("pot", settings.potcolor), ("bush", settings.bushcolor), ("rock", settings.rockcolor)) if color != "off"}
+    spot_plan = {}
+    if logic.world_setup.pots and spot_colors:  # (after the chest colors: their palettes are taken)
+        spot_plan = patches.spotcolors.spotColors(rom, logic.world_setup.pots, spot_colors, chest_entries)
+    if settings.traps:
+        patches.traps.addTraps(rom, settings)
+        patches.traps.addTrapLooks(rom, item_list, seed)
+    if settings.bootsbreak:
+        patches.bootsbreak.addBootsBreak(rom)
+    if settings.layeredhearts:
+        patches.hearts.addLayeredHearts(rom)
+    if logic.world_setup.enemies:  # (after the enemizer: it finds each enemy by its tile)
+        patches.enemydrops.addEnemyDrops(rom, logic.world_setup.enemies, settings.enemycolor, settings.enemymarker, bool(settings.traps))
     if args.doubletrouble:
         patches.enemies.doubleTrouble(rom)
+    if settings.music == 'msu':  # after the enemies are placed: the caves without enemies
+        patches.music.writeMusicPackTable(rom)
     if settings.freecamera:  # last: it copies the final overworld rooms
-        patches.freecamera.addFreeCamera(rom)
+        patches.freecamera.addFreeCamera(rom, check_colors=(spot_plan, logic.world_setup.pots or [], chest_entries))
     progress.report(95, "Finishing the ROM")
     for pymod in pymods:
         pymod.postPatch(rom)

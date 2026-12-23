@@ -5,6 +5,7 @@ The code is in bank $3E (patches/bank3e.asm/wallet.asm); this file hooks it into
 import os
 from assembler import ASM
 import assembler
+from patches.rupees import remap
 from utils import createTileData
 
 STUB_ADDR = 0x7CA1          # bank 2: free from $7CA1 to $7CFF (quick lift at $7D00, patches/controls.py)
@@ -12,8 +13,6 @@ CODE_BANK, CODE_ADDR, CODE_END = 0x38, 0x7900, 0x8000   # patches/wallets.asm (b
 
 # Sprite tiles in VRAM bank 1 (patches/bank3f.py loads $3F:6800 there at boot), free in every build
 WALLET_TILE = 0x44          # colors 1 outline, 2 leather, 3 light: palettes 1-3
-RUPEE_RED_TILE = 0x46       # the rupee of $A6: 1 outline, 2 body, 3 shine (palettes 1-3: red, orange)
-RUPEE_BLACK_TILE = 0x48     # 3 body, 2 outline, 1 shine (palette 4: black with red and gold)
 WALLET_GOLD_TILE = 0x4A     # the wallet for palette 4: 3 outline, 1 leather, 2 light
 
 WALLET = """
@@ -39,25 +38,13 @@ WALLET = """
 def setConstants(settings):
     assembler.const("WALLETS", 1 if settings.wallets else 0)
     assembler.const("START_WALLET", 1 if settings.wallets == 'on' else 0)
+    # Casual logic counts no farming: the small and large wallets come full (logic/requirements.py BUY)
+    assembler.const("WALLET_FILL", 1 if settings.wallets and settings.logic == 'casual' else 0)
     assembler.const("WALLET_CODE", CODE_ADDR)
 
 
 def _tile(rom, index, data):
     rom.banks[0x3F][0x2800 + index * 0x10:0x2800 + index * 0x10 + len(data)] = data
-
-
-def _remap(data, mapping):
-    """2bpp tile data with its color numbers replaced"""
-    out = bytearray(len(data))
-    for row in range(len(data) // 2):
-        lo, hi = data[row * 2], data[row * 2 + 1]
-        for x in range(8):
-            bit = 7 - x
-            c = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1)
-            c = mapping.get(c, c)
-            out[row * 2] |= (c & 1) << bit
-            out[row * 2 + 1] |= (c >> 1) << bit
-    return bytes(out)
 
 
 def addWallets(rom):
@@ -71,13 +58,10 @@ def addWallets(rom):
         assert rom.banks[CODE_BANK][start:start + len(section.data)] == bytes(len(section.data)), "bank $38 is not free"
         rom.banks[CODE_BANK][start:start + len(section.data)] = section.data
 
-    # Sprites: the rupee of the game ($2C:0A60, tile $A6: 1 body, 2 shade, 3 outline) in other colors, and the wallet
-    rupee = bytes(rom.banks[0x2C][0x0A60:0x0A80])
-    _tile(rom, RUPEE_RED_TILE, _remap(rupee, {3: 1, 1: 2, 2: 3}))
-    _tile(rom, RUPEE_BLACK_TILE, _remap(rupee, {1: 3, 3: 2, 2: 1}))
+    # Sprites: the wallet (the rupees: patches/rupees.py)
     wallet = createTileData(WALLET.strip("\n").replace(".", " "), " 123")
     _tile(rom, WALLET_TILE, wallet)
-    _tile(rom, WALLET_GOLD_TILE, _remap(wallet, {1: 3, 2: 1, 3: 2}))
+    _tile(rom, WALLET_GOLD_TILE, remap(wallet, {1: 3, 2: 1, 3: 2}))
 
     # Bank 2: a call into bank $3E that comes back to bank 2 (the rst 8 trampoline returns to wCurrentBank, which is
     # not always 2 here: LoadHeartsAndRupeesCount maps bank 2 without it)
@@ -107,7 +91,7 @@ def addWallets(rom):
         ret
     """, STUB_ADDR, labels)
     rom.patch(0x02, STUB_ADDR - 0x4000, "00" * (len(stubs) // 2), stubs)
-    assert STUB_ADDR + len(stubs) // 2 <= 0x7D00
+    assert STUB_ADDR + len(stubs) // 2 <= 0x7CEC  # the witch's hut song from there (patches/music.py)
     far_stub = labels["FarStub"]
     tick_stub = labels["TickStub"]
 

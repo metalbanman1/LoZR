@@ -8,7 +8,8 @@ combined tree and still need checking against the lozr branch.
 Decisions:
 - The combined game is always linked: linked-only checks are normal checks, and the unlinked
   versions of checks that change when linked go away.
-- Gasha soil spots are fixed checks (the first nut of each spot); later nuts stay random.
+- Gasha nuts: the first 16 nuts harvested, in any spot, are checks (spots can be planted again); later nuts
+  stay random.
 - Shops: an optional setting shuffles the items in shops, with random rupee prices fixed per seed.
 - Seed trees: seed types are shuffled, as in ng.
 

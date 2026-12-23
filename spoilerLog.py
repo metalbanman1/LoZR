@@ -99,10 +99,11 @@ class SpoilerLog:
             for ii in location.items:
                 self.accessibleItems.append(SpoilerItemInfo(ii, rom))
 
-        if len(e.getAccessableLocations()) != len(self.logic.location_list):
+        accessible = set(e.getAccessableLocations())
+        if any(loc not in accessible for loc in self.logic.check_locations):  # (events nothing reaches: not checks)
             self.inaccessibleItems = []
-            for loc in self.logic.location_list:
-                if loc not in e.getAccessableLocations():
+            for loc in self.logic.check_locations:
+                if loc not in accessible:
                     for ii in loc.items:
                         self.inaccessibleItems.append(SpoilerItemInfo(ii, rom))
 

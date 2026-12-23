@@ -42,8 +42,9 @@ ambi's palace chest: [lynna village, or: [ages,
 rescue nayru: [ambi's palace chest, mystery seeds, switch hook,
     or: [sword, fool's ore, punch enemy]]
 mayor plen's house: [long hook]
-maku seed: [maku tree,
-    d1 boss, d2 boss, d3 boss, d4 boss, d5 boss, d6 boss, d7 boss, d8 boss]
+# LoZR: the 8 essences (they can be anywhere: Essences setting), in place of the 8 bosses
+maku seed: [maku tree, eternal spirit, ancient wood, echoing howl, burning flame, sacred soil, lonely peak,
+    rolling sea, falling star]
 
 # yoll graveyard
 yoll graveyard: [ember seeds]
@@ -214,7 +215,8 @@ clean seas: [zora village, fairy powder]
 zora seas chest: [clean seas]
 d7 entrance: [king zora, clean seas]
 fisher's island cave: [mermaid suit, ages, long hook]
-zora's reward: [zora village, d7 boss]
+# LoZR: the Zora who gives the scale is there once the d7 essence is obtained (lozr-oracles-disasm: bank0b.s _zora_subid10)
+zora's reward: [zora village, rolling sea]
 
 # sea of storms / sea of no return
 piratian captain: [lynna city, mermaid suit, zora scale]

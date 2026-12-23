@@ -52,7 +52,7 @@ wMarkerUpload   := $DE3C
 wLiftPull       := $DE3D  ; quick lift: frames left of holding the bracelet and pulling
 wLiftButton     := $DE3E  ; quick lift: game button ($10/$20) the bracelet is on  ; pause screen marker tiles uploaded so far (0-6)
 wDrawCommandsVRAM1Size := $DC90
-MARKER_TILE     := 66       ; sprite tiles 66-77 in VRAM bank 1 (8x16 pairs; unused on the pause screen)
+; (the labels' sprite tiles in VRAM bank 1: MarkerTileIds)
 MARKER_OAM      := $C000 + 34 * 4   ; OAM buffer entries 34-39 (unused on the pause screen)
 
 ; Cartridge RAM bank 1, $A000: one 16 byte record per save slot: magic, name (5), bindings (6)
@@ -323,11 +323,23 @@ SelectCombos:
     ret
 
 WorldLogic:
+#IF TRAPS
+    ; a freeze or an item lock (patches/traps.py, $C504 bit 0): no item buttons, dash, lift or restock
+    ld   a, [$C504]
+    and  $01
+    ret  nz
+#ENDIF
 #IF ITEM_BUTTONS
     call BindingWorldLogic
 #ENDIF
 #IF QUICK_DOUBLE_TAP
+#IF TRAPS
+    ld   a, [$C504]         ; (inverted controls: the taps' direction is not the one Link goes)
+    and  $02
+    call z, DoubleTap
+#ELSE
     call DoubleTap
+#ENDIF
 #ENDIF
 #IF QUICK_LIFT
     call QuickLift
@@ -535,6 +547,9 @@ DoubleTap:
     ld   [wTapTimer], a
     ret
 .trigger:
+    ld   a, [$C11C]         ; wLinkMotionState: walking around only (swimming, the item's button dives)
+    and  a
+    ret  nz
 #IF QUICK_JUMP
     ; Holding the shield? Then jump.
     ld   a, [wSlotA]
@@ -642,6 +657,32 @@ RunControl:
     ld   [wRunByTap], a
     ret
 .running:
+    ; A run that starts in the frame a room change begins has no speed after it: the change stops Link, and the boots
+    ; set the speed only as the run starts. He ran on the spot until it ended: the boots' speed now
+    ld   a, [$C124]         ; wRoomTransitionState
+    ld   hl, $C11C          ; wLinkMotionState: walking around
+    or   [hl]
+    ld   hl, $C13E          ; wIgnoreLinkCollisionsCountdown: thrown back
+    or   [hl]
+    ld   hl, $FFA1          ; hLinkInteractiveMotionBlocked
+    or   [hl]
+    ld   l, $9A             ; hLinkSpeedX, hLinkSpeedY
+    or   [hl]
+    inc  l
+    or   [hl]
+    jr   nz, .moving
+    ldh  a, [$FF9E]         ; hLinkDirection
+    ld   e, a
+    ld   d, $00
+    ld   hl, $16FD          ; XPositionIncrementPegasusRunning
+    add  hl, de
+    ld   a, [hl]
+    ldh  [$FF9A], a
+    ld   hl, $1701          ; YPositionIncrementPegasusRunning
+    add  hl, de
+    ld   a, [hl]
+    ldh  [$FF9B], a
+.moving:
     ld   a, [wRunByTap]
 #IF DASH_BUTTON
     bit  6, a
@@ -1311,19 +1352,26 @@ ControlsAfterFrame:
     ld   a, b
     inc  a
     ld   [wMarkerUpload], a
-    ; destination: $8000 + (MARKER_TILE + 2 * b) * 16
-    ld   a, b
+    ; destination: $8000 + its tile (MarkerTileIds) * 16
+    ld   e, b
+    ld   d, $00
+    ld   hl, MarkerTileIds
+    add  hl, de
+    ld   a, [hl]
     swap a
-    add  a, a               ; b * 32 (b < 6, so no overflow)
-    add  a, LOW(MARKER_TILE * 16)
     ld   e, a
-    ld   a, HIGH($8000 + MARKER_TILE * 16)
-    adc  a, $00
+    and  $0F
+    or   $80
+    ld   d, a
+    ld   a, e
+    and  $F0
+    ld   e, a
     ld   hl, wDrawCommandsVRAM1Size + 1
+    ld   a, d
     ldi  [hl], a
     ld   a, e
     ldi  [hl], a
-    ld   a, 16 - 1
+    ld   a, 32 - 1          ; (the label, and a blank bottom tile)
     ldi  [hl], a
     ; source: MarkerTiles + b * 16
     ld   a, b
@@ -1343,9 +1391,13 @@ ControlsAfterFrame:
     inc  de
     dec  b
     jr   nz, .copy
+    ld   b, 16 + 1          ; the bottom tile, and the end of the commands
     xor  a
-    ld   [hl], a
-    ld   a, 3 + 16
+.blank:
+    ldi  [hl], a
+    dec  b
+    jr   nz, .blank
+    ld   a, 3 + 32
     ld   [wDrawCommandsVRAM1Size], a
     ret
 .uploaded:
@@ -1448,9 +1500,12 @@ ControlsAfterFrame:
     ldi  [hl], a            ; Y
     ld   a, e
     ldi  [hl], a            ; X
-    ld   a, c
-    add  a, a
-    add  a, MARKER_TILE
+    push hl
+    ld   hl, MarkerTileIds
+    ld   b, $00
+    add  hl, bc
+    ld   a, [hl]
+    pop  hl
     ldi  [hl], a            ; tile
     ld   a, $0C             ; VRAM bank 1, palette 4 (same as the cursor)
     ldi  [hl], a
@@ -1458,8 +1513,13 @@ ControlsAfterFrame:
     inc  c
     ld   a, c
     cp   EXTRA_COUNT
-    jr   nz, .marker
+    jp   nz, .marker
     ret
+
+; The labels' 8x16 sprite pairs in VRAM bank 1: tiles nothing else uses, so they stay after the pause screen (the
+; wallet's digits have $F4-$F6, patches/wallets.asm; the enemy star $D8-$E3; the follower $E8-$EF)
+MarkerTileIds:
+    db   $88, $E6, $F8, $FA, $FC, $FE
 
 ; 8x8 labels (color 3 on a color 1 outline), uploaded to the top tile of each 8x16 sprite pair
 MarkerTiles:
