@@ -511,7 +511,8 @@ SplitColors:
     ret
 
 StatCode:
-    ; the STAT interrupt's code (heartsstat.asm) at STAT_BANK:STAT_ADDR, unless it is there (its first two bytes)
+    ; the STAT interrupt's code (heartsstat.asm) at STAT_BANK:STAT_ADDR, unless it is there (its first two bytes:
+    ; this version's, hearts.py)
     ldh  a, [$FF70]
     push af
     di
@@ -519,10 +520,10 @@ StatCode:
     ldh  [$FF70], a
     ld   hl, STAT_ADDR
     ld   a, [hl+]
-    cp   $4C
+    cp   STAT_SIGN_LO
     jr   nz, .copy
     ld   a, [hl]
-    cp   $5A
+    cp   STAT_SIGN_HI
     jr   z, .done
 .copy:
     ld   hl, StatImage

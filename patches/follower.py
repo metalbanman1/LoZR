@@ -2,7 +2,8 @@ from assembler import ASM
 from utils import createTileData
 
 
-def patchFollowerCreation(rom, *, bowwow_everywhere=False, extra_spawn=""):
+def patchFollowerCreation(rom, *, bowwow_everywhere=False, extra_spawn="", keep_held=False):
+    # keep_held (the free camera): the rooster Link flies with goes on with him into the next room (freecamera HeldThrow)
     rom.patch(0x01, 0x1FB3, 0x2162, ASM("""
     ; Never spawn in sidescrollers
     ldh  a, [hIsSideScrolling]
@@ -177,6 +178,14 @@ spawnFollowerEntity: ; param: c = entity ID
     ld   a, [hl]
     and  a
     jr   z, .continue
+""" + ("""
+    cp   $07 ; lifted
+    jr   nz, .remove
+    ld   a, [$DD46] ; the free camera's ACTIVE
+    and  a
+    ret  nz
+.remove:
+""" if keep_held else "") + """
     ld   [hl], d
 .continue:
     dec  e

@@ -15,7 +15,7 @@ ITEM_NAMES = 0x74       # patches/bank3e.asm/itemnames.asm: the item names of th
 GOAL_MIX = 0x75         # patches/bank3e.asm/goalmixcount.asm: the mix and match goal's count
 BOSS_SOULS = 0x76       # patches/bank3e.asm/bosssoulcheck.asm: which boss may load
 SOLVED_JINGLE = 0x77    # patches/bank3e.asm/solvedjingle.asm: a solved room's jingle (core.py quietSolvedRooms)
-CAMERA_TABLES = 0x78    # patches/freecamera.py: tables the camera reads with FarByte (ExitMask $4000, GlideEdge $4100), check marks
+CAMERA_TABLES = 0x78    # patches/freecamera.py: tables the camera reads with FarByte (ExitMask $4000, GlideEdge $4100)
 CAMERA_PALETTES = 0x79  # patches/freecamera.py checkMarks: the BG palettes of rooms with check colours
 CAMERA_EDGES = 0x7A     # patches/freecamera.py contextEdges: the overworld rooms' edges for an entity pass's borders
 BOOTS = 0x7B            # patches/bootsbreak.py
@@ -24,9 +24,13 @@ ENEMY_DROPS = 0x7D      # patches/enemydrops.py
 POTS = 0x7E             # patches/pots.py (locations/pot.py)
 PAUSE_SCREEN = 0x7F     # patches/bank3e.asm/pausescreen.asm: pause screen additions (patches/pausescreen.py)
 CAMERA_SPRITES = 0x80   # patches/freecamera.py: the sprite sheets each overworld room and indoor slot needs
-# ($81-$FF are free: a new feature takes the next one)
+CAMERA_ROOM_BG2 = 0x81  # each room's graphics and colours, of the 8th world on (more dungeons)
+CAMERA_WORLDS = 0x82    # the dungeons' room layouts, and each indoor room's maps (its first slot)
+CAMERA_MARKS = 0x83     # patches/freecamera.py MARK_SRC: check marks in the rooms around, and code that moved out of $40
+# ($84-$FF are free: a new feature takes the next one)
 
 _owned = [CAMERA, *range(CAMERA_MAPS, CAMERA_MAPS_END), CAMERA_ZONES, CAMERA_ROOM_BG, CAMERA_SHEETS, CAMERA_TABLES, CAMERA_PALETTES, CAMERA_EDGES, WARP_LOG, ITEM_NAMES,
           GOAL_MIX, BOSS_SOULS, SOLVED_JINGLE,
-          BOOTS, TRAPS, ENEMY_DROPS, POTS, PAUSE_SCREEN, CAMERA_SPRITES]
+          BOOTS, TRAPS, ENEMY_DROPS, POTS, PAUSE_SCREEN, CAMERA_SPRITES, CAMERA_ROOM_BG2, CAMERA_WORLDS,
+          CAMERA_MARKS]
 assert len(_owned) == len(set(_owned)) and all(0x40 <= b <= 0xFF for b in _owned), "two features share a bank"

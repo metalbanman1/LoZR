@@ -14,7 +14,8 @@
 ; SAVE: the room's sets 6 and 7 as the game last copied them (hearts.py PalSave, after CopyPalettesToVRAM), not read
 ; from the hardware: the game can copy new ones in any line before the bar (a room change), and colours read in mode 3
 ; are $FF.
-;   line T-1: the bar's colours, in the HBlanks of lines T-1 and T (the bar's first line only has colour 0).
+;   line T-2: the bar's colours, in the HBlanks of lines T-1 and T (the bar's first line only has colour 0). (From line
+;     T-1's own interrupt the first came too late, a line on: the bar's first line had the room's colour 0.)
 ;   line T+14 (a bar higher than the world's), or 28 for a bar at the top: the room's back (in the inventory its sets
 ;     6 and 7 start lower, and it times a raster effect on line 16).
 ;   line 143 for the world's bar: the room's back after its last line, before the VBlank: the game's VBlank handler
@@ -23,7 +24,7 @@
 
 EXIT    := $0043
 
-    db   $4C, $5A       ; (HeartsTick: the code is here)
+    db   $4C, $5A       ; (HeartsTick: the code is here. hearts.py puts a sum of the code in its place)
 
 Entry:
     ld   a, b
@@ -56,13 +57,18 @@ Stat:
     ld   a, [SWAPPED]
     and  a
     jr   nz, .back
-    ; the bar's colours (line T-1)
+    ; the bar's colours (line T-2, for T-1's HBlank)
     ld   a, d
     cp   130            ; (the bar out of sight)
     jr   nc, .atVBlank
-    dec  a
+    sub  2
     cp   e
     jr   nz, .atVBlank
+.before:
+    ldh  a, [$FF44]
+    inc  a
+    cp   d
+    jr   c, .before
     call SwapIn
 .end:
     ; the line to put the room's back: T+14, or 28 for a bar at the top; 145 for the world's (its last lines only
@@ -104,7 +110,7 @@ Stat:
 .lower:
     cp   130
     jr   nc, .atVBlank
-    dec  a
+    sub  2
     jr   .setLine
 
 SwapIn:

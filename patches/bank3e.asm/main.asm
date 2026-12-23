@@ -65,12 +65,50 @@ MainJumpTable:
         dw   PauseLeaf                            ; 3A (patches/pausescreen.py: the golden leaves on the pause screen, 20:5AD1)
         dw   PaletteSnapshotFar                   ; 3B (patches/core.py paletteSnapshots: the menus' copy of the colours)
         dw   TilesToWait                          ; 3C (patches/freecamera.py: the main loop, 00:02F1)
+        dw   SideRun                              ; 3D (patches/core.py sideViewRunning: 02:4371)
 
 SolvedJingle:
         ; MarkTriggerAsResolved (00:0C71): the puzzle solved jingle, or not (solvedjingle.asm, in its own bank)
         ld   hl, $4000
         ld   a, SOLVED_JINGLE_BANK
         jp   FarBank
+
+SideRun:
+        ; patches/core.py sideViewRunning: Link in side view, before his physics. While he runs with the boots the game
+        ; leaves out all of its ground and air checks (02:6A24): in the air he could jump (running off an edge does not
+        ; count as being in the air), and a jump never landed (no other jump, and the run went on). As in top view: no
+        ; jump from the air (hell logic keeps that one: MIDAIR_JUMP, logic/dungeon5.py), and a jump's landing ends the
+        ; run. Off an edge without a jump he runs on, as in the game.
+        ld   a, [$C14A]     ; wIsRunningWithPegasusBoots
+        and  a
+        ret  z
+        ldh  a, [$FF9C]     ; hLinkPhysicsModifier: a ladder, water
+        ld   hl, $C13E      ; wIgnoreLinkCollisionsCountdown: thrown back
+        or   [hl]
+        ret  nz
+        ld   hl, $C147      ; on a platform
+        ld   a, [$C133]     ; wCollisionType: on the ground
+        and  $08
+        or   [hl]
+        dec  hl
+        ld   a, [hl]        ; wIsLinkInTheAir: 1 a jump, 3 (here only) off an edge
+        jr   z, .air
+        cp   $01
+        jr   nz, .ground
+        xor  a              ; a jump: the run is over, then the game lands him (02:6A94)
+        ld   [$C14A], a
+        ret
+.ground:
+        ld   [hl], $00
+        ret
+.air:
+#IF MIDAIR_JUMP
+#ELSE
+        and  a
+        ret  nz
+        ld   [hl], $03
+#ENDIF
+        ret
 
 TilesToWait:
         ; 00:02F1 (patches/freecamera.py): l = the tiles the main loop waits for: the tileset, and the sprite sheets

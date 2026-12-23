@@ -216,7 +216,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     else:
         patches.tradeSequence.unrequiredTradeSequence(rom)
     patches.bowwow.fixBowwow(rom)
-    patches.follower.patchFollowerCreation(rom, bowwow_everywhere=settings.bowwow != 'normal', extra_spawn=settings.follower)
+    patches.follower.patchFollowerCreation(rom, bowwow_everywhere=settings.bowwow != 'normal', extra_spawn=settings.follower,
+                                            keep_held=settings.freecamera)
     if settings.bowwow != 'normal':
         patches.bowwow.bowwowMapPatches(rom)
     patches.desert.desertAccess(rom)
@@ -273,6 +274,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.core.scrollInVBlank(rom)
     patches.core.fasterManboWarp(rom)
     patches.core.quietSolvedRooms(rom)
+    patches.core.sideViewRunning(rom)
     patches.core.safePaletteCopy(rom)
     patches.core.paletteSnapshots(rom)
     if settings.hardmode == "oracle":

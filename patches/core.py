@@ -256,6 +256,11 @@ def quietSolvedRooms(rom):
         pop  hl
     """), fill_nop=True)
 
+def sideViewRunning(rom):
+    # Running with the boots in side view: jumps and landings as in top view (patches/bank3e.asm/main.asm SideRun). In
+    # place of the check of a debug mode (wFreeMovementMode) before Link's side view physics
+    rom.patch(0x02, 0x0371, "FA7BC1A72043", ASM("ld a, $3D\nrst 8"), fill_nop=True)
+
 def fixMarinFollower(rom):
     # Allow opening of D0 with marin
     rom.patch(0x02, 0x3402, ASM("ld a, [wIsMarinFollowingLink]"), ASM("xor a"), fill_nop=True)

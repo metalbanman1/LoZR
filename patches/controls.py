@@ -64,6 +64,8 @@ def setConstants(settings):
     assembler.const("START_ITEM_2", CHEST_ITEMS[settings.startitem2] if settings.startitem2 else 0xFF)
     from itempool import startsWithGoldenLeaves
     assembler.const("START_GOLDEN_LEAVES", 4 if startsWithGoldenLeaves(settings) else 0)
+    # Hell logic uses the boots' jump in midair in side view (logic/dungeon5.py): it stays in the game there (SideRun)
+    assembler.const("MIDAIR_JUMP", 1 if settings.logic == 'hell' else 0)
     assembler.const("ENEMY_STATS_RAMP", 1 if settings.enemyhealth == 'ramp' or settings.enemydamage == 'ramp' else 0)
 
 
