@@ -1,24 +1,32 @@
-# LoZR (spoken - Loser) Is a passion project a long time in the making but a short time in production.
+# LoZR (spoken - Loser)
 
-Links Awakening is my favorite zelda game, by far as it was my first on the game boy. 
-As a long time ZOOTR and ALttP enjoyer I figured why not bring some new life to LA DX with some interesting changes. 
+**Is a passion project a long time in the making but a short time in production.**
+
+Links Awakening is my favorite zelda game, by far as it was my first on the game boy.
+
+As a long time ZOOTR and ALttP enjoyer I figured why not bring some new life to LA DX with some interesting changes.
+
 Once I am content with LADX changes I will then move onto Seasons and Ages as a combined game randomizer as well since it's the same engine.
-As I play on a handheld emulator running on android, I built an android app to run the randomizer program, and an exe to run it locally in a browser on your PC. 
-Due to the massive changes I've been doing with RAM calls, I HIGHLY recommend using the modified Sameboy core I provide in each release as well.
+
+As I play on a handheld emulator running on android, I built an android app to run the randomizer program, and an exe to run it locally in a browser on your PC.
+
+> Due to the massive changes I've been doing with RAM calls, I **HIGHLY recommend** using the modified Sameboy core I provide in each release as well.
 
 If you have any questions or issues please post.
 
-Finally, a big thank you to the ones who make it possible for me to be able to even attempt any of this.
+---
 
-daid and all the LADXR contributors
-LIJI32 for the SameBoy core, 
-The LADX-Disassembly team (zladx)
-jangler, Stewmath and the oracles-randomizer-ng contributors
-Stewmath and the oracles-disasm contributors
-kbranch for the Magpie tracker, and work on LADXR
-The RetroArch/libretro team
-The Pyodide team
-and all the sprite artists: Linker, Zero Meaning, Mystical, Madam Materia, Nekoni, LuckwurstJoe, Techokami, Spikey-Valentine, Thunder Wool, MoonSuccubus, Noelle-Holiday, Rebecca, WildCard78, Swordy, Jill, PK Kim, AhziDahaka
+### Finally, a big thank you to the ones who make it possible for me to be able to even attempt any of this.
+
+- [daid and all the LADXR contributors](https://github.com/daid/LADXR)
+- LIJI32 for the [SameBoy core](https://github.com/LIJI32/SameBoy)
+- The [LADX-Disassembly team](https://github.com/zladx/LADX-Disassembly) (zladx)
+- jangler, Stewmath and the [oracles-randomizer-ng](https://github.com/Stewmath/oracles-randomizer-ng) contributors
+- Stewmath and the [oracles-disasm](https://github.com/Stewmath/oracles-disasm) contributors
+- kbranch for the [Magpie tracker](https://magpietracker.us), and work on LADXR
+- The [RetroArch/libretro team](https://www.retroarch.com)
+- The [Pyodide team](https://pyodide.org)
+- and all the sprite artists: Linker, Zero Meaning, Mystical, Madam Materia, Nekoni, LuckwurstJoe, Techokami, Spikey-Valentine, Thunder Wool, MoonSuccubus, Noelle-Holiday, Rebecca, WildCard78, Swordy, Jill, PK Kim, AhziDahaka
 
 --- ORIGINAL README BELOW ---
 
