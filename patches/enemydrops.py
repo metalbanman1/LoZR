@@ -1201,7 +1201,12 @@ EnemyPlace:
     ; bit for each object; in a side view room, always), else it goes where Link is (over deep water, a pit...)
     ldh  a, [$FFF9]             ; hIsSideScrolling
     and  a
-    jr   nz, .enemy
+    jr   z, .topView
+    ld   hl, $C250              ; wEntitiesSpeedYTable: its hop out (there is no height there)
+    add  hl, de
+    ld   [hl], $F0
+    jr   .enemy
+.topView:
     ld   hl, $C210              ; Y: its tile's row ((Y - 8) / 16)
     add  hl, bc
     ld   a, [hl]

@@ -1078,6 +1078,16 @@ ItemMessageTable:
 RenderDroppedKey:
     ;TODO: See EntityInitKeyDropPoint for a few special cases to unload.
 
+    ; In a side view room things fall by their Y: a height (wEntitiesPosZTable: a hop out of an enemy) never comes down,
+    ; and Link only takes the item at height 0 (03:5CDC)
+    ldh  a, [$FFF9] ; hIsSideScrolling
+    and  a
+    jr   z, .noSideView
+    ld   hl, $C310
+    add  hl, bc
+    ld   [hl], b ; (0)
+.noSideView:
+
 RenderHeartPiece:
     ; Check if our chest type is already loaded
     ld   hl, $C2C0

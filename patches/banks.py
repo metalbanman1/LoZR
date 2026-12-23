@@ -1,4 +1,4 @@
-"""Which of the extra ROM banks ($40-$7F: patches/freecamera.py expandRom makes the ROM 2 MB) each feature owns.
+"""Which of the extra ROM banks ($40-$FF: patches/freecamera.py expandRom makes the ROM 4 MB) each feature owns.
 
 Each feature keeps its code and data in a bank of its own, so two features never write over each other. The game's
 crowded banks ($00, $02, $3E) only get the few bytes that jump there. A new feature takes a free bank from this list.
@@ -23,9 +23,10 @@ TRAPS = 0x7C            # patches/traps.py
 ENEMY_DROPS = 0x7D      # patches/enemydrops.py
 POTS = 0x7E             # patches/pots.py (locations/pot.py)
 PAUSE_SCREEN = 0x7F     # patches/bank3e.asm/pausescreen.asm: pause screen additions (patches/pausescreen.py)
-# (no free bank left: a new feature joins a bank of its kind, or the ROM grows)
+CAMERA_SPRITES = 0x80   # patches/freecamera.py: the sprite sheets each overworld room and indoor slot needs
+# ($81-$FF are free: a new feature takes the next one)
 
 _owned = [CAMERA, *range(CAMERA_MAPS, CAMERA_MAPS_END), CAMERA_ZONES, CAMERA_ROOM_BG, CAMERA_SHEETS, CAMERA_TABLES, CAMERA_PALETTES, CAMERA_EDGES, WARP_LOG, ITEM_NAMES,
           GOAL_MIX, BOSS_SOULS, SOLVED_JINGLE,
-          BOOTS, TRAPS, ENEMY_DROPS, POTS, PAUSE_SCREEN]
-assert len(_owned) == len(set(_owned)) and all(0x40 <= b <= 0x7F for b in _owned), "two features share a bank"
+          BOOTS, TRAPS, ENEMY_DROPS, POTS, PAUSE_SCREEN, CAMERA_SPRITES]
+assert len(_owned) == len(set(_owned)) and all(0x40 <= b <= 0xFF for b in _owned), "two features share a bank"
