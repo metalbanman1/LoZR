@@ -2,8 +2,9 @@ from .itemInfo import ItemInfo
 from .droppedKey import DroppedKey
 from .constants import *
 from checkMetadata import CheckMetadata, checkMetadataTable
+from patches import banks
 
-POT_BANK = 0x7E          # patches/pots.py: the spot table at $4100, the items at $6000 (by the spot's index)
+POT_BANK = banks.POTS       # patches/pots.py: the spot table at $4100, the items at $6000 (by the spot's index)
 POT_ITEMS = 0x2000
 DUNGEON_NAMES = {0: "Color Dungeon", 1: "Tail Cave", 2: "Bottle Grotto", 3: "Key Cavern", 4: "Angler's Tunnel",
                  5: "Catfish's Maw", 6: "Face Shrine", 7: "Eagle's Tower", 8: "Turtle Rock"}

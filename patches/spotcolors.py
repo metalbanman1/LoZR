@@ -32,6 +32,7 @@ CODE = 0x6C00      # SpotCheck ($6C00), SpotPlanLoad ($6C03), SpotFrame ($6C06, 
 POINTERS = 0x7000  # the plans' addresses (2 bytes each)
 PLANS = 0x7200     # up to $7FFF
 HOOK = 0x747A      # bank 1A, free space (before the chest colors at $7800)
+SPOT_TYPES = (0x20, 0x5C, 0xD3, 0xDD)  # the objects SpotHook looks at (pots and rocks, bushes, crystals): patches/freecamera.py CellSync
 # WRAM (unused by the game): $DB9F: $80 | group << 4 | 4 (a merged palette, MERGES) | number of marked palettes (0-2);
 # $DBA0: room;
 # $DBA1, $DBA2: a marked palette each (normal palette | marked palette << 3); $DBA4: their colors (3 bits each).
@@ -42,7 +43,7 @@ STATE = 0xDB9F
 # Rooms where every palette is taken: one palette's few tiles (a lamp, a chest's lower half, a block) move to the
 # palette closest in color, which frees it for the marked spots. (room: (palette freed, palette its tiles take,
 # objects that take another palette instead))
-MERGES = {0x136: (3, 2), 0x152: (3, 6, {0xAC: 2}), 0x172: (1, 2), 0x2B0: (3, 6), 0x2D6: (3, 2)}
+MERGES = {0x136: (3, 2), 0x152: (3, 6, {0xAC: 2}), 0x172: (1, 2), 0x2A2: (7, 0), 0x2B0: (3, 6), 0x2D6: (3, 2)}
 # Room $176 (D4): its one palette 1 object, a block at the edge of the shallow water that no way uses, goes
 REMOVED_BLOCK = (0x176, 8, 4, 0xA6, 0x1B)
 
@@ -66,8 +67,11 @@ def plans(rom, pots, colors, chest_entries):
     maps, positions = cc._roomMaps(rom)
     at_position = {pos: room for room, pos in positions.items()}
     chest_palette = {}
+    chest_kept = {}  # chests whose colors stay on while scrolling to the rooms around (chestcolors.py: keep)
     for e in chest_entries:
         chest_palette[(e[0], e[1])] = e[2] & 7
+        if e[6] & 0x80:
+            chest_kept[(e[0], e[1])] = e[2] & 7
     used_cache = {}
 
     def used(room):
@@ -103,10 +107,15 @@ def plans(rom, pots, colors, chest_entries):
         key = cc.KEY_OVERWORLD if room < 0x100 else maps[room]
         if (key, room & 0xFF) in chest_palette:
             taken.add(chest_palette[(key, room & 0xFF)])
+        for r in _neighbours(room, positions, at_position):  # a chest's colors kept while scrolling in here
+            r_key = cc.KEY_OVERWORLD if r < 0x100 else maps.get(r)
+            if (r_key, r & 0xFF) in chest_kept:
+                taken.add(chest_kept[(r_key, r & 0xFF)])
         around = set(taken)
         for r in _neighbours(room, positions, at_position):
             around |= used(r)[0]
         free = [p for p in range(7, -1, -1) if p not in around] + [p for p in range(7, -1, -1) if p not in taken and p in around]
+        free = [p for p in free if p not in cc.HUD_PALETTES]  # (the status bar's)
         groups = {}  # (normal palette, color) -> [objects]
         for x, y, kind in spots:
             obj = tiles[x + y * 10]
@@ -672,10 +681,30 @@ SpotCheck:
         cp   $74
         jr   nz, normal
     spot:
+        ; de: its place in wRoomObjects: on the stack (GetBGAttributesAddressForObject's hl), except for a room
+        ; scrolling in (DoUpdateBGRegion, back at 00:2299), which passes its tilemap there: the place is
+        ; hMultiPurpose2 then. Another caller's pointer outside wRoomObjects ($D711-$D79F): no spot
+        db   $F8, $06           ; ld hl, sp+6: the return address
+        ld   a, [hl+]
+        cp   $99
+        jr   nz, onStack
+        ld   a, [hl]
+        cp   $22
+        jr   nz, onStack
+        ldh  a, [$FFD9]
+        add  a, $11
+        ld   e, a
+        ld   d, $D7
+        jr   place
+    onStack:
         db   $F8, $04           ; ld hl, sp+4
         ld   a, [hl+]
         ld   d, [hl]
-        ld   e, a               ; de: its place in wRoomObjects
+        ld   e, a
+        ld   a, d
+        cp   $D7
+        jr   nz, normal
+    place:
         push bc
         xor  a
         call farcall
@@ -696,15 +725,24 @@ SpotCheck:
         pop  hl
         NEXT
     farcall:
-        ; a: the routine (0 SpotCheck, 3 SpotPlanLoad)
+        ; a: the routine (0 SpotCheck, 3 SpotPlanLoad). The hook can run inside another Farcall (pots.asm PotLift:
+        ; RevealObjectUnderObject redraws the object): its return bank ($DE04) is put back after, the carry kept
         ld   [$DE03], a
+        ld   a, [$DE04]
+        push af
         ld   a, POT_BANK
         ld   [$DE01], a
         ld   a, $6C
         ld   [$DE02], a
         ld   a, $1A
         ld   [$DE04], a
-        jp   $0BD7
+        call $0BD7
+        ld   b, $00             ; (bc: the callers keep it)
+        rl   b
+        pop  af
+        ld   [$DE04], a
+        rr   b                  ; (the carry: SpotCheck's answer)
+        ret
     """.replace("NEXT", "jp $7800" if chests else epilogue).replace("STATE + 1", "$%04X" % (STATE + 1))
        .replace("STATE", "$%04X" % STATE).replace("POT_BANK", "$%02X" % POT_BANK), HOOK))
     assert HOOK + len(hook) <= 0x7800

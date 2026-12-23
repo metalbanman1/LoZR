@@ -536,6 +536,10 @@ StatCode:
     ld   a, b
     or   c
     jr   nz, .loop
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   hl, $DDD1      ; wPaletteDataFlags: the game copies its BG colours again (PalSave: the bar's SAVE)
+    set  0, [hl]
 .done:
     ld   a, $01         ; (the stack is in WRAM bank 1, where the game is here)
     ldh  [$FF70], a

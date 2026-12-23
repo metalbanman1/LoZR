@@ -9,12 +9,17 @@
 ; The bar is the window's first 16 lines, from T = WY (128 in the world, 0 in the inventory). It shows the hearts in
 ; colour sets 6 and 7 (blue and gold), so they go in for the bar and the room's own back after it:
 ;   line 145 (in the VBlank, after the game's handler copied its colours: it turns the interrupts on after that; line
-;     144's interrupt can come first): the room's colours back if the bar's are still there, then the room's read (SAVE)
-;     and SCX written again (the LoZR core's per-room BG takes the room's colours then); for a bar at the top (T < 2)
-;     the bar's colours now.
+;     144's interrupt can come first): the room's colours back if the bar's are still there, and SCX written again (the
+;     LoZR core's per-room BG takes the room's colours then); for a bar at the top (T < 2) the bar's colours now.
+; SAVE: the room's sets 6 and 7 as the game last copied them (hearts.py PalSave, after CopyPalettesToVRAM), not read
+; from the hardware: the game can copy new ones in any line before the bar (a room change), and colours read in mode 3
+; are $FF.
 ;   line T-1: the bar's colours, in the HBlanks of lines T-1 and T (the bar's first line only has colour 0).
 ;   line T+14 (a bar higher than the world's), or 28 for a bar at the top: the room's back (in the inventory its sets
 ;     6 and 7 start lower, and it times a raster effect on line 16).
+;   line 143 for the world's bar: the room's back after its last line, before the VBlank: the game's VBlank handler
+;     writes SCX first thing, and the LoZR core takes the colours there (a long VBlank handler would otherwise leave
+;     the bar's in the next frame's top lines until line 145's interrupt comes).
 
 EXIT    := $0043
 
@@ -69,6 +74,9 @@ Stat:
     ld   a, d
     add  14
     cp   142
+    jr   c, .setLine
+    inc  a              ; the world's: after its last line (T+15), before the VBlank
+    cp   144
     jr   nc, .atVBlank
 .setLine:
     ldh  [$FF45], a
@@ -80,11 +88,12 @@ Stat:
 .back:
     ; the room's colours back, after this line
     call SwapOut
-    jr   .atVBlank
+    ldh  a, [$FF44]     ; (this interrupt came late, past line 145: that line's work now)
+    cp   145
+    jr   c, .atVBlank
 
 .vblank:
     call SwapOut
-    call Read
     ldh  a, [$FF43]     ; SCX again, as it is: the LoZR core takes the room's colours at SCX writes (per-room BG,
     ldh  [$FF43], a     ; command 8), and the game's VBlank handler wrote it while the bar's were in
     ld   a, d
@@ -106,7 +115,7 @@ SwapIn:
     jr   Copy16
 
 SwapOut:
-    ; the room's colours back (SAVE), unless the game put its own since (then nothing)
+    ; the room's colours back (SAVE), unless the game put its own since (then nothing). Carry: SAVE went back
     ld   a, [SWAPPED]
     and  a
     ret  z
@@ -118,15 +127,20 @@ SwapOut:
     ldh  [$FF68], a
     ldh  a, [$FF69]
     cp   [hl]
-    ret  nz
+    jr   nz, .theirs
     inc  hl
     ld   a, $33
     ldh  [$FF68], a
     ldh  a, [$FF69]
     cp   [hl]
-    ret  nz
+    jr   nz, .theirs
     ld   hl, SAVE
-    ; fall through
+    call Copy16
+    scf
+    ret
+.theirs:
+    and  a
+    ret
 
 Copy16:
     ; hl -> colour sets 6 and 7: 10 bytes in an HBlank, 6 in the next (or all now, in the VBlank)
@@ -137,41 +151,6 @@ Copy16:
     COPY10
     call WaitAccess
     COPY6
-    ret
-
-Read:
-    ; the room's sets 6 and 7 -> SAVE, unless they are the bar's (the room's back never came). In the VBlank, or 4
-    ; colour bytes an HBlank if the game's VBlank handler took that long (the colours read $FF in mode 3)
-    call WaitAccess
-    ld   a, $32
-    ldh  [$FF68], a
-    ldh  a, [$FF69]
-    ld   hl, HeartColors + 2
-    cp   [hl]
-    jr   nz, .read
-    ld   a, $33
-    ldh  [$FF68], a
-    ldh  a, [$FF69]
-    inc  hl
-    cp   [hl]
-    ret  z
-.read:
-    ld   hl, SAVE
-    ld   e, $30
-.chunk:
-    call WaitAccess
-    ld   b, 4
-.loop:
-    ld   a, e
-    ldh  [$FF68], a
-    ldh  a, [$FF69]
-    ld   [hl+], a
-    inc  e
-    dec  b
-    jr   nz, .loop
-    ld   a, e
-    cp   $40
-    jr   nz, .chunk
     ret
 
 WaitAccess:

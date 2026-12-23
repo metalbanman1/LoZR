@@ -449,6 +449,7 @@ def fixMoblinKingAsMiniboss(rom):
 
 def setNightmareBoss(rom, room, value):
     count = rom.banks[0x3E][0x3E33]
+    assert count < 4, "The nightmare boss table (3E:7E33) holds 4: enemies.asm starts at 3E:7E40"
     rom.banks[0x3E][0x3E33] = count + 1
     rom.banks[0x3E][0x3E34 + count * 3 + 0] = (room >> 8) & 0xFF
     rom.banks[0x3E][0x3E34 + count * 3 + 1] = (room & 0xFF)

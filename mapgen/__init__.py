@@ -134,10 +134,14 @@ def generate(rom_filename, w, h):
     imggen.on_step(wfcmap)
     wfcmap.store_tile_data(the_map)
 
-    LocationGenerator(the_map)
-
-    for room in the_map:
-        generate_enemies(room)
+    try:
+        LocationGenerator(the_map)
+        for room in the_map:
+            generate_enemies(room)
+        the_map.get_item_pool()  # (raises when the map has too few spots for the items)
+    except (RuntimeError, IndexError) as e:
+        print(f"Failed to place locations ({e!r})")
+        return None  # this map can't be finished: the randomizer tries another one
 
     if imggen.enabled:
         store_map(rom, the_map)

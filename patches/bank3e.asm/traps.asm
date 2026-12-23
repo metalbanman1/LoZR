@@ -14,6 +14,9 @@ TrapHarmFar:                    ; chest item $67 (TrapDamage): a harmful trap of
 TrapRupoorFar:                  ; chest items $68 and $77-$7E (TrapRupees): a rupoor
     ld   a, $03
     jr   TrapFar
+RupoorMessageFar:               ; BuildItemMessage (message.asm), items $68 and $77-$7E
+    ld   a, $0C
+    jr   TrapFar
 TrapFrameFar:                   ; MainLoop: Link's tint while he is frozen or locked
     ld   a, $09
     jr   TrapFar

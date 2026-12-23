@@ -139,7 +139,6 @@ class Map:
         item_pool = {}
         for room in self.__rooms:
             for location in room.locations:
-                print(room, location.get_item_pool(), location.__class__.__name__)
                 for k, v in location.get_item_pool().items():
                     item_pool[k] = item_pool.get(k, 0) + v
         unmapped_count = item_pool.get(None, 0)
@@ -154,7 +153,8 @@ class Map:
         while item_pool[SHIELD] < 2:
             item_pool[SHIELD] = item_pool.get(SHIELD, 0) + 1
             unmapped_count -= 1
-        assert unmapped_count >= 0
+        if unmapped_count < 0:
+            raise RuntimeError("Too few item spots")
 
         for item in SECONDARY_ITEMS:
             if unmapped_count > 0:

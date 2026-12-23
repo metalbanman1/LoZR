@@ -73,13 +73,11 @@ AddRupees5:
     ld   h, $05
     jp   AddRupees
 
-; Chest sprites that change: the wallet in its color (small, large, tycoon), max rupees in all rupee colors.
+; Chest sprites that change: the wallet in its color (small, large, tycoon).
 ; in: a = item. out: carry set and de = the sprite (tile, attributes) minus item * 2, as RenderChestItem wants it
 ChestSpriteOverride:
     cp   $72
     jr   z, .wallet
-    cp   $75
-    jr   z, .max
     and  a
     ret
 .wallet:
@@ -92,17 +90,6 @@ ChestSpriteOverride:
     ld   a, $02
 .walletLevel:
     ld   hl, WalletSprites
-    jr   .entry
-.max:
-    ldh  a, [$FFE7]         ; hFrameCounter
-    swap a
-    and  $07
-    cp   $07
-    jr   c, .maxColor
-    xor  a
-.maxColor:
-    ld   hl, RainbowRupeeSprites
-.entry:
     add  a, a
     add  a, l
     ld   l, a
@@ -125,15 +112,6 @@ WalletSprites:
     db   $44, $19           ; orange
     db   $44, $1B           ; blue
     db   $4A, $1C           ; gold (its own tile for palette 4)
-
-RainbowRupeeSprites:        ; the 7 rupee colors (as in patches/wallets.asm DropRupeeSprites and chest.asm)
-    db   $A6, $15           ; 1: blue
-    db   $46, $1A           ; 5: red
-    db   $46, $19           ; 20: orange
-    db   $A6, $17           ; 50: purple
-    db   $30, $1B           ; 100: pale
-    db   $A6, $14           ; 200: gold
-    db   $48, $1C           ; 500: black
 
 ; patches/swords.py: the silver arrows, and the damage of swords and arrows
 GiveSilverArrows:
@@ -322,3 +300,39 @@ ArrowDamageType:
 
 ; (more code, in the room left here: 3E:3000-32FF)
 #INCLUDE "dungeonname.asm"
+
+; (moved here from main.asm, which is full)
+CycleTunic:
+        ; Next tunic you have: green -> red -> blue -> green (like the phone, patches/phone.py)
+#IF LAYERED_HEARTS
+        ld   a, [$DB6D]
+        and  $03
+        cp   $03
+        ret  z          ; both mails: the purple mail, for good (patches/hearts.py)
+#ENDIF
+        ld   a, [$DC0F] ; wTunicType
+        ld   hl, $DB6D  ; wCollectedTunics: bit 0 red, bit 1 blue
+        inc  a
+        cp   $01
+        jr   nz, .notRed
+        bit  0, [hl]
+        jr   nz, .notRed
+        inc  a
+.notRed:
+        cp   $02
+        jr   nz, .notBlue
+        bit  1, [hl]
+        jr   nz, .notBlue
+        inc  a
+.notBlue:
+        cp   $03
+        jr   c, .noWrap
+        xor  a
+.noWrap:
+        ld   hl, $DC0F
+        cp   [hl]
+        ret  z          ; no other tunic
+        ld   [hl], a
+        ld   a, $13     ; JINGLE_VALIDATE
+        ldh  [$FFF2], a ; hJingle
+        ret

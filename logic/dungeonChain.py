@@ -23,6 +23,7 @@ def construct(configuration_options, *, world_setup, world, requirements_setting
             world.chain(GeneratedDungeonLogic(dungeon, configuration_options, world_setup, requirements_settings))
         else:
             world.chain(dungeon_constructors[dungeon](configuration_options, world_setup, requirements_settings))
+    world.endChain()
 
 
 class Shop:

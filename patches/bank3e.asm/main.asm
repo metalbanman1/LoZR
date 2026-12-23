@@ -56,6 +56,56 @@ MainJumpTable:
         dw   WarpLog                              ; 31 (patches/warplog.py)
         dw   HeartsTickFar                        ; 32 (patches/hearts.py: UpdateHealth's tick)
         dw   HeartsDrawFar                        ; 33 (LoadHeartsCount)
+        dw   KillCountSkip                        ; 34 (patches/freecamera.py: kill-all trigger, 02:6008)
+        dw   KillAllSkip                          ; 35 (kill-all effect, 02:5D80)
+        dw   AirRoomChange                        ; 36 (patches/freecamera.py: a room change in the air, 02:6D7C)
+        dw   VfxEnd                               ; 37 (patches/freecamera.py: another room's transient effect)
+        dw   KeyDropOnce                          ; 38 (patches/freecamera.py: a room's key drop, 02:5425)
+        dw   SolvedJingle                         ; 39 (patches/core.py quietSolvedRooms: 00:0C71)
+        dw   PauseLeaf                            ; 3A (patches/pausescreen.py: the golden leaves on the pause screen, 20:5AD1)
+        dw   PaletteSnapshotFar                   ; 3B (patches/core.py paletteSnapshots: the menus' copy of the colours)
+        dw   TilesToWait                          ; 3C (patches/freecamera.py: the main loop, 00:02F1)
+
+SolvedJingle:
+        ; MarkTriggerAsResolved (00:0C71): the puzzle solved jingle, or not (solvedjingle.asm, in its own bank)
+        ld   hl, $4000
+        ld   a, SOLVED_JINGLE_BANK
+        jp   FarBank
+
+TilesToWait:
+        ; 00:02F1 (patches/freecamera.py): l = the tiles the main loop waits for: the tileset, and the sprite sheets
+        ; but in a room of the free camera (ACTIVE), unless the game itself scrolls to the next one (SLOW)
+        ldh  a, [$FF90]     ; hNeedsUpdatingBGTiles
+        ld   l, a
+        ld   a, [$DD46]     ; ACTIVE
+        and  a
+        jr   z, .sheets
+        ld   a, [$C124]     ; wRoomTransitionState
+        and  a
+        ret  z
+        ld   a, [$DD30]     ; SLOW
+        and  a
+        ret  z
+.sheets:
+        ldh  a, [$FF91]     ; hNeedsUpdatingEntityTilesA
+        or   l
+        ld   l, a
+        ld   a, [$C10E]     ; wNeedsUpdatingEntityTilesB
+        or   l
+        ld   l, a
+        ret
+
+PaletteSnapshotFar:
+        ; the room's colours while a menu, the map or the save screen is open (pausescreen.asm PaletteSnapshot)
+        ld   hl, $4006
+        ld   a, PAUSE_SCREEN_BANK
+        jp   FarBank
+
+PauseLeaf:
+        ; 20:5AD1: the golden leaf count and its leaf on the pause screen (pausescreen.asm, in its own bank)
+        ld   hl, $4000
+        ld   a, PAUSE_SCREEN_BANK
+        jp   FarBank
 
 FreeCameraLoop:
         ; 00:39EE: the entity loop, in the free camera bank (patches/freecamera.py EntityLoop)
@@ -68,41 +118,6 @@ FreeCameraLoop:
         ld   a, FREE_CAMERA_BANK
         jp   $3AA6          ; ld [rSelectROMBank], a / jp hl
 #ENDIF
-        ret
-
-CycleTunic:
-        ; Next tunic you have: green -> red -> blue -> green (like the phone, patches/phone.py)
-#IF LAYERED_HEARTS
-        ld   a, [$DB6D]
-        and  $03
-        cp   $03
-        ret  z          ; both mails: the purple mail, for good (patches/hearts.py)
-#ENDIF
-        ld   a, [$DC0F] ; wTunicType
-        ld   hl, $DB6D  ; wCollectedTunics: bit 0 red, bit 1 blue
-        inc  a
-        cp   $01
-        jr   nz, .notRed
-        bit  0, [hl]
-        jr   nz, .notRed
-        inc  a
-.notRed:
-        cp   $02
-        jr   nz, .notBlue
-        bit  1, [hl]
-        jr   nz, .notBlue
-        inc  a
-.notBlue:
-        cp   $03
-        jr   c, .noWrap
-        xor  a
-.noWrap:
-        ld   hl, $DC0F
-        cp   [hl]
-        ret  z          ; no other tunic
-        ld   [hl], a
-        ld   a, $13     ; JINGLE_VALIDATE
-        ldh  [$FFF2], a ; hJingle
         ret
 
 StartGameMarinMessage:
@@ -252,6 +267,7 @@ WriteToVRAM:
 #INCLUDE "multiworld.asm"
 #INCLUDE "link.asm"
 #INCLUDE "chest.asm"
+#INCLUDE "rupees.asm"
 #INCLUDE "bowwow.asm"
 #INCLUDE "message.asm"
 #INCLUDE "owl.asm"

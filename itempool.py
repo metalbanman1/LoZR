@@ -1,4 +1,5 @@
 from locations.items import *
+from logic.requirements import rupeeCost
 import patches.traps
 
 
@@ -83,10 +84,23 @@ def startsWithGoldenLeaves(settings):
     return settings.goldenleaves and settings.overworld in ("normal", "nodungeons")
 
 
+def rupeeValue(item, wallets):
+    """What a rupee item counts for in the pool's rupees: with wallets, no more than the small wallet holds (the logic
+    counts a rupee found before a bigger wallet so: explorer.py)."""
+    value = int(item[7:])
+    return min(value, WALLET_CAPS[1]) if wallets else value
+
+
 class ItemPool:
     def __init__(self, logic, settings, rnd, plando):
         self.__pool = {}
+        # Rupees kept in the pool, whatever else takes their place: every purchase of the logic (as
+        # randomizer.__ensureRupees), plus in Casual what the rupoors take (no farming them back)
+        self.__rupee_floor = max(1600, 100 + sum(rupeeCost(req) for location in logic.location_list for target, req in location.connections))
+        self.__rupoor_loss = 0
+        self.__wallets = bool(settings.wallets)
         self.__setup(logic, settings, rnd)
+        self.__fixedSpots(logic, settings)
 
         if not plando:
             self.__randomizeRupees(settings, rnd)
@@ -95,9 +109,15 @@ class ItemPool:
         self.__pool[item] = self.__pool.get(item, 0) + count
 
     def remove(self, item, count=1):
-        self.__pool[item] = self.__pool.get(item, 0) - count
-        if self.__pool[item] == 0:
-            del self.__pool[item]
+        # Never below 0 (the placer skips such an item: the pool would come out short): what is missing goes as junk
+        missing = max(0, count - self.get(item))
+        count -= missing
+        if count or item in self.__pool:
+            self.__pool[item] = self.__pool.get(item, 0) - count
+            if self.__pool[item] == 0:
+                del self.__pool[item]
+        for _ in range(missing):
+            self.removeRupee()
 
     def get(self, item):
         return self.__pool.get(item, 0)
@@ -107,21 +127,43 @@ class ItemPool:
             self.removeRupee()
 
     def removeRupee(self):
-        for item in (RUPEES_20, RUPEES_50, RUPEES_100, RUPEES_200, RUPEES_500):
+        # A rupee the floor can spare, else other junk, else a rupee anyway (the casual pool took most of them; path of
+        # pain's filler is its bad heart containers)
+        rupees = (RUPEES_20, RUPEES_50, RUPEES_100, RUPEES_200, RUPEES_500)
+        spare = tuple(item for item in rupees if self.__canTakeRupee(item))
+        for item in spare + (ARROWS_10, SINGLE_ARROW, GEL, MESSAGE, BAD_HEART_CONTAINER) + rupees:
             if self.get(item) > 0:
                 self.remove(item)
                 return
-        raise RuntimeError("Wanted to remove more rupees from the pool then we have")
+        raise RuntimeError("Wanted to remove more junk from the pool than it has")
+
+    def __rupees(self):
+        return sum(rupeeValue(name, self.__wallets) * count for name, count in self.__pool.items() if name.startswith("RUPEES_"))
+
+    def __canTakeRupee(self, item):
+        return self.__rupees() - rupeeValue(item, self.__wallets) >= self.__rupee_floor + self.__rupoor_loss
+
+    def __fixedSpots(self, logic, settings):
+        """Spots that hold one item only (heart pieces and seashells that are not shuffled...) take it from the pool:
+        it has them. A pool counted from the spots (dungeon chain, random overworld) can lack them: junk makes way."""
+        need = {}
+        for ii in logic.iteminfo_list:
+            if ii.forced_item is None and len(ii.getOptions()) == 1:
+                need[ii.getOptions()[0]] = need.get(ii.getOptions()[0], 0) + 1
+        for item, count in need.items():
+            for _ in range(count - self.get(item)):
+                if not self.__replaceJunk(settings, item, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, MEDICINE, RUPEES_20,
+                                                           RUPEES_50, RUPEES_100, BOMB, MAGIC_POWDER)):
+                    raise RuntimeError("No room in the item pool for the %s of its fixed spots" % item)
 
     def __replaceJunk(self, settings, item, order):
-        """Put item in the place of the first junk item of order that can go. Rupees stay at 1600 or more (the shops
-        and Mamu need up to 1300, and some rupees become other items later), seashells at 20 (the mansion), and
-        heart pieces and seashells only go when they are shuffled (else their fixed spots need them)."""
-        rupees = sum(int(name[7:]) * count for name, count in self.__pool.items() if name.startswith("RUPEES_"))
+        """Put item in the place of the first junk item of order that can go. Rupees stay at their floor or more
+        (__init__), seashells at 20 (the mansion), and heart pieces and seashells only go when they are shuffled (else
+        their fixed spots need them)."""
         for junk in order:
             if self.get(junk) <= 0:
                 continue
-            if junk.startswith("RUPEES_") and rupees - int(junk[7:]) < 1600:
+            if junk.startswith("RUPEES_") and not self.__canTakeRupee(junk):
                 continue
             if junk == SEASHELL and (self.get(SEASHELL) <= 20 or not settings.seashells):
                 continue
@@ -139,7 +181,7 @@ class ItemPool:
         for item, count in default_item_pool.items():
             self.add(item, count)
         for start_item in (settings.startitem1, settings.startitem2):  # taken from the pool by their fixed spots
-            if start_item and settings.overworld == "normal":
+            if start_item and settings.overworld in ("normal", "nodungeons"):  # (logic/overworld.py adds them)
                 if self.get(start_item) == 0:
                     self.add(start_item)  # for its spot
                 else:
@@ -152,12 +194,11 @@ class ItemPool:
             self.add("LOSTWOODS_HINT")
         if settings.boomerang != 'default' and settings.overworld != "random":
             self.add(BOOMERANG)
-        if settings.owlstatues == 'both':
-            self.add(RUPEES_20, 9 + 24)
-        elif settings.owlstatues == 'dungeon':
-            self.add(RUPEES_20, 24)
-        elif settings.owlstatues == 'overworld':
-            self.add(RUPEES_20, 9)
+        if settings.owlstatues:  # one item per owl statue the world has (9 overworld, 24 dungeon ones in the normal one)
+            from locations.owlStatue import OwlStatue
+            owls = sum(1 for ii in logic.iteminfo_list if isinstance(ii, OwlStatue))
+            if owls:
+                self.add(RUPEES_20, owls)
 
         heart_container_type = HEART_CONTAINER
         if settings.hpmode == 'inverted':
@@ -310,8 +351,6 @@ class ItemPool:
             self.remove(TRADING_ITEM_NECKLACE)
             self.remove(TRADING_ITEM_SCALE)
             self.remove(TRADING_ITEM_MAGNIFYING_GLASS)
-            if settings.owlstatues == 'dungeon':
-                self.remove(RUPEES_20, 3)  # Remove color dungeon owls
         elif not settings.rooster:
             self.remove(ROOSTER)
             self.add(RUPEES_50)
@@ -405,7 +444,8 @@ class ItemPool:
                     self.add(pick)
                     required_item_count -= 1
 
-            assert required_item_count >= 0, f"Need more items then I can place... shortage: {required_item_count}"
+            if required_item_count < 0:  # (randomizer.py tries another chain)
+                raise RuntimeError(f"Need more items then I can place... shortage: {required_item_count}")
             while required_item_count > 0:
                 pick = rnd.choice(junk_items)
                 if required_item_count > 0 and self.get(pick) < max_counts.get(pick, 999):
@@ -496,14 +536,14 @@ class ItemPool:
         if settings.traprupoor != 'off':
             kinds.append(TRAP_RUPEES)
         amount_names = {amount: name for name, amount in RUPOORS.items()}
-        taken = 0  # Casual: the rupoors take no more than the spare rupees (over the 1600 kept, __replaceJunk) in all
+        # (Casual: the rupoors take no more than the rupees over the floor, which then grows by them: __canTakeRupee)
         for n in range(trap_count if kinds else 0):
             kind = kinds[n % len(kinds)]
             if kind == TRAP_RUPEES:
                 amounts = patches.traps.rupoorAmounts(settings)
                 amount = rnd.choice(amounts)
                 if settings.logic == 'casual':
-                    spare = sum(int(name[7:]) * count for name, count in self.__pool.items() if name.startswith("RUPEES_")) - 1600 - taken
+                    spare = self.__rupees() - self.__rupee_floor - self.__rupoor_loss
                     if amount > spare:
                         amount = max((a for a in amounts if a <= spare), default=None)
                     if amount is None:
@@ -511,7 +551,7 @@ class ItemPool:
                             break
                         kind = TRAP_DAMAGE
                     else:
-                        taken += amount
+                        self.__rupoor_loss += amount
                 if kind == TRAP_RUPEES:
                     kind = amount_names[amount]
             if not self.__replaceJunk(settings, kind, trap_junk):
@@ -556,10 +596,13 @@ class ItemPool:
         if rupee_chests // 5 > sum(rupee_item_count):
             rupee_chests = 5*sum(rupee_item_count)
         for n in range(rupee_chests // 5):
+            # (only while the rupees left still pay for everything: __canTakeRupee)
+            if not any(self.get(item) > 0 and self.__canTakeRupee(item) for item in rupee_item):
+                break
             new_item = rnd.choices((BOMB, SINGLE_ARROW, ARROWS_10, MAGIC_POWDER, MEDICINE), (10, 5, 10, 10, 1))[0]
             while True:
                 remove_item = rnd.choices(rupee_item, rupee_item_count)[0]
-                if self.get(remove_item) > 0:
+                if self.get(remove_item) > 0 and self.__canTakeRupee(remove_item):
                     break
             self.add(new_item)
             self.remove(remove_item)

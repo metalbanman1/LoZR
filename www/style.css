@@ -109,6 +109,22 @@ html.dark img.pixelart, html.dark canvas {
 html.dark .corenote {
     color: #ff6b6b;
 }
+#settingscheck {
+    padding: 0 8px;
+}
+.checkerror {
+    color: #c62828;
+    font-weight: bold;
+    margin: 4px 0;
+}
+html.dark .checkerror {
+    color: #ff6b6b;
+}
+.checkchange {
+    font-size: 0.8em;
+    opacity: 0.8;
+    margin: 4px 0;
+}
 .tooltip::after {
     white-space: pre-wrap;
     width: 90%;

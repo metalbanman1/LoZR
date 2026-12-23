@@ -53,7 +53,8 @@ def heroMode(rom):
     rom.patch(0x06, 0x041C, ASM("ld a, $02"), ASM("ld a, $04"))
     rom.patch(0x15, 0x09B8, ASM("add a, $08"), ASM("add a, $10"))
     rom.patch(0x15, 0x32FD, ASM("ld a, $08"), ASM("ld a, $10"))
-    rom.patch(0x18, 0x370E, ASM("ld a, $08"), ASM("ld a, $10"))
+    if rom.banks[0x18][0x370E:0x3710] == bytes.fromhex("3E08"):  # (the ALttP overworld has its own Turtle Rock entrance there)
+        rom.patch(0x18, 0x370E, ASM("ld a, $08"), ASM("ld a, $10"))
     rom.patch(0x07, 0x3103, ASM("ld a, $08"), ASM("ld a, $10"))
     rom.patch(0x06, 0x1166, ASM("ld a, $08"), ASM("ld a, $10"))
 

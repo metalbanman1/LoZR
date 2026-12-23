@@ -18,6 +18,7 @@ BANK, ADDR, END = 0x36, 0x7300, 0x7F00  # bank $36: free from $7300 in the origi
 # The STAT interrupt's code in WRAM: the game uses banks 1-3 and 5, the free camera bank 4 to $D5FF (its entity
 # pages), bank 6 to $DEFF (its records) and parts of bank 7; the stack is at the top of each bank
 STAT_BANK, STAT_ADDR, STAT_END = 0x04, 0xDC00, 0xDF00
+PAL_SAVE = 0x7EC0  # bank $21: PalSave (after CopyPalettesToVRAM)
 
 # the colours of the blue and gold hearts (light, dark: as the red ones' $1419, $100A)
 BLUE_LIGHT, BLUE_DARK = (6, 14, 31), (1, 3, 18)
@@ -65,6 +66,50 @@ def addLayeredHearts(rom):
     asm.link()
     image = list(asm.getSections())[0].data
     assert len(image) <= STAT_END - STAT_ADDR, "heartsstat.asm: %d bytes" % len(image)
+    save = {name: addr for name, addr, _ in asm.getLabels()}["SAVE"]
+    # CopyPalettesToVRAM (21:4000, in VBlank, WRAM bank 1 on): its two ends ("xor a / ld [wPaletteDataFlags], a / ret")
+    # go to PalSave, which also puts the game's colour sets 6 and 7 (wBGPal7, wBGPal8) in the bar's SAVE, for it to
+    # put them back after the bar: the room's colours as the game last copied them, whenever it did (patches/
+    # chestcolors.py comes back to its $4005: the same ends)
+    pal_save = ASM("""
+    PalSave:
+        xor  a
+        ld   [$DDD1], a     ; wPaletteDataFlags (as the game's)
+        ldh  a, [$FF95]     ; STAT_ON: the bar's code is in STAT_BANK
+        and  a
+        ret  z
+        ldh  a, [$FF70]
+        and  $07
+        cp   $02
+        ret  nc             ; (wBGPal1 is in WRAM bank 1)
+        push af
+        ld   hl, $DC40      ; wBGPal7, wBGPal8
+        ld   de, $%04X      ; SAVE
+        ld   b, 16
+    .loop:
+        ld   a, $01
+        ldh  [$FF70], a
+        ld   c, [hl]
+        inc  hl
+        ld   a, $%02X       ; STAT_BANK (no stack use while it is on: the stack is in bank 1)
+        ldh  [$FF70], a
+        ld   a, c
+        ld   [de], a
+        inc  de
+        dec  b
+        jr   nz, .loop
+        ld   a, $01
+        ldh  [$FF70], a
+        pop  af
+        ldh  [$FF70], a
+        ret
+    """ % (save, STAT_BANK), PAL_SAVE)
+    code = bytes.fromhex(pal_save.decode() if isinstance(pal_save, bytes) else pal_save)
+    assert PAL_SAVE + len(code) <= 0x7F00, "PalSave runs into patches/chestcolors.py's bank $21 space"
+    assert not any(rom.banks[0x21][PAL_SAVE - 0x4000:PAL_SAVE - 0x4000 + len(code)]), "bank $21 space for PalSave is not free"
+    rom.banks[0x21][PAL_SAVE - 0x4000:PAL_SAVE - 0x4000 + len(code)] = code
+    for at in (0x0026, 0x005D):
+        rom.patch(0x21, at, "AFEAD1DDC9", ASM("jp $%04X" % PAL_SAVE), fill_nop=True)
     source = open(os.path.join(os.path.dirname(__file__), "hearts.asm")).read()
     source = source.replace("STAT_BANK", "$%02X" % STAT_BANK).replace("STAT_ADDR", "$%04X" % STAT_ADDR)
     source = source.replace("LINK_PAL_OWN\n", own).replace("PURPLE", _rgb(PURPLE))

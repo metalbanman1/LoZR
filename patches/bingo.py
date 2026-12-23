@@ -1130,14 +1130,133 @@ def unfitGoals(options):
             or (goal.when is not None and not goal.when(options))]
 
 
-def randomizeGoals(rnd, options, pots=(), enemies=()):
+# What a goal needs, for the overworlds other than the normal one (randomizeGoals with have, from availability):
+# "ow": the game's overworld, its places and people (normal, no dungeons); ("rooms", n): dungeon n's rooms (0: the
+# Color Dungeon); ("instrument", n): dungeon n's instrument; ("dungeons", k): k dungeons' rooms; ("item", NAME, k): k
+# of an item in the item pool; ("items", PREFIX, k): k items whose name starts with it; ("hearts", k): k hearts in
+# all; ("rupees", k): k rupees in the pool. A goal not listed needs nothing. (Where an enemy lives: its rooms in the
+# game, "ow" or ("rooms", n); any one of them will do: ("any", need, need...))
+_OW = ("ow",)
+def _rooms(*n): return ("any",) + tuple(("rooms", d) for d in n)
+NEEDS = {
+    "Find the {BOOMERANG}": [("item", BOOMERANG, 1)], "Find the {HOOKSHOT}": [("item", HOOKSHOT, 1)],
+    "Find the {MAGIC_ROD}": [("item", MAGIC_ROD, 1)], "Find the {PEGASUS_BOOTS}": [("item", PEGASUS_BOOTS, 1)],
+    "Find the {FEATHER}": [("item", FEATHER, 1)], "Find the {POWER_BRACELET}": [("item", POWER_BRACELET, 1)],
+    "Find the L2 {POWER_BRACELET}": [("item", POWER_BRACELET, 2)], "Find the {FLIPPERS}": [("item", FLIPPERS, 1)],
+    "Find the {OCARINA}": [("item", OCARINA, 1)], "Have the {MEDICINE}": [("item", MEDICINE, 1)],
+    "Find the {BOW}": [("item", BOW, 1)], "Find the {SHOVEL}": [("item", SHOVEL, 1)],
+    "Have the {TOADSTOOL}": [("item", TOADSTOOL, 1)], "Find the L2 {SHIELD}": [("item", SHIELD, 2)],
+    "Find 5 Secret Seashells": [("item", SEASHELL, 5)], "Find 10 Secret Seashells": [("item", SEASHELL, 10)],
+    "Find 15 Secret Seashells": [("item", SEASHELL, 15)], "Find the L2 {SWORD}": [("item", SWORD, 2)],
+    "Find the {TAIL_KEY}": [("item", TAIL_KEY, 1)], "Find the {SLIME_KEY}": [("item", SLIME_KEY, 1)],
+    "Find the {ANGLER_KEY}": [("item", ANGLER_KEY, 1)], "Find the {FACE_KEY}": [("item", FACE_KEY, 1)],
+    "Find the {BIRD_KEY}": [("item", BIRD_KEY, 1)],
+    "Talk to a buzz blob": [_OW], "Turtle Rock Entrance Boss": [_OW], "Kill Master Stalfos": [("rooms", 5)],
+    "{BOMB} upgrade": [("item", MAX_BOMBS_UPGRADE, 1)], "Arrow upgrade": [("item", MAX_ARROWS_UPGRADE, 1)],
+    "{MAGIC_POWDER} upgrade": [("item", MAX_POWDER_UPGRADE, 1)], "Kill the giant ghini": [_OW],
+    "Got the Ballad of the Wind Fish": [("item", SONG1, 1)], "Got the Manbo's Mambo": [("item", SONG2, 1)],
+    "Got the Frog's Song of Soul": [("item", SONG3, 1)],
+    "Find 3 of the Golden Leaves": [("item", GOLD_LEAF, 3)], "Find 4 of the Golden Leaves": [("item", GOLD_LEAF, 4)],
+    "Find the 5 Golden Leaves": [("item", GOLD_LEAF, 5)],
+    "Win the Yoshi Doll item in the Trendy Game": [_OW], "Give the banana to Kiki": [_OW],
+    "Have 900 or more rupees": [("rupees", 900)], "Have 1000 or more rupees": [("rupees", 1000)],
+    "Have exactly 777 rupees": [("rupees", 777)], "Bonk the Beach Monkey": [_OW],
+    "Got the Red Tunic": [("item", RED_TUNIC, 1)], "Got the Blue Tunic": [("item", BLUE_TUNIC, 1)],
+    "Buy the first shop item": [_OW], "Buy the second shop item": [_OW], "Buy 6 shop items": [_OW],
+    "Buy 10 shop items": [_OW], "Visit the 4 Fountain Fairies": [_OW],
+    "Have at least 8 Heart Containers": [("hearts", 8)], "Have at least 9 Heart Containers": [("hearts", 9)],
+    "Have at least 10 Heart Containers": [("hearts", 10)],
+    "Open the 4 Overworld Warp Holes": [_OW], "Finish the Raft Minigame": [_OW],
+    "Kill the Ball and Chain Trooper": [_OW], "Destroy all Pillars with the Ball": [("rooms", 7)],
+    "Fish the pond empty": [_OW], "Kill an Anti-Kirby": [_rooms(7)], "Kill a Rolling Bones": [_rooms(1, 8)],
+    "Kill a Hinox": [_rooms(2, 7, 8)], "Kill a Stone Hinox": [_rooms(0)], "Kill a Dodongo": [_rooms(3, 6, 8)],
+    "Kill a Cue Ball": [_rooms(4, 8)], "Kill a Smasher": [_rooms(6, 8)],
+    "Save Marin on the Mountain Bridge": [_OW], "Save Raccoon Tarin": [_OW],
+    "Trade the {TOADSTOOL} with the witch": [_OW], "Beat the Color Dungeon": [("rooms", 0)],
+    "Solve the 3 statue puzzles in Color Dungeon": [("rooms", 0)],
+    "Enter the secret rupee room in Color Dungeon ": [("rooms", 0)], "Play the Chest Game": [_OW],
+    "Get the item in the fishing pond": [_OW], "Empty out the Trendy Game": [_OW], "Open the Kanalet Castle gate": [_OW],
+    "Read the mural in Southern Face Shrine": [_OW], "Let Marin sing for the walrus": [_OW],
+    "Play a song for the walrus after Marin left": [_OW], "Get cursed by the 3 Mad Batters": [_OW],
+    "Get sucked in by a Vacuum Mouth": [_OW],
+    "Collect 4 Maps": [("items", "MAP", 4)], "Collect 5 Maps": [("items", "MAP", 5)],
+    "Collect 6 Maps": [("items", "MAP", 6)], "Collect 4 Compasses": [("items", "COMPASS", 4)],
+    "Collect 5 Compasses": [("items", "COMPASS", 5)], "Collect 6 Compasses": [("items", "COMPASS", 6)],
+    "Collect 4 Stone Beaks": [("items", "STONE_BEAK", 4)], "Collect 5 Stone Beaks": [("items", "STONE_BEAK", 5)],
+    "Collect 6 Stone Beaks": [("items", "STONE_BEAK", 6)], "Learn 2 songs": [("items", "SONG", 2)],
+    "Find 3 instruments": [("items", "INSTRUMENT", 3)], "Find 4 instruments": [("items", "INSTRUMENT", 4)],
+    "Find 5 instruments": [("items", "INSTRUMENT", 5)], "Activate 3 dungeon warps": [("dungeons", 4)],
+    "Activate 4 dungeon warps": [("dungeons", 5)], "Activate 5 dungeon warps": [("dungeons", 6)],
+    "Use 2 keys on the overworld": [_OW], "Use 3 keys on the overworld": [_OW], "Use 4 keys on the overworld": [_OW],
+    "Kill an Armos Statue": [_OW], "Kill a Pokey": [_OW], "Kill a Piranha Plant": [_rooms(2, 3)],
+    "Kill a Wizrobe": [_rooms(6, 7)], "Kill a group of Three-of-a-Kinds (hearts)": [_rooms(1, 7)],
+    "Kill a group of Three-of-a-Kinds (diamonds)": [_rooms(1, 7)], "Kill a group of Three-of-a-Kinds (spades)": [_rooms(1, 7)],
+    "Kill a group of Three-of-a-Kinds (clubs)": [_rooms(1, 7)],
+    "Find the L3 {SWORD}": [("item", SWORD, 3)], "Find the L4 {SWORD}": [("item", SWORD, 4)],
+    "Find the {SILVER_ARROWS}": [("item", SILVER_ARROWS, 1)], "Find the large wallet": [("item", WALLET, 1)],
+    "Find the tycoon wallet": [("item", WALLET, 2)], "Find 10 {TRIFORCE_PIECE}s": [("item", TRIFORCE_PIECE, 10)],
+    "Find 15 {TRIFORCE_PIECE}s": [("item", TRIFORCE_PIECE, 15)], "Find 3 Boss Souls": [("items", "BOSS_SOUL", 3)],
+    "Find 4 Boss Souls": [("items", "BOSS_SOUL", 4)], "Find 5 Boss Souls": [("items", "BOSS_SOUL", 5)],
+    "Visit 6 dungeons": [("dungeons", 6)], "Visit all 9 dungeons": [("dungeons", 9)],
+    "Explore 100 overworld screens": [_OW], "Explore 150 overworld screens": [_OW],
+    "Loot the Moblin cave": [_OW], "Trade with Papahl on the mountain": [_OW], "Finish the signpost maze": [_OW],
+}
+for _n, _name in enumerate(DUNGEONS):  # (MAP1 is Tail Cave's, MAP0 the Color Dungeon's)
+    NEEDS["Map and Compass in %s" % _name] = [("item", "MAP%d" % ((_n + 1) % 9), 1), ("item", "COMPASS%d" % ((_n + 1) % 9), 1)]
+for _n in range(1, 9):
+    NEEDS["Find the {INSTRUMENT%d}" % _n] = [("item", "INSTRUMENT%d" % _n, 1)]
+for _goal in BINGO_GOALS:
+    if "photo" in _goal.description:
+        NEEDS[_goal.description] = [_OW]
+assert all(any(goal.description == name for goal in BINGO_GOALS) for name in NEEDS), "NEEDS names a goal that is not there"
+
+
+def availability(settings, world_setup, logic, item_pool):
+    """What the overworld has, for NEEDS: (overworld places, {dungeons with their rooms}, {item: count in the pool})"""
+    ow = settings.overworld in ("normal", "nodungeons")
+    if settings.overworld == "nodungeons":  # (only each boss room)
+        rooms = set()
+    elif settings.overworld == "dungeonchain":  # (the game's dungeons in the chain; the others are made up)
+        rooms = {d for d in world_setup.dungeon_chain if isinstance(d, int)}
+    else:
+        rooms = {location.dungeon for location in logic.location_list if location.dungeon is not None}
+    return ow, rooms, dict(item_pool)
+
+
+def fits(goal, have):
+    ow, rooms, pool = have
+    def met(need):
+        kind = need[0]
+        if kind == "ow":
+            return ow
+        if kind == "rooms":
+            return need[1] in rooms
+        if kind == "any":
+            return any(met(n) for n in need[1:])
+        if kind == "dungeons":
+            return len(rooms) >= need[1]
+        if kind == "item":
+            return pool.get(need[1], 0) >= need[2]
+        if kind == "items":
+            return sum(count for name, count in pool.items() if name.startswith(need[1])) >= need[2]
+        if kind == "hearts":
+            return 3 + pool.get(HEART_CONTAINER, 0) + pool.get(HEART_PIECE, 0) // 4 >= need[1]
+        if kind == "rupees":
+            return sum(int(name[7:]) * count for name, count in pool.items() if name.startswith("RUPEES_") and name[7:].isdigit()) >= need[1]
+        raise ValueError(need)
+    return all(met(need) for need in NEEDS.get(goal.description, ()))
+
+
+def randomizeGoals(rnd, options, pots=(), enemies=(), have=None):
+    """25 goals of different groups. have (availability): only the goals the overworld can do."""
     unfit = unfitGoals(options)
-    goals = [goal for goal in BINGO_GOALS if goal not in unfit]
+    goals = [goal for goal in BINGO_GOALS if goal not in unfit and (have is None or fits(goal, have))]
     if pots:
         goals.append(SpotGoal(pots))
     if enemies:
         goals.append(DropGoal(pots, enemies))
-    goals += [ClearGoal(dungeon, options) for dungeon in DUNGEONS]
+    goals += [ClearGoal(dungeon, options) for n, dungeon in enumerate(DUNGEONS)
+              if have is None or (n + 1) % 9 in have[1]]
     rnd.shuffle(goals)
     has_group = set()
     for n in range(len(goals)):
@@ -1147,10 +1266,13 @@ def randomizeGoals(rnd, options, pots=(), enemies=()):
             else:
                 has_group.add(goals[n].group)
     goals = [goal for goal in goals if goal is not None]
+    if len(goals) < 25:  # (randomizer.py tries another world)
+        raise RuntimeError("Only %d kinds of bingo goals fit this overworld" % len(goals))
     return goals[:25]
 
 
-def setBingoGoal(rom, goals, mode, mixed=False):
+def setBingoGoal(rom, goals, mode, mixed=False, game_map=True):
+    # game_map: the overworld is the game's (normal, no dungeons): the egg's rooms are where the game has them
     # mixed: one of the mix and match goals (patches/goal.py setMixGoal): a done board sets bit 0 of $D9AF (the
     # room status of room $1AF, an unused D5 room) and the game goes on
     assert len(goals) == 25
@@ -1698,9 +1820,12 @@ done:   ; Return to normal item drop handler
         re = RoomEditor(rom, 0x274)
         re.objects += [ObjectWarp(0, 0, 0x06, 0x58, 0x40)] * 4
         re.store(rom)
-        # Patch the egg to be always open
-        rom.patch(0x00, 0x31f5, ASM("ld a, [$D806]\nand $10\njr z, $25"), ASM(""), fill_nop=True)
-        rom.patch(0x20, 0x2dea, ASM("ld a, [$D806]\nand $10\njr z, $29"), ASM(""), fill_nop=True)
+        # Patch the egg to be always open (its room's status: $D806, or the random overworld's egg room, mapgen
+        # EggEntrance)
+        for bank, addr, jump in ((0x00, 0x31F5, 0x25), (0x20, 0x2DEA, 0x29)):
+            code = rom.banks[bank][addr:addr + 7]
+            assert code[0] == 0xFA and code[2] == 0xD8 and code[3:] == bytes([0xE6, 0x10, 0x28, jump]), code.hex()
+            rom.banks[bank][addr:addr + 7] = bytes(7)
 
     # Patch unused entity 4C into our bingo board.
     rom.patch(0x03, 0x004C, "41", "82")
@@ -1717,14 +1842,15 @@ done:   ; Return to normal item drop handler
     re.entities.append((2, 0, 0x4C))
     re.store(rom)
 
-    # Add the bingo board to the room before the egg
-    re = RoomEditor(rom, 0x016)
-    re.removeObject(4, 5)
-    re.entities.append((3, 4, 0x4C))
-    re.updateOverlay()
-    re.store(rom)
+    if game_map:
+        # Add the bingo board to the room before the egg
+        re = RoomEditor(rom, 0x016)
+        re.removeObject(4, 5)
+        re.entities.append((3, 4, 0x4C))
+        re.updateOverlay()
+        re.store(rom)
 
-    if not mixed:  # the bingo wins: Dethl does not, and the egg is open
+    if not mixed and game_map:  # the bingo wins: Dethl does not, and the egg is open
         # Remove the egg event from the egg room (no bomb triggers for you!)
         re = RoomEditor(rom, 0x006)
         re.entities = []

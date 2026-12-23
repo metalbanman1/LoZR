@@ -34,10 +34,12 @@ class Randomizer:
         if args.plan:
             self.plan = Plan(args.plan)
 
+        small_pools = 0
         for n in range(1000):  # Try the world setup in case entrance randomization generates unsolvable logic
             world_setup = worldSetup.WorldSetup()
             world_setup.randomize(settings, self.rnd)
             if settings.overworld == "random":
+                random.seed(self.rnd.getrandbits(64))  # the map generator draws from the global random: same seed, same map
                 world_setup.map = mapgen.generate(args.input_filename, 8, 8)
                 if world_setup.map is None:
                     continue
@@ -49,6 +51,20 @@ class Randomizer:
                     raise
                 # A generated map the logic can't be built for (e.g. a connector cave with only one end placed)
                 print("Generated map not usable (%r), trying another one" % (e,))
+                continue
+            if settings.overworld in ("dungeonchain", "random"):
+                # Their item pools come from the chain or the map: one too small for the settings' items, another one
+                try:
+                    itempool.ItemPool(self.__logic, settings, self.rnd, self.plan != None)
+                except RuntimeError as e:
+                    small_pools += 1
+                    if small_pools > 20:
+                        raise
+                    print("Item pool too small (%s), trying another one" % (e,))
+                    continue
+            if settings.overworld == "random" and world_setup.goal == "instruments" and \
+                    sum(type(ii).__name__ == "Instrument" for ii in self.__logic.iteminfo_list) < world_setup.goal_count:
+                print("Generated map has too few dungeons for the goal, trying another one")
                 continue
             if settings.entranceshuffle not in ("split", "mixed", "wild", "chaos", "insane", "madness") or len(self.__logic.iteminfo_list) == sum(itempool.ItemPool(self.__logic, settings, self.rnd, self.plan != None).toDict().values()):
                 break
@@ -99,6 +115,15 @@ class Randomizer:
         item_pool = {}
         # Build the item pool to see which items we can randomize.
         item_pool = itempool.ItemPool(self.__logic, settings, self.rnd, self.plan != None).toDict()
+        world_setup = self.__logic.world_setup
+        if world_setup.bingo_goals is not None and settings.overworld != "normal":
+            # Bingo away from the normal overworld: only the goals this world can do (patches/bingo.py NEEDS)
+            from patches import bingo
+            try:
+                world_setup.bingo_goals = bingo.randomizeGoals(self.rnd, settings, world_setup.pots, world_setup.enemies,
+                                                               bingo.availability(settings, world_setup, self.__logic, item_pool))
+            except RuntimeError as e:
+                raise Error(str(e))
 
         for spot in self.__logic.iteminfo_list:
             if spot.forced_item is not None:
@@ -126,20 +151,24 @@ class Randomizer:
             if remove:
                 item_pool[item] -= remove
                 need_to_remove -= remove
-        self.__ensureRupees(item_pool)
+        self.__ensureRupees(item_pool, settings)
         return item_pool
 
-    def __ensureRupees(self, item_pool: Dict[str, int]) -> None:
+    def __ensureRupees(self, item_pool: Dict[str, int], settings: Settings) -> None:
         """Enough rupees in the pool for every purchase of the logic (its BUY requirements), so a seed never needs
-        rupee farming: smaller rupees become bigger ones, then junk becomes 500 rupees (LoZR)."""
+        rupee farming, and in Casual for what the rupoors take too: smaller rupees become bigger ones, then junk
+        becomes 500 rupees (LoZR)."""
         needed = 100 + sum(rupeeCost(req) for location in self.__logic.location_list for target, req in location.connections)
+        if settings.logic == 'casual':
+            needed += sum(RUPOORS[item] * count for item, count in item_pool.items() if item in RUPOORS and count > 0)
+        # (with wallets a rupee counts for no more than the small wallet holds: itempool.rupeeValue)
         steps = [RUPEES_20, RUPEES_50, RUPEES_100, RUPEES_200, RUPEES_500]
 
         def total() -> int:
-            return sum(int(item[7:]) * count for item, count in item_pool.items() if item.startswith("RUPEES_") and count > 0)
+            return sum(itempool.rupeeValue(item, settings.wallets) * count for item, count in item_pool.items() if item.startswith("RUPEES_") and count > 0)
         while total() < needed:
             for small, big in zip(steps, steps[1:]):
-                if item_pool.get(small, 0) > 0:
+                if item_pool.get(small, 0) > 0 and itempool.rupeeValue(big, settings.wallets) > itempool.rupeeValue(small, settings.wallets):
                     item_pool[small] -= 1
                     item_pool[big] = item_pool.get(big, 0) + 1
                     break
@@ -153,9 +182,30 @@ class Randomizer:
                     return  # (no junk left: the logic will find the purchases it cannot afford)
 
 
+COLLECTED_ITEMS = (SEASHELL, GOLD_LEAF, TRIFORCE_PIECE)  # items that do something only by their count
+
+
+def collectedNeeds(logic: logic.main.Logic) -> Dict[str, int]:
+    """{item: the most of it any requirement counts}, for COLLECTED_ITEMS."""
+    from logic.requirements import AND, OR, COUNT
+    needs: Dict[str, int] = {}
+    def walk(req) -> None:
+        if isinstance(req, COUNT):
+            if req._COUNT__item in COLLECTED_ITEMS:
+                needs[req._COUNT__item] = max(needs.get(req._COUNT__item, 0), req._COUNT__amount)
+        elif isinstance(req, (AND, OR)):
+            for child in getattr(req, "_%s__children" % type(req).__name__):
+                walk(child)
+    for location in logic.location_list:
+        for target, req in location.connections:
+            walk(req)
+    return needs
+
+
 class ItemPlacer:
     def __init__(self, logic: logic.main.Logic, accessibility: str) -> None:
         self._logic = logic
+        self._collected_needs = collectedNeeds(logic)
         self._item_pool: Dict[str, int] = {}
         self._spots: List[locations.itemInfo.ItemInfo] = []
         self._accessibility: str = accessibility
@@ -182,6 +232,53 @@ class ItemPlacer:
 
     def run(self, rnd: random.Random) -> None:
         raise NotImplementedError()
+
+    def completableWithPool(self, verbose: bool = False) -> bool:
+        """With the items still to place (and the placed ones), the goal or every check can be reached."""
+        e = explorer.Explorer()
+        for item_pool_item, count in self._item_pool.items():
+            e.addItem(item_pool_item, count)
+        e.visit(self._logic.start)
+
+        if self._accessibility == "goal":
+            return self._logic.windfish in e.getAccessableLocations() and self.collectedItemsReachable()
+        accessible = set(e.getAccessableLocations())
+        missing = [loc for loc in self._logic.check_locations if loc not in accessible]
+        if not missing and not self.collectedItemsReachable():
+            if verbose:
+                print("Not enough reachable spots left for the seashells, leaves or triforce pieces")
+            return False
+        if missing:
+            if verbose:
+                for loc in missing:
+                    print("Cannot access: ", loc.items, loc)
+                    for target, req in loc.connections:
+                        print(f"  {target} {req}")
+                print("Not all locations are accessible anymore with the full item pool")
+            return False
+        return True
+
+    def collectedItemsReachable(self) -> bool:
+        """Seashells, golden leaves and triforce pieces only count together: the explorer above is simply given the
+        ones still to place, and finds what they open (the mansion, Richard, the goal) open. As many as those need must
+        be placed, or still fit in empty spots, where they are reachable without them."""
+        counted = [item for item in self._collected_needs if self._item_pool.get(item)]
+        if not counted:
+            return True
+        e = explorer.Explorer()
+        for item, count in self._item_pool.items():
+            if item not in counted:
+                e.addItem(item, count)
+        e.visit(self._logic.start)
+        reachable = [spot for loc in e.getAccessableLocations() for spot in loc.items]
+        spots = set(self._spots)
+        free = [spot for spot in reachable if spot.item is None and spot in spots]
+        for item in counted:
+            placed = sum(spot.item == item for spot in reachable)
+            wanted = min(self._collected_needs[item] - placed, self._item_pool[item])
+            if wanted > 0 and sum(item in spot.getOptions() for spot in free) < wanted:
+                return False
+        return True
 
     def hasNewPlacesToExplore(self) -> bool:
         e = explorer.Explorer()
@@ -279,19 +376,31 @@ class RandomItemPlacer(ItemPlacer):
             raise Error("World is not completable")
 
         # Place keys that are restricted to their dungeon first to avoid running out of valid spots
-        dungeon_keys = []
-        if self.owl_statue_setting in {'both', 'dungeon'} and self.dungeon_beaks_setting != 'keysanity':
-            dungeon_keys += [item for item in self.getItemListWithMultiplicity() if item.startswith("STONE_BEAK")]
+        # The small keys first: a nightmare key or a beak placed first can take the last spot in front of a key door
+        groups = []
         if self.dungeon_keys_setting != 'keysanity':
-            dungeon_keys += [item for item in self.getItemListWithMultiplicity() if item.startswith("KEY")]
+            groups.append([item for item in self.getItemListWithMultiplicity() if item.startswith("KEY")])
         if self.nightmare_keys_setting != 'keysanity':
-            dungeon_keys += [item for item in self.getItemListWithMultiplicity() if item.startswith("NIGHTMARE_KEY")]
-        rnd.shuffle(dungeon_keys)
+            groups.append([item for item in self.getItemListWithMultiplicity() if item.startswith("NIGHTMARE_KEY")])
+        if self.owl_statue_setting in {'both', 'dungeon'} and self.dungeon_beaks_setting != 'keysanity':
+            groups.append([item for item in self.getItemListWithMultiplicity() if item.startswith("STONE_BEAK")])
+        dungeon_keys = []
+        for group in groups:
+            rnd.shuffle(group)
+            dungeon_keys += group
 
         # Then fill the spots that only take a few kinds of items (important-only shop items with shopsanity). Placed at random
         # with everything else, those items are usually gone before a shop spot comes up, and the attempt fails.
         restricted_spots = [spot for spot in self._spots if type(spot).__name__ == "ShopItem" and spot.OPTIONS is getattr(spot, "IMPORTANT_OPTIONS", None)]
         rnd.shuffle(restricted_spots)
+
+        # Then the rupoors, the biggest first: each one found takes rupees the shops need (Casual can't farm them back).
+        # Left to the end, only the early spots remain, where any rupoor leaves a shop unaffordable. Then the rupees,
+        # the biggest first: the purchases before a weapon to farm with (any, in Casual) need the ones found; left to
+        # the end, only spots behind the purchases they pay for remain
+        rupoors = sorted((item for item in self.getItemListWithMultiplicity() if item in RUPOORS), key=lambda item: -RUPOORS[item])
+        rupoors += sorted((item for item in self.getItemListWithMultiplicity() if item.startswith("RUPEES_")),
+                          key=lambda item: -int(item[7:]))
 
         bail_counter = 0
         total = max(1, sum(self._item_pool.values()))
@@ -299,10 +408,17 @@ class RandomItemPlacer(ItemPlacer):
             progress.report(10 + 50 * (total - sum(self._item_pool.values())) / total, "Placing items")
             assert sum(self._item_pool.values()) == len(self._spots)
             if dungeon_keys:
-                success = self.placeSpecificItem(dungeon_keys[0], rnd)
+                success = self.placeSpecificItem(dungeon_keys[0], rnd) or self.__placeSpecificInAnySpot(dungeon_keys[0], rnd)
                 if success:
                     dungeon_keys.pop(0)
+            elif rupoors:
+                success = self.placeSpecificItem(rupoors[0], rnd) or self.__placeSpecificInAnySpot(rupoors[0], rnd)
+                if success:
+                    rupoors.pop(0)
             elif restricted_spots:
+                if restricted_spots[0] not in self._spots:  # (a rupee or rupoor went there already)
+                    restricted_spots.pop(0)
+                    continue
                 success = self.__placeInSpot(restricted_spots[0], rnd)
                 if success:
                     restricted_spots.pop(0)
@@ -312,11 +428,26 @@ class RandomItemPlacer(ItemPlacer):
                 bail_counter += 1
                 if bail_counter > 10:
                     # Random picks keep failing; before throwing the whole world away, try every open spot once.
-                    if dungeon_keys or restricted_spots or not self.__placeInAnySpot(rnd):
+                    if dungeon_keys or rupoors or restricted_spots or not self.__placeInAnySpot(rnd):
                         raise Error("Failed to place an item for a bunch of retries")
                     bail_counter = 0
             else:
                 bail_counter = 0
+
+    def __placeSpecificInAnySpot(self, item: str, rnd: random.Random) -> bool:
+        # (a random spot failed: try each one it can go to before giving up)
+        spots = [spot for spot in self._spots if item in spot.getOptions()]
+        rnd.shuffle(spots)
+        for spot in spots:
+            spot.item = item
+            self.removeItem(item)
+            self.removeSpot(spot)
+            if self.logicStillValid():
+                return True
+            spot.item = None
+            self.addItem(item)
+            self.addSpot(spot)
+        return False
 
     def __placeInAnySpot(self, rnd: random.Random) -> bool:
         spots = self._spots.copy()
@@ -397,24 +528,7 @@ class RandomItemPlacer(ItemPlacer):
             return False
 
         # Finally, check if the logic still makes everything accessible when we have all the items.
-        e = explorer.Explorer()
-        for item_pool_item, count in self._item_pool.items():
-            e.addItem(item_pool_item, count)
-        e.visit(self._logic.start)
-
-        if self._accessibility == "goal":
-            return self._logic.windfish in e.getAccessableLocations()
-        else:
-            if len(e.getAccessableLocations()) != len(self._logic.location_list):
-                if verbose:
-                    for loc in self._logic.location_list:
-                        if loc not in e.getAccessableLocations():
-                            print("Cannot access: ", loc.items, loc)
-                            for target, req in loc.connections:
-                                print(f"  {target} {req}")
-                    print("Not all locations are accessible anymore with the full item pool")
-                return False
-        return True
+        return self.completableWithPool(verbose)
 
 
 class NoLogicItemPlacer(RandomItemPlacer):
@@ -440,11 +554,32 @@ class ForwardItemPlacer(ItemPlacer):
         self.__verbose = verbose
 
     def run(self, rnd: random.Random) -> None:
-        assert self.canStillPlaceItemPool(), "Sanity check failed %s" % (self.canStillPlaceItemPool())
+        if not self.canStillPlaceItemPool() or not self.completableWithPool():
+            # (as RandomItemPlacer: an item with no spot it can go to, e.g. a dungeon's items more than its spots, or
+            # a place no item in the pool opens)
+            raise Error("World is not completable")
         if sum(self._item_pool.values()) != len(self._spots):
             for k, v in sorted(self._item_pool.items()):
                 print(k, v)
         assert sum(self._item_pool.values()) == len(self._spots), "%d != %d" % (sum(self._item_pool.values()), len(self._spots))
+        # The shop spots that take only important items first (as RandomItemPlacer), checked as it does: going forward,
+        # the important items are used up on the way before the shops open
+        restricted_spots = [spot for spot in self._spots if type(spot).__name__ == "ShopItem" and spot.OPTIONS is getattr(spot, "IMPORTANT_OPTIONS", None)]
+        rnd.shuffle(restricted_spots)
+        for spot in restricted_spots:
+            options = sorted(item for item in spot.getOptions() if item in self._item_pool)
+            rnd.shuffle(options)
+            for item in options:
+                spot.item = item
+                self.removeItem(item)
+                self.removeSpot(spot)
+                if self.canStillPlaceItemPool() and self.completableWithPool():
+                    break
+                spot.item = None
+                self.addItem(item)
+                self.addSpot(spot)
+            else:
+                raise Error("Failed to place an item for a bunch of retries")
         bail_counter = 0
         total = max(1, sum(self._item_pool.values()))
         while self._item_pool:
@@ -489,6 +624,21 @@ class ForwardItemPlacer(ItemPlacer):
 
         if self.__verbose:
             print("Locations left: %d Considering now %d for %d items" % (len(self._spots), len(spots), len(req_items)))
+        # An item with no spot to spare (traps: they do not go everywhere) takes an open spot of its own now: any other
+        # item put there would leave it one spot short
+        fits: Dict[str, int] = {}
+        for spot in self._spots:
+            for option in spot.getOptions():
+                fits[option] = fits.get(option, 0) + 1
+        tight = [pool_item for pool_item, count in self._item_pool.items() if fits.get(pool_item, 0) <= count]
+        tight = [pool_item for pool_item in tight if any(pool_item in spot.getOptions() for spot in spots)]
+        if tight:
+            req_items = sorted(tight)
+        if not self.__start_spots_filled:  # (the start spot first: with an item it takes)
+            takes = [item for item in req_items if any(item in spot.getOptions() for spot in spots)]
+            req_items = takes or sorted(set(item for spot in spots for item in spot.getOptions() if item in self._item_pool))
+            if not req_items:
+                return False
         item = self._chooseItem(rnd, req_items)
         spots = [spot for spot in spots if item in spot.getOptions()]
         spots.sort(key=lambda spot: spot.nameId)
@@ -498,7 +648,8 @@ class ForwardItemPlacer(ItemPlacer):
 
         spot.item = item
         if self._accessibility != "goal" or self._logic.windfish not in e.getAccessableLocations():
-            if e.getRequiredItemsForNextLocations() and not self.hasNewPlacesToExplore():
+            # (the last item: no spot left to open, and none needed)
+            if len(self._spots) > 1 and e.getRequiredItemsForNextLocations() and not self.hasNewPlacesToExplore():
                 spot.item = None
                 return False
         self.removeItem(spot.item)

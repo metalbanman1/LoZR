@@ -105,11 +105,11 @@ PotSpawn:
     ld   hl, $C3B0              ; wEntitiesSpriteVariantTable: the item
     add  hl, de
     ld   [hl], a
-    ld   hl, $C340              ; wEntitiesPhysicsFlagsTable: 2 sprites for a large item (as RenderDroppedKey)
+    ld   hl, $C340              ; wEntitiesPhysicsFlagsTable: 2 sprites for a large item or a trap (as RenderDroppedKey)
     add  hl, de
-    and  $80
+    cp   $67
     ld   a, [hl]
-    jr   z, .single
+    jr   c, .single
     and  $F8
     or   $02
     jr   .flags
@@ -215,9 +215,14 @@ PotBit:
     # wC11A (written by the game, never read); it looks for a check there and does what the trampoline did
     rom.patch(0x00, 0x2178, ASM("ld a, $14\nld [$2100], a\ncall $5526\njp $081D"),
               ASM("ld a, e\nld [$C11A], a\nld a, $28\nrst 8\njp $081D"), fill_nop=True)
-    # The end of SaveGameToFile: PotSave (rst 8 $29)
-    rom.patch(0x01, 0x1E5C, ASM("call $27D0\nld a, [$DC0D]\ncall $27D0\nldi [hl], a\nret"),
-              ASM("ld a, [$DC0D]\ncall $27D0\nldi [hl], a\nld a, $29\nrst 8\nret"), fill_nop=True)
+    # The end of SaveGameToFile: PotSave (rst 8 $29). Not with the 5 hit challenge (patches/health.py
+    # limitHitChallange): the game saves nothing but the death count, so the spots taken are not saved either
+    save_end = binascii.unhexlify(ASM("call $27D0\nld a, [$DC0D]\ncall $27D0\nldi [hl], a\nret"))
+    if rom.banks[0x01][0x1E5C:0x1E5C + len(save_end)] == save_end:
+        rom.patch(0x01, 0x1E5C, ASM("call $27D0\nld a, [$DC0D]\ncall $27D0\nldi [hl], a\nret"),
+                  ASM("ld a, [$DC0D]\ncall $27D0\nldi [hl], a\nld a, $29\nrst 8\nret"), fill_nop=True)
+    else:
+        assert not any(rom.banks[0x01][0x1E5C:0x1E66]), "SaveGameToFile changed: %s" % rom.banks[0x01][0x1E5C:0x1E66].hex()
 
 
 def readPots(rom):

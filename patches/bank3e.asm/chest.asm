@@ -1,4 +1,36 @@
 RenderChestItem:
+#IF TRAPS
+    ; Traps look like an item Link does not own yet, or a refill once he has them all (patches/traps.py TrapLooks picks
+    ; them, one for each room & 7). A rupoor out of a chest shows as what it is: black
+    ldh  a, [$FFF1]
+    cp   $67 ; TRAP_DAMAGE
+    jr   z, .trap
+    cp   $68 ; the rupoors: $68, $77-$7E
+    jr   z, .rupoor
+    sub  $77
+    cp   $08
+    jr   nc, .draw
+.rupoor:
+    ldh  a, [$FFEB] ; hActiveEntityType
+    cp   $07 ; ENTITY_CHEST_WITH_ITEM
+    jr   z, .draw
+.trap:
+    ldh  a, [$FFF1]
+    push af
+    call $27D0 ; EnableSRAM
+    ldh  a, [$FFF6] ; room
+    and  $07
+    or   LOW(TRAP_LOOKS)
+    ld   l, a
+    ld   h, HIGH(TRAP_LOOKS)
+    ld   a, [hl]
+    ldh  [$FFF1], a
+    call .draw
+    pop  af
+    ldh  [$FFF1], a
+    ret
+.draw:
+#ENDIF
     ldh  a, [$FFF1] ; active sprite
     and  $80
     jr   nz, .renderLargeItem
@@ -8,37 +40,6 @@ RenderChestItem:
     push bc
     call ChestSpriteOverride ; wallet.asm
     pop  bc
-    jr   c, .render
-    ldh  a, [$FFF1]
-    cp   $67 ; traps look like a different item in each room ($67-$68, the rupoors $77-$7E)
-    jr   c, .render
-    cp   $69
-    jr   c, .trap
-    cp   $77
-    jr   c, .render
-    cp   $7F
-    jr   nc, .render
-.trap:
-    push bc
-    add  a, a
-    ld   c, a
-    ld   b, $00
-    rl   b ; bc = item * 2, which the renderer adds to de
-    ldh  a, [$FFF6] ; room
-    and  $07
-    add  a, a
-    ld   e, a
-    ld   d, $00
-    ld   hl, TrapDisguises
-    add  hl, de
-    ld   a, l
-    sub  c
-    ld   e, a
-    ld   a, h
-    sbc  b
-    ld   d, a
-    pop  bc
-.render:
     call $3C77 ; RenderActiveEntitySprite
     ret
 
@@ -67,16 +68,6 @@ RenderChestItem:
     ld   a, $3e
     call $0AD2
     ret
-
-TrapDisguises:
-    db $84, $15 ; sword
-    db $8A, $14 ; hookshot
-    db $82, $1D ; feather
-    db $8C, $14 ; magic rod
-    db $98, $16 ; pegasus boots
-    db $82, $15 ; power bracelet
-    db $88, $14 ; bow
-    db $94, $15 ; flippers
 
 GiveItemFromChest:
     call IncreaseCheckCounter
@@ -925,19 +916,11 @@ ItemSpriteTable:
     db $9A, $1C        ; CHEST_STONE_BEAK
     db $9C, $1C        ; CHEST_NIGHTMARE_KEY
     db $9E, $1F        ; CHEST_SMALL_KEY
-#IF WALLETS
-    db $A6, $17        ; CHEST_RUPEES_50 (purple)
-    db $46, $19        ; CHEST_RUPEES_20 (orange)
-    db $30, $1B        ; CHEST_RUPEES_100 (pale)
-    db $A6, $14        ; CHEST_RUPEES_200 (gold)
-    db $48, $1C        ; CHEST_RUPEES_500 (black)
-#ELSE
-    db $A6, $15        ; CHEST_RUPEES_50 (normal blue)
-    db $30, $19        ; CHEST_RUPEES_20 (red)
-    db $30, $18        ; CHEST_RUPEES_100 (green)
-    db $30, $1A        ; CHEST_RUPEES_200 (yellow)
-    db $30, $1A        ; CHEST_RUPEES_500 (yellow)
-#ENDIF
+    db $4C, $1F        ; CHEST_RUPEES_50 (purple; the rupees' colors: patches/rupees.py)
+    db $46, $1A        ; CHEST_RUPEES_20 (red)
+    db $30, $1B        ; CHEST_RUPEES_100 (silver)
+    db $4C, $1C        ; CHEST_RUPEES_200 (yellow)
+    db $46, $19        ; CHEST_RUPEES_500 (orange)
     db $9E, $14        ; CHEST_SEASHELL
     db $FF, $18        ; CHEST_MESSAGE
     db $FF, $18        ; CHEST_GEL
@@ -987,15 +970,9 @@ ItemSpriteTable:
     db $9C, $1C        ; NIGHTMARE_KEY8
     db $9C, $1C        ; NIGHTMARE_KEY0
     db $86, $1C        ; Toadstool
-#IF WALLETS
-    db $A6, $17 ; $51 ; Rupees50 disguise
-    db $46, $19 ; $52 ; Rupees20 disguise
+    db $4C, $1F ; $51 ; Rupees50 disguise
+    db $46, $1A ; $52 ; Rupees20 disguise
     db $30, $1B ; $53 ; Rupees100 disguise
-#ELSE
-    db $A6, $15 ; $51 ; Rupees50 disguise
-    db $30, $19 ; $52 ; Rupees20 disguise
-    db $30, $18 ; $53 ; Rupees100 disguise
-#ENDIF
     db $9E, $14 ; $54 ; Seashell disguise
     db $A0, $14 ; $55 ; Medicine disguise
     db $80, $15 ; $56 ; Bomb disguise
@@ -1015,8 +992,8 @@ ItemSpriteTable:
     db $9E, $1D        ; KEYRING7
     db $9E, $1D        ; KEYRING8
     db $9E, $1D        ; KEYRING0
-    db $84, $15        ; TRAP_DAMAGE (drawn from TrapDisguises)
-    db $84, $15        ; TRAP_RUPEES
+    db $84, $15        ; TRAP_DAMAGE (drawn as another item: RenderChestItem)
+    db $48, $1C        ; TRAP_RUPEES (the rupoors: black)
     db $9C, $1D        ; BOSS_SOUL1 (the nightmare key, in another color)
     db $9C, $1D        ; BOSS_SOUL2
     db $9C, $1D        ; BOSS_SOUL3
@@ -1027,18 +1004,18 @@ ItemSpriteTable:
     db $9C, $1D        ; BOSS_SOUL8
     db $42, $1C        ; TRIFORCE_PIECE (tiles 42-43 in VRAM bank 1, patches/bank3f.py)
     db $44, $19        ; WALLET (drawn from WalletSprites, wallet.asm)
-    db $A6, $15        ; RUPEES_1 (blue)
-    db $46, $1A        ; RUPEES_5 (red, tiles 46-47 in VRAM bank 1, patches/wallets.py)
-    db $A6, $15        ; MAX_RUPEES (drawn from RainbowRupeeSprites)
+    db $46, $18        ; RUPEES_1 (green)
+    db $46, $1B        ; RUPEES_5 (blue)
+    db $46, $1C        ; MAX_RUPEES (gold)
     db $88, $17        ; SILVER_ARROWS (the bow, in white)
-    db $84, $15        ; RUPOOR_1 ($77-$7E: rupoors, drawn from TrapDisguises)
-    db $84, $15        ; RUPOOR_5
-    db $84, $15        ; RUPOOR_20
-    db $84, $15        ; RUPOOR_100
-    db $84, $15        ; RUPOOR_200
-    db $84, $15        ; RUPOOR_500
-    db $84, $15        ; RUPOOR_999
-    db $84, $15        ; RUPOOR_ALL
+    db $48, $1C        ; RUPOOR_1
+    db $48, $1C        ; RUPOOR_5
+    db $48, $1C        ; RUPOOR_20
+    db $48, $1C        ; RUPOOR_100
+    db $48, $1C        ; RUPOOR_200
+    db $48, $1C        ; RUPOOR_500
+    db $48, $1C        ; RUPOOR_999
+    db $48, $1C        ; RUPOOR_ALL
 
 LargeItemSpriteTable:
     db $AC, $02, $AC, $22 ; heart piece
@@ -1086,13 +1063,13 @@ ItemMessageTable:
 #ELSE
     db $A0, $A1, $A3, $A4, $A5, $E8, $A6, $A7, $A8, $A9, $AA, $AC, $AB, $AD, $AE, $C9
 #ENDIF
-    db $EF, $BE, $00, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
+    db $EF, $BE, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
     db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
     ; $40
     db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
     db $0F, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
     db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
-    db $C9, $C9, $C9, $C9, $C9, $C9, $00, $00, $00, $00, $00, $00, $00, $00, $00, $00
+    db $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9 ; ($76 silver arrows, $77-$7E rupoors)
     ; $80
     db $4F, $C8, $CA, $CB, $E2, $E3, $E4, $CC, $CD, $2A, $2B, $C9, $C9, $C9, $C9, $C9
     db $C9, $C9, $C9, $C9, $C9, $C9, $B8, $44, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
@@ -1118,11 +1095,11 @@ RenderHeartPiece:
     ldh  [$FFF1], a ; set currentEntitySpriteVariant
     call $3B0C ; SetEntitySpriteVariant
 
-    and  $80
     ld   hl, $C340
     add  hl, bc
+    cp   $67 ; the large items ($80 on) take 2 sprites, and the traps may ($67-$68, $77-$7E: as 10 arrows)
     ld   a, [hl]
-    jr   z, .singleSprite
+    jr   c, .singleSprite
     ; We potentially need to fix the physics flags table to allocate 2 sprites for us
     and  $F8
     or   $02
@@ -1206,6 +1183,10 @@ ItemMessageDungeonItem:
     cp   $5E ; key rings, traps, boss souls and triforce pieces
     ret  c
     cp   $72
+    jr   c, .show
+    cp   $77 ; the other rupoors
+    ret  c
+    cp   $7F
     ret  nc
 .show:
     jp   ItemMessage
@@ -1231,8 +1212,8 @@ HandleSeashellMansionItem:
 .giveItem:
     ldh  [$FFF1], a
     push bc
+    call GiveItemFromChest ; (first: messages tell what it did, as the wallet's or a rupoor's)
     call ItemMessage
-    call GiveItemFromChest
     ; For player convenience, check if another reward is available
     pop  af
     cp   $05

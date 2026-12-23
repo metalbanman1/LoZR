@@ -28,6 +28,17 @@ async function loadPyodideAndPackages() {
 let pyodideReadyPromise = loadPyodideAndPackages();
 
 self.onmessage = async (event) => {
+    if (event.data.type == "check") {
+        // The settings check under the Randomize button (settingsCheck.py): what will be changed, what won't generate
+        try {
+            await pyodideReadyPromise;
+            if (!self.pycheck) self.pycheck = self.pyodide.pyimport("settingsCheck");
+            self.postMessage({type: "check", short: event.data.short, result: JSON.parse(self.pycheck.check(event.data.short))});
+        } catch (error) {
+            console.log("Settings check failed: " + error);
+        }
+        return;
+    }
     try {
         await pyodideReadyPromise;
     } catch (error) {

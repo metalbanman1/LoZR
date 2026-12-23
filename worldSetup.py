@@ -90,13 +90,22 @@ class WorldSetup:
         return entrances
 
     def _swapEntrances(self, a, b):
-        # Two two two-way entrances to connect disconnecting islands
+        # Two two two-way entrances to connect disconnecting islands: a and b swap their partners. An entrance that
+        # leads to itself (wild mode can pair a door with itself) has no partner to give: it pairs with the other's,
+        # and the other leads to itself (every pair stays two-way)
         assert self.keep_two_way
-        temp = self.entrance_mapping[a]
-        self.entrance_mapping[a] = self.entrance_mapping[b]
-        self.entrance_mapping[b] = temp
-        self.entrance_mapping[self.entrance_mapping[a]] = a
-        self.entrance_mapping[self.entrance_mapping[b]] = b
+        pa, pb = self.entrance_mapping[a], self.entrance_mapping[b]
+        if pa == a and pb == b:
+            pairs = [(a, b)]
+        elif pa == a:
+            pairs = [(a, pb), (b, b)]
+        elif pb == b:
+            pairs = [(b, pa), (a, a)]
+        else:
+            pairs = [(a, pb), (b, pa)]
+        for x, y in pairs:
+            self.entrance_mapping[x] = y
+            self.entrance_mapping[y] = x
 
     def _injectEntrance(self, source, target):
         # Inject an entrance into a chain of entrances with decoupled mode
@@ -190,7 +199,9 @@ class WorldSetup:
             main = rnd.choice(mains)
 
             if self.inside_to_outside:
-                if island.endswith(":inside") != main.endswith(":inside"):
+                # a swap of partners keeps the kinds when both doors are of one kind (inside or outside); an injection
+                # (main leads to island) needs one of each
+                if (island.endswith(":inside") == main.endswith(":inside")) != self.keep_two_way:
                     continue
 
             if not self.one_on_one:
@@ -362,6 +373,8 @@ def pickPots(settings, rnd):
         from locations.indoorSpots import INDOOR_SPOTS
         by_room = {}
         for room, x, y, kind, near in INDOOR_SPOTS:
+            if kind == "bush" and settings.bowwow != "normal":
+                continue  # (the cave bushes are $DD objects, which the BowWow modes take away: patches/bowwow.py)
             by_room.setdefault(room, []).append((room, x, y, None, kind))
         for room in sorted(by_room):
             groups.append((settings.cavesanity, by_room[room]))

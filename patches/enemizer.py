@@ -261,17 +261,18 @@ def roomTiers(rom, logic):
     if not overworld:
         overworld = [(room, sphere) for room, sphere in by_room.items() if room < 0x100]
     values = {}
-    for room in range(0x100):  # overworld: the earliest entrance within 1 screen (else the nearest)
-        dist = lambda r: abs((r & 0x0F) - (room & 0x0F)) + abs((r >> 4) - (room >> 4))
+    for room in range(0x100 if overworld else 0):  # overworld: the earliest entrance within 1 screen (else the
+        dist = lambda r: abs((r & 0x0F) - (room & 0x0F)) + abs((r >> 4) - (room >> 4))  # nearest). (None: a chain)
         near = [s for r, s in overworld if dist(r) <= 1]
         if not near:
             nearest = min(dist(r) for r, s in overworld)
             near = [s for r, s in overworld if dist(r) == nearest]
         values[room] = min(near)
-    ranked = sorted(values.values())  # thirds of the screens: weak, medium, strong
-    ow_low, ow_high = ranked[len(ranked) // 3], ranked[2 * len(ranked) // 3]
-    for room, value in values.items():
-        result[room] = WEAK if value < ow_low else (MEDIUM if value < ow_high else STRONG)
+    if values:
+        ranked = sorted(values.values())  # thirds of the screens: weak, medium, strong
+        ow_low, ow_high = ranked[len(ranked) // 3], ranked[2 * len(ranked) // 3]
+        for room, value in values.items():
+            result[room] = WEAK if value < ow_low else (MEDIUM if value < ow_high else STRONG)
     dungeons = {}
     for room, dungeon in dungeonRooms(rom).items():
         dungeons.setdefault(dungeon, []).append(room)

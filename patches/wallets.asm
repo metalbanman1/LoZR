@@ -1,6 +1,7 @@
 ; Wallets (patches/wallets.py): the code in bank $38, reached from bank $3E (wallet.asm WalletFar) by the jump
 ; table at the start. wWallet ($DB59, saved, unused by the game): 0 no wallet (holds 0), 1 small (99), 2 large (999),
-; 3 tycoon (9999). Rupee counts of 1000 and more show as 4 narrow digits in 3 tiles of VRAM bank 1 ($D8-$DA).
+; 3 tycoon (9999). Rupee counts of 1000 and more show as 4 narrow digits in 3 tiles of VRAM bank 1 ($F4-$F6, which nothing else uses:
+; the enemy star has $D8-$E3, patches/enemydrops.py).
 
     jp   RupeesDigits       ; +0
     jp   RupeeCap           ; +3
@@ -13,10 +14,10 @@
 wWallet         := $DB59
 wRupeeHigh      := $DB5D    ; BCD
 wRupeeLow       := $DB5E
-wRupeeUpload    := $DEF5    ; bit 0: tiles $D8-$D9 to upload, bit 1: tile $DA and the attributes, bit 2: back to 3 digits,
+wRupeeUpload    := $DEF5    ; bit 0: tiles $F4-$F5 to upload, bit 1: tile $F6 and the attributes, bit 2: back to 3 digits,
                             ; bit 7: the HUD shows 4 digits
 wRupeeDigits    := $DEF6    ; 4 bytes: digit * 8 (thousands first)
-RUPEE_TILE      := $D8
+RUPEE_TILE      := $F4
 RUPEE_HUD       := $9C2A
 
 ; from UpdateRupeesCount (02:625C): the count went up, keep it in the wallet
@@ -155,9 +156,9 @@ RupeeTick:
 .tiles:
     res  0, a
     ld   [wRupeeUpload], a
-    ld   a, $8D
+    ld   a, $8F
     ldi  [hl], a
-    ld   a, $80              ; $8D80: tile $D8
+    ld   a, $40              ; $8F40: tile $F4 (RUPEE_TILE)
     ldi  [hl], a
     ld   a, 32 - 1
     ldi  [hl], a
@@ -172,9 +173,9 @@ RupeeTick:
 .lastTile:
     and  $80
     ld   [wRupeeUpload], a
-    ld   a, $8D
+    ld   a, $8F
     ldi  [hl], a
-    ld   a, $A0              ; $8DA0: tile $DA
+    ld   a, $60              ; $8F60: tile $F6
     ldi  [hl], a
     ld   a, 16 - 1
     ldi  [hl], a
@@ -393,11 +394,11 @@ DroppedRupeeRender:
     ld   e, l
     jp   $3C77              ; RenderActiveEntitySprite
 
-DropRupeeSprites:
-    db   $A6, $15           ; 1: blue
-    db   $46, $1A           ; 5: red
-    db   $46, $19           ; 20: orange
-    db   $A6, $15
+DropRupeeSprites:           ; (their colors: patches/rupees.py)
+    db   $46, $18           ; 1: green
+    db   $46, $1B           ; 5: blue
+    db   $46, $1A           ; 20: red
+    db   $46, $18
 
 ; picking up a dropped rupee (03:64BF)
 DroppedRupeePick:

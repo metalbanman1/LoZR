@@ -195,6 +195,12 @@ class Logic:
         self.__location_set = set()
         self.__recursiveFindAll(self.start)
         del self.__location_set
+        # What accessibility "all" needs reached: every location that holds a check, and the Wind Fish. A location of
+        # events only that nothing reaches (one that needs an item this world does not have: the D7 switch hit with
+        # the boomerang, when the boomerang stays in its own trade) is an event that never happens; whatever needs
+        # it is still checked, by its own locations.
+        self.check_locations = [location for location in self.location_list if location is self.windfish
+                                or any(not isinstance(ii, KeyLocation) for ii in location.items)]
 
         for ii in self.iteminfo_list:
             ii.configure(configuration_options)

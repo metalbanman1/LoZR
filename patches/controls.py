@@ -49,6 +49,13 @@ def setConstants(settings):
     assembler.const("FREE_CAMERA_HI", FC_ADDR >> 8)
     assembler.const("FREE_CAMERA_LO", FC_ADDR & 0xFF)
     assembler.const("FREE_CAMERA_FA", FC_ADDR + 3)
+    from patches import banks
+    assembler.const("WARP_LOG_BANK", banks.WARP_LOG)  # patches/warplog.py
+    assembler.const("ITEM_NAMES_BANK", banks.ITEM_NAMES)  # patches/bank3e.asm/itemnames.asm
+    assembler.const("GOAL_MIX_BANK", banks.GOAL_MIX)  # patches/bank3e.asm/goalmixcount.asm
+    assembler.const("BOSS_SOULS_BANK", banks.BOSS_SOULS)  # patches/bank3e.asm/bosssoulcheck.asm
+    assembler.const("SOLVED_JINGLE_BANK", banks.SOLVED_JINGLE)  # patches/bank3e.asm/solvedjingle.asm
+    assembler.const("PAUSE_SCREEN_BANK", banks.PAUSE_SCREEN)  # patches/bank3e.asm/pausescreen.asm
     from locations.items import TRIFORCE_PIECES_NEEDED
     # Triforce hunt: the pieces needed to win, in BCD (0: off)
     assembler.const("TRIFORCE_HUNT", int(str(TRIFORCE_PIECES_NEEDED), 16) if settings.goal == "triforce" else 0)
@@ -96,8 +103,9 @@ def addControls(rom, settings):
 
     addFarCall37(rom)
 
-    # ReadJoypadState: replace the joypad reading with the controls code.
-    rom.patch(0x00, 0x2852, 0x2887, ASM("""
+    # ReadJoypadState: replace the joypad reading with the controls code. Its ret at 00:2886 stays: the jr at 00:2822
+    # (taken while the room scrolls) lands there.
+    rom.patch(0x00, 0x2852, 0x2886, ASM("""
         ld   hl, $%04X
         call $%04X
         ret

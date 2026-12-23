@@ -121,9 +121,12 @@ EnemyRoom:
 #ENDIF
     ret
 
-; rst 8 $2D, from the end of the sprite renderers (00:3C69, 00:3D47: callsb func_015_795D); bc: the entity, its
-; sprites from wOAMNextAvailableSlot on. EnemyDraw in ENEMY_BANK (a marked enemy's glow and marker), then func_015_795D
+; rst 8 $2D, from the end of the sprite renderers (00:3C63, 00:3D43: callsb func_015_795D); c: the entity, its
+; sprites from wOAMNextAvailableSlot on, b: the low byte of the renderer's end (patches/enemydrops.py). EnemyDraw in
+; ENEMY_BANK (a marked enemy's glow and marker; e: that end), then func_015_795D
 EnemyDraw:
+    ld   e, b
+    ld   b, $00
 #IF ENEMY_DRAW
     ld   a, ENEMY_BANK
     ld   [$DE01], a

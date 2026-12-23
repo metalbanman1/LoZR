@@ -14,6 +14,7 @@ import patches.spotcolors
 import patches.enemydrops
 import patches.traps
 import patches.bootsbreak
+import patches.pausescreen
 import patches.bosssouls
 import patches.swords
 import patches.dungeon
@@ -42,6 +43,7 @@ import patches.owl
 import patches.bank3e
 import patches.bank3f
 import patches.wallets
+import patches.rupees
 import patches.inventory
 import patches.controls
 import patches.witch
@@ -108,6 +110,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     assembler.const("INV_SIZE", 16)
     patches.controls.setConstants(settings)
     patches.wallets.setConstants(settings)
+    patches.rupees.setConstants()
     patches.traps.setConstants(settings)
     patches.hearts.setConstants(settings)
 
@@ -162,6 +165,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.enemies.enemyQoL(rom)
     patches.bank3e.addBank3E(rom, seed, settings)
     patches.bank3f.addBank3F(rom)
+    patches.rupees.addRupeeColors(rom)
     if settings.wallets:
         patches.wallets.addWallets(rom)
     patches.core.removeGhost(rom)
@@ -199,6 +203,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     if settings.owlstatues in ("overworld", "both"):
         patches.owl.upgradeOverworldOwlStatues(rom)
     patches.goldenLeaf.fixGoldenLeaf(rom)
+    patches.pausescreen.addPauseScreen(rom)  # (after fixGoldenLeaf: its count code; after gfxMod: the instruments)
     patches.heartPiece.fixHeartPiece(rom)
     patches.seashell.fixSeashell(rom)
     patches.instrument.fixInstruments(rom)
@@ -265,6 +270,11 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.music.importMusic(rom, rnd, 'ffa')
     if settings.noflash:
         patches.aesthetics.removeFlashingLights(rom)
+    patches.core.scrollInVBlank(rom)
+    patches.core.fasterManboWarp(rom)
+    patches.core.quietSolvedRooms(rom)
+    patches.core.safePaletteCopy(rom)
+    patches.core.paletteSnapshots(rom)
     if settings.hardmode == "oracle":
         patches.hardMode.oracleMode(rom)
     elif settings.hardmode == "hero":
@@ -378,7 +388,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     if world_setup.goal == "raft":
         patches.goal.setRaftGoal(rom)
     elif world_setup.goal in ("bingo", "bingo-double", "bingo-triple", "bingo-full"):
-        patches.bingo.setBingoGoal(rom, world_setup.bingo_goals, world_setup.goal)
+        patches.bingo.setBingoGoal(rom, world_setup.bingo_goals, world_setup.goal, game_map=settings.overworld in ("normal", "nodungeons"))
     elif world_setup.goal == "maze":
         patches.maze.patchMaze(rom, world_setup.sign_maze[0], world_setup.sign_maze[1])
     elif world_setup.goal == "seashells":
@@ -430,10 +440,12 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     if settings.chestcolors:
         chest_entries = patches.chestcolors.chestColors(rom, item_list)
     spot_colors = {kind: color for kind, color in (("pot", settings.potcolor), ("bush", settings.bushcolor), ("rock", settings.rockcolor)) if color != "off"}
+    spot_plan = {}
     if logic.world_setup.pots and spot_colors:  # (after the chest colors: their palettes are taken)
-        patches.spotcolors.spotColors(rom, logic.world_setup.pots, spot_colors, chest_entries)
+        spot_plan = patches.spotcolors.spotColors(rom, logic.world_setup.pots, spot_colors, chest_entries)
     if settings.traps:
         patches.traps.addTraps(rom, settings)
+        patches.traps.addTrapLooks(rom, item_list, seed)
     if settings.bootsbreak:
         patches.bootsbreak.addBootsBreak(rom)
     if settings.layeredhearts:
@@ -445,7 +457,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     if settings.music == 'msu':  # after the enemies are placed: the caves without enemies
         patches.music.writeMusicPackTable(rom)
     if settings.freecamera:  # last: it copies the final overworld rooms
-        patches.freecamera.addFreeCamera(rom)
+        patches.freecamera.addFreeCamera(rom, check_colors=(spot_plan, logic.world_setup.pots or [], chest_entries))
     progress.report(95, "Finishing the ROM")
     for pymod in pymods:
         pymod.postPatch(rom)

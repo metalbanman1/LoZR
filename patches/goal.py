@@ -375,4 +375,4 @@ def setMixGoal(rom, settings, bingo_goals):
         re.entities = [(4, 4, 0x35)]
         re.store(rom)
     if settings.mix_bingo:
-        patches.bingo.setBingoGoal(rom, bingo_goals, settings.mix_bingo, mixed=True)
+        patches.bingo.setBingoGoal(rom, bingo_goals, settings.mix_bingo, mixed=True, game_map=settings.overworld in ("normal", "nodungeons"))

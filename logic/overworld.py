@@ -842,6 +842,10 @@ class DungeonChain:
         dungeon.final_room.items = [i for i in dungeon.final_room.items if not isinstance(i, Instrument)]
         dungeon.final_room.items = [i for i in dungeon.final_room.items if not isinstance(i, TunicFairy)]
 
+    def endChain(self):
+        # The last room leads into the egg (patches/dungeon.py patchDungeonChain: the chain ends with "egg")
+        self.__end.connect(self.nightmare, None, back=False)
+
 
 class ALttP:
     def __init__(self, options, world_setup, r):

@@ -300,6 +300,7 @@ function updateGfxModImage() {
 function updateSettingsString(filter_function) {
     var sss = generateSettingsString(filter_function);
     document.location.hash = sss.replace(/%/g, "%25"); // (decodeSettingsHash reads it back)
+    if (ID("settingscheck")) scheduleSettingsCheck();
     return sss;
 }
 
@@ -638,12 +639,42 @@ async function startRomGeneration()
     await postToWorker(data);
 }
 
+// The settings check (settingsCheck.py, in the worker): red text under the Randomize button when no seed can be made
+// with the settings, and the settings that will be changed. Run a moment after the last change.
+var checkTimer = null;
+function scheduleSettingsCheck()
+{
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(function () { postToWorker({type: "check", short: generateSettingsString()}); }, 500);
+}
+
+function showSettingsCheck(data)
+{
+    var box = ID("settingscheck");
+    if (!box || data.short != generateSettingsString()) return;  // (settings changed since: a newer check comes)
+    box.innerHTML = "";
+    data.result.errors.forEach(function (text) {
+        var line = document.createElement("div");
+        line.className = "checkerror";
+        line.textContent = text;
+        box.appendChild(line);
+    });
+    if (data.result.changes.length) {
+        var line = document.createElement("div");
+        line.className = "checkchange";
+        line.textContent = "Changed when generating: " + data.result.changes.join("; ") + ".";
+        box.appendChild(line);
+    }
+}
+
 async function postToWorker(data)
 {
     if (!worker) {
         worker = new Worker("js/worker.js");
         worker.onmessage = function(event) {
-            if (event.data.type == "done")
+            if (event.data.type == "check")
+                showSettingsCheck(event.data);
+            else if (event.data.type == "done")
                 seedComplete(event.data);
             else if (event.data.type == "stdout")
                 seedStdout(event.data.message);

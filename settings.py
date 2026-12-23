@@ -571,27 +571,53 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
                 result += setting.short_key + setting.getShortValue()
         return result
 
-    def validate(self):
+    def validate(self, quiet: bool = False):
+        self.adjustments = []  # the messages of the settings changed below (settingsCheck.py shows them)
+
+        def note(message: str) -> None:
+            if message not in self.adjustments:
+                self.adjustments.append(message)
+            if not quiet:
+                print("Warning: %s (setting adjusted automatically)" % message)
+
         def req(setting: str, value: str, message: str) -> None:
             if getattr(self, setting) != value:
-                print("Warning: %s (setting adjusted automatically)" % message)
+                note(message)
                 setattr(self, setting, value)
 
         def dis(setting: str, value: str, new_value: str, message: str) -> None:
             if getattr(self, setting) == value:
-                print("Warning: %s (setting adjusted automatically)" % message)
+                note(message)
                 setattr(self, setting, new_value)
 
         for key in ("potsanity", "bushsanity", "rocksanity", "cavesanity", "enemysanity"):
             if getattr(self, key) and self.overworld != "normal":
                 dis(key, getattr(self, key), "", "Pot, bush and rock checks need the normal overworld")
+        if self.overworld == "nodungeons":  # (fewer checks: no room for the pieces)
+            dis("goal", "triforce", "instruments", "No dungeons has no room for triforce pieces")
+            dis("mix_triforce", True, False, "No dungeons has no room for triforce pieces")
+            dis("itempool", "casual", "", "No dungeons has too few checks for the casual item pool's extra items")
+        if self.overworld == "dungeonchain":  # (its item pool is the chain's checks: no junk to make room with)
+            dis("swords4", True, False, "Dungeon chain has no room for the L3 and L4 swords")
+            dis("bosssouls", True, False, "Dungeon chain has no room for boss souls")
+            dis("wallets", "on", "", "Dungeon chain has no room for wallets")
+            dis("wallets", "nowallet", "", "Dungeon chain has no room for wallets")
+            dis("goal", "triforce", "instruments", "Dungeon chain has no room for triforce pieces")
+            dis("mix_triforce", True, False, "Dungeon chain has no room for triforce pieces")
+            dis("silverarrows", "on", "", "Dungeon chain has no room for the silver arrows")
+        if self.overworld in ("dungeondive", "dungeonchain"):  # (no seashells in their item pools)
+            dis("goal", "seashells", "instruments", "This overworld has no seashells")
+            if self.goal == "mix" and self.mix_seashells:
+                req("mix_seashells", "", "This overworld has no seashells")
+                if not (self.mix_instruments or self.mix_triforce or self.mix_bingo):
+                    req("mix_instruments", "8", "Mix and match goal: instruments in place of the seashells")
         if self.goal == "mix":
             if not (self.mix_instruments or self.mix_seashells or self.mix_triforce or self.mix_bingo):
                 raise ValueError("Mix and match goal: pick at least one goal")
             if self.overworld == "dungeonchain":
                 req("mix_end", "win", "Dungeon chain has no egg: the goals win right away")
         if self.goal in ("bingo", "bingo-double", "bingo-triple", "bingo-full") or (self.goal == "mix" and self.mix_bingo):
-            req("overworld", "normal", "Bingo goal does not work with dungeondive")
+            dis("overworld", "alttp", "normal", "Bingo needs the game's map: no ALttP overworld")
             req("accessibility", "all", "Bingo goal needs 'all' accessibility")
             dis("steal", "never", "default", "With bingo goal, stealing should be allowed")
             dis("boss", "random", "shuffle", "With bingo goal, bosses need to be on normal or shuffle")
@@ -601,15 +627,21 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
             dis("itempool", "pain", "", "Bingo goal does not work with path of pain item pool")
             dis("dungeon_maps", "removed", "", "Bingo goal needs maps/compasses")
         if self.goal == "maze":
-            req("overworld", "normal", "Maze goal does not work with dungeondive")
+            req("overworld", "normal", "The sign maze goal needs the normal overworld")
             req("accessibility", "all", "Maze goal needs 'all' accessibility")
         if self.itempool == "pain":
             req("heartpiece", True, "Path of pain removes heart pieces")
+        if self.overworld not in ("normal", "nodungeons"):  # (only their maps have the overworld's owl statues)
+            dis("owlstatues", "overworld", "", "This overworld has no owl statues")
+            dis("owlstatues", "both", "dungeon", "This overworld has no owl statues")
         if self.overworld == "dungeondive":
-            dis("owlstatues", "overworld", "", "Dungeon dive does not work with owl statues in overworld")
-            dis("owlstatues", "both", "dungeon", "Dungeon dive does not work with owl statues in overworld")
+            req("entranceshuffle", "none", "Dungeon dive has only the dungeons' doors: dungeon shuffle shuffles them")
+            req("randomstartlocation", False, "Dungeon dive has no overworld house to start in")
+            dis("bosssouls", True, False, "Dungeon dive has no room for boss souls")
+            dis("goal", "triforce", "instruments", "Dungeon dive has no room for triforce pieces")
+            dis("mix_triforce", True, False, "Dungeon dive has no room for triforce pieces")
             if (self.itempool == "pain") & (self.owlstatues == ""):
-                req("accessibility", "goal", "Dungeon dive does not leave enough rupees in itempool for all accessibility")
+                req("accessibility", "goal", "Dungeon dive with Path of pain has too few rupees for all accessibility")
         if self.overworld == "nodungeons":
             dis("owlstatues", "dungeon", "", "No dungeons does not work with owl statues in dungeons")
             dis("owlstatues", "both", "overworld", "No dungeons does not work with owl statues in dungeons")
@@ -619,8 +651,15 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
         if self.overworld == "alttp":
             req("tradequest", True, "ALttP overworld requires trade items")
         if self.overworld == "random":
-            self.goal = "instruments"  # Force 4 dungeon goal for random overworld right now.
-            self.goalcount = "4"
+            req("seashells", True, "Random overworld has no fixed seashell spots: its seashells are shuffled")
+            dis("itempool", "casual", "", "Random overworld has only some dungeons: no room for every dungeon's keys")
+            dis("itempool", "keyup", "", "Random overworld has only some dungeons: no room for every dungeon's keys")
+            bingo = self.goal in ("bingo", "bingo-double", "bingo-triple", "bingo-full") or (self.goal == "mix" and self.mix_bingo)
+            if not bingo:  # (4 dungeons on its map; bingo picks the goals it can do, patches/bingo.py NEEDS)
+                req("goal", "instruments", "Random overworld has a goal of 4 instruments")
+                req("goalcount", "4", "Random overworld has a goal of 4 instruments")
+            elif self.goal == "mix" and self.mix_instruments and int(self.mix_instruments) > 4:
+                req("mix_instruments", "4", "Random overworld has 4 dungeons: 4 instruments at most")
         if self.hpmode == '5hit':
             req("heartpiece", True, "5hit removes heart pieces")
 

@@ -19,11 +19,12 @@
 import binascii
 import math
 from assembler import ASM
+from patches import banks
 from roomEditor import RoomEditor
 import patches.freecamera
 from locations.pot import POT_BANK
 
-ENEMY_BANK = 0x7D
+ENEMY_BANK = banks.ENEMY_DROPS
 TABLE = 0x4800
 READBACK = 0x5A00
 ITEM_SPRITES = 0x7700  # (the item marker: copies of patches/bank3e.asm's sprite tables)
@@ -33,7 +34,6 @@ WALLET_SPRITES = 0x7910
 RAINBOW_SPRITES = 0x7918
 STAR_TILES = 0x7A80
 STAR_COLORS = 0x7BE0
-PAL5 = 0x7BE8
 MARKER = 0x7BFE
 GLOW_ON = 0x7BFF
 GLOW = 0x7C00
@@ -138,21 +138,19 @@ E_RMASK := $B600                ; per room (of the map group Link is in): its en
 E_RMINI := $B700                ; per room: bit 7 its miniboss holds a check, bit 6 it dropped it this visit
 E_RING := $B800                 ; the items (the item marker) of the last 16 rooms loaded: group, room, the
                                 ; miniboss's, load orders 0-7 (11 bytes each)
-GLOWS := $B550                  ; the glow's palette (0: none), the room it was borrowed in (2 bytes), its colors
+GLOWS := $B550                  ; the glow's palette (0: none)
 STARS := $B560                  ; the star's
 
 TABLE_ := TABLE__
 GLOW_ON := $7BFF
 TRAPS_ON := $7BFD
 MARKER := $7BFE                 ; 0: none, 1: the star, 2: the item, 3: a question mark
-PAL5 := $7BE8                   ; sprite palette 5's own colors
 STAR_COLORS := $7BE0
 STAR_TILES := $7A80             ; the star's tile for each of its 120 frames
 ITEM_SPRITES := $7700           ; patches/bank3e.asm/chest.asm ItemSpriteTable (2 bytes an item)
 LARGE_SPRITES := $7800          ; LargeItemSpriteTable (4 bytes an item, from $80)
-TRAP_SPRITES := $7900           ; TrapDisguises
+TRAP_LOOKS := $B918             ; SRAM: the items the traps look like, by room & 7 (patches/traps.py)
 WALLET_SPRITES := $7910         ; patches/bank3e.asm/wallet.asm WalletSprites
-RAINBOW_SPRITES := $7918        ; RainbowRupeeSprites
 
 EnemyFind:
     ; c: the load order ($FF: the room's miniboss) of an enemy of room b (of the group Link is in). bc: the index of
@@ -446,6 +444,20 @@ MarkFrame:
     ld   [STARS], a
     ld   [E_SPIN], a
 .signed:
+    ld   a, [$C11C]             ; wLinkMotionState
+    cp   $03                    ; the screen fades to white: the game lightens the borrowed palettes with the others
+    ret  z                      ; (and draws enemies every other frame: not a palette nobody uses)
+    cp   $04                    ; it loads the new room and fades in, to its palettes: nothing borrowed until it is
+    jr   z, .fadeIn             ; over
+    ld   a, [$DB96]             ; wGameplaySubtype
+    cp   $07
+    jr   z, .world
+.fadeIn:
+    xor  a
+    ld   [GLOWS], a
+    ld   [STARS], a
+    ret
+.world:
     xor  a
     ld   [E_DRAWN], a
     ld   [E_DRAWN + 1], a
@@ -549,24 +561,8 @@ Keep:
     ret  nz
 
 Borrow:
-    ; hl: a borrow, e: the palette it takes (its colors kept)
-    ld   a, e
-    ld   [hl+], a
-    ldh  a, [$FFF6]
-    ld   [hl+], a
-    ldh  a, [$FFF7]
-    ld   [hl+], a
-    push hl
-    ld   a, e
-    call PalAddr
-    pop  de
-    ld   b, $08
-.keep:
-    ld   a, [hl+]
-    ld   [de], a
-    inc  de
-    dec  b
-    jr   nz, .keep
+    ; hl: a borrow, e: the palette it takes
+    ld   [hl], e
     ret
 
 Free:
@@ -584,45 +580,28 @@ Free:
     ret
 
 Release:
-    ; hl: a borrow. Its palette gets its colors back (in another room since: palette 5 its own; 6 and 7 came with
-    ; the new room)
+    ; hl: a borrow. Its palette gets the room's colors back, from the game's own copy: its palette loads write the
+    ; colors in WRAM banks 1 and 2, and only fades (and we) change bank 1's. Not colors kept from before: they could be
+    ; a fade's (the menu's), and a room change does not always load palettes (the free camera's, a dungeon's)
     ld   a, [hl]
     and  a
     ret  z
-    ld   c, a
-    xor  a
-    ld   [hl+], a
-    ldh  a, [$FFF6]
-    cp   [hl]
-    jr   nz, .moved
-    inc  hl
-    ldh  a, [$FFF7]
-    cp   [hl]
-    jr   nz, .moved
-    inc  hl
-.give:
-    push hl
-    ld   a, c
+    ld   [hl], $00
     call PalAddr
-    ld   d, h
-    ld   e, l
-    pop  hl
     ld   b, $08
 .loop:
-    ld   a, [hl+]
-    ld   [de], a
-    inc  de
+    ld   a, $02
+    ldh  [$FF70], a             ; (no stack use: it is in bank 1)
+    ld   c, [hl]
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   [hl], c
+    inc  hl
     dec  b
     jr   nz, .loop
     ld   hl, $DDD1
     set  1, [hl]
     ret
-.moved:
-    ld   a, c
-    cp   $05
-    ret  nz
-    ld   hl, PAL5
-    jr   .give
 
 GlowColors:
     ; the glow's palette: 8 steps up and 8 down, 4 frames each (GLOW: from the marked enemy's own colors, E_BASE)
@@ -676,10 +655,14 @@ EnemyDraw:
     ld   a, [$DBA8]             ; (E_RMASK and E_RMINI set up)
     and  $01
     ret  z
-    ld   hl, $C340              ; wEntitiesPhysicsFlagsTable: the number of sprites
-    add  hl, bc
-    ld   a, [hl]
-    and  $0F
+    ld   a, [$C3C0]             ; the sprites the renderer drew: from wDynamicOAMBuffer + wOAMNextAvailableSlot to e,
+    add  a, $2F                 ; the low byte of its end, + 1 (not the entity's count: some draw it in parts,
+    ld   d, a                   ; the mermaid's pairs; the rest of it holds older sprites, the free camera's another
+    ld   a, e                   ; entity's)
+    sub  d
+    ret  c
+    srl  a
+    srl  a
     ret  z
     ld   e, a
     call $27D0                  ; EnableSRAM
@@ -719,9 +702,24 @@ EnemyDraw:
     and  $10
     jr   nz, .marker
     call FirstSprite
+    push hl
+    push de
+.base:
+    dec  hl                     ; (a part not shown: tile $FF, as the emulator's camera helper takes it; the sunk
+    ld   a, [hl+]               ; Zora's two)
+    inc  a
+    jr   nz, .baseSet
+    call NextSprite
+    dec  e
+    jr   nz, .base
+    jr   .baseKept
+.baseSet:
     ld   a, [hl]
     and  $07
     ld   [E_BASE], a
+.baseKept:
+    pop  de
+    pop  hl
     ld   a, [GLOWS]
     and  a
     jr   z, .marker
@@ -748,8 +746,13 @@ EnemyDraw:
     ld   a, [E_USED]
     ld   d, a
 .used:
+    dec  hl
+    ld   a, [hl+]
+    inc  a
+    jr   z, .unused             ; (not shown)
     ld   a, [hl]
     call UsedBit
+.unused:
     call NextSprite
     dec  e
     jr   nz, .used
@@ -1032,13 +1035,12 @@ ItemSprite:
     ; E_TEMP + 2, 3: the sprite of the marked enemy's item, as RenderChestItem draws it; a large item's two: E_TEMP
     ; + 2, 3, 6, 7 and carry
     call RingItem
+.item:
     bit  7, a
     jr   nz, .large
     cp   $72                    ; the wallet: the one it gives
     jr   z, .wallet
-    cp   $75                    ; MAX_RUPEES: the colors in turn
-    jr   z, .rainbow
-    cp   $67                    ; a trap: another item in each room ($67-$68, the rupoors $77-$7E)
+    cp   $67                    ; a trap: as another item ($67-$68, the rupoors $77-$7E)
     jr   c, .table
     cp   $69
     jr   c, .trap
@@ -1047,10 +1049,14 @@ ItemSprite:
     cp   $7F
     jr   nc, .table
 .trap:
+    call $27D0                  ; EnableSRAM
     ldh  a, [$FFF6]
     and  $07
-    ld   hl, TRAP_SPRITES
-    jr   .entry
+    or   LOW(TRAP_LOOKS)
+    ld   l, a
+    ld   h, HIGH(TRAP_LOOKS)
+    ld   a, [hl]
+    jr   .item
 .table:
     ld   hl, ITEM_SPRITES
 .entry:
@@ -1073,16 +1079,6 @@ ItemSprite:
     ld   a, $02
 .walletLevel:
     ld   hl, WALLET_SPRITES
-    jr   .entry
-.rainbow:
-    ldh  a, [$FFE7]
-    swap a
-    and  $07
-    cp   $07
-    jr   c, .color
-    xor  a
-.color:
-    ld   hl, RAINBOW_SPRITES
     jr   .entry
 .large:
     and  $3F
@@ -1350,9 +1346,6 @@ PalBit:
             if physics[obj] in FLOOR_PHYSICS:
                 bits[obj >> 3] |= 1 << (obj & 7)
         bank[at - 0x4000:at - 0x4000 + 32] = bits
-    # PAL5: sprite palette 5's own colors (a borrowed one is given back so in another room)
-    pal = OBJECT_PALETTES[1] + 5 * 8
-    bank[PAL5 - 0x4000:PAL5 - 0x4000 + 8] = rom.banks[OBJECT_PALETTES[0]][pal:pal + 8]
     if color != "off":
         glow = glowTable(rom, color)
         bank[GLOW - 0x4000:GLOW - 0x4000 + len(glow)] = glow
@@ -1369,9 +1362,7 @@ PalBit:
         source = rom.banks[0x3E]
         for at, name, end, size in ((ITEM_SPRITES, "ItemSpriteTable", "LargeItemSpriteTable", 0x100),
                                     (LARGE_SPRITES, "LargeItemSpriteTable", "ItemMessageTable", 0x100),
-                                    (TRAP_SPRITES, "TrapDisguises", None, 16),
-                                    (WALLET_SPRITES, "WalletSprites", "RainbowRupeeSprites", 6),
-                                    (RAINBOW_SPRITES, "RainbowRupeeSprites", None, 14)):
+                                    (WALLET_SPRITES, "WalletSprites", None, 6)):
             start = labels[name] - 0x4000
             length = min(size, labels[end] - labels[name]) if end else size
             assert length > 0, name
@@ -1387,9 +1378,11 @@ PalBit:
     rom.patch(0x00, 0x37FE, "3E01EA0021CD025F", ASM("ld a, $2E\nrst 8"), fill_nop=True)
     if color != "off" or marker != "none":
         # the ends of RenderActiveEntitySpritesPair (and Sprite) and Rect: EnemyDraw (rst 8 $2D), then bank $15 as
-        # callsb func_015_795D left it
-        for addr in (0x3C69, 0x3D47):
-            rom.patch(0x00, addr, "3E15EA0021CD5D79", ASM("ld a, $2D\nrst 8\nld a, $15\nld [$2100], a"))
+        # callsb func_015_795D left it. b (0 there, rst 8 keeps bc): e, the low byte of the renderer's end (de), for
+        # the sprites it drew (a pair or one: its last byte; a rect: past it)
+        draw = "ld b, e\nld a, [$C123]\nld c, a\nld a, $2D\nrst 8\n"
+        rom.patch(0x00, 0x3C63, "FA23C14F06003E15EA0021CD5D79", ASM(draw + "ld a, $15\nld [$2100], a"), fill_nop=True)
+        rom.patch(0x00, 0x3D43, "FA23C14F3E15EA0021CD5D79", ASM(draw), fill_nop=True)  # (then jp ReloadSavedBank)
 
 
 def _tileData(rows, colors):

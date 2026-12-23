@@ -12,6 +12,9 @@ from locations.items import *
 # its colors when the chest is drawn. Opened chests are another object, so they get their normal colors back.
 
 HOOK_ADDR = 0x7800  # bank 1A, free space
+# The background palettes the status bar's tiles use, everywhere (the window's attributes): a palette recolored for
+# a chest or a spot (patches/spotcolors.py) must never be one of them, or the hearts and the bar change color too
+HUD_PALETTES = {1, 2}
 HOOK_SIZE = 0x800
 WRAM_ATTR_BUFFER = 0xDD70  # 4 bytes, unused WRAM
 STATE_ADDR = 0xDD74  # $80|palette, map key, room, normal palette, color set (unused WRAM)
@@ -219,8 +222,8 @@ def chestColors(rom, item_list):
         for r in neighbours:
             taken |= used(r)[0]
         own, attrs = used(room)
-        free_around = [p for p in range(7, -1, -1) if p not in taken]
-        free_room = [p for p in range(7, -1, -1) if p not in own]
+        free_around = [p for p in range(7, -1, -1) if p not in taken and p not in HUD_PALETTES]
+        free_room = [p for p in range(7, -1, -1) if p not in own and p not in HUD_PALETTES]
         if attrs is None or not free_room:
             continue
         p = (free_around or free_room)[0]
@@ -297,7 +300,11 @@ def chestColors(rom, item_list):
         ldi  a, [hl] ; the chest's normal palette (bit 7: the palette is free around the room too)
         ld   [STATE+3], a
         ld   a, [hl]  ; color set
-        ld   [STATE+4], a
+        ld   hl, STATE+4
+        sub  [hl]
+        ld   d, a ; non-zero: another color set
+        add  a, [hl]
+        ld   [hl], a
         ld   a, [STATE+3]
         and  $80
         rrca
@@ -307,9 +314,17 @@ def chestColors(rom, item_list):
         and  7
         or   $80
         or   e
-        ld   [STATE], a
+        ld   hl, STATE
+        cp   [hl]
+        ld   [hl], a
+        jr   nz, copyPalettes
+        ld   a, d
+        and  a
+        jr   z, palettesKept ; (the free camera asks again and again: CellSync)
+    copyPalettes:
         ld   hl, $DDD1 ; wPaletteDataFlags: copy the background palettes (21:4000 adds the chest colors)
         set  0, [hl]
+    palettesKept:
         ld   hl, BUFFER
         pop  de
         pop  af ; (the attributes address we replace)
@@ -382,38 +397,38 @@ def chestColors(rom, item_list):
     assert all(b == 0 for b in rom.banks[0x1A][HOOK_ADDR - 0x4000:HOOK_ADDR - 0x4000 + len(code)]), "bank 1A space in use"
     rom.banks[0x1A][HOOK_ADDR - 0x4000:HOOK_ADDR - 0x4000 + len(code)] = code
     copy = binascii.unhexlify(ASM("""
-    ; Replaces the background palette copy in CopyPalettesToVRAM (21:400D), in vblank.
-        ld   hl, $DC10 ; wBGPal1
-        ld   de, $FF68 ; rBCPS
-        call $4062
-        ld   a, [$DB95] ; wGameplayType: only in the world (not menus, the map or the save screen)
-        cp   $0B
-        ret  nz
-        ld   a, [STATE]
-        bit  7, a
+    ; CopyPalettesToVRAM (21:4000, in VBlank): the chest's colors go into its palette in wBGPal1 for the game's own
+    ; copy (full or partial), and the game's colors come back right after: the hardware gets them in that one copy
+    ; (colors written after it could land after VBlank and be lost), and wBGPal1 stays the game's.
+        ld   a, [$DDD1] ; wPaletteDataFlags
+        and  a
         ret  z
-        ; then the chest's palette: colors 0-2 from the color set, 3 from the chest's normal palette
-        and  7
-        add  a, a
-        add  a, a
-        add  a, a
-        or   $80
-        ldh  [$FF68], a ; rBCPS (auto increment)
-        ld   a, [STATE+4]
-        ld   e, a
-        add  a, a
-        add  a, e
-        add  a, a ; * 6
-        ld   e, a
-        ld   d, $00
-        ld   hl, ColorSets
-        add  hl, de
-        ld   c, 6
-    copyColor:
-        ldi  a, [hl]
-        ldh  [$FF69], a ; rBCPD
-        dec  c
-        jr   nz, copyColor
+        call ChestOn
+        jr   z, Orig
+        ; keep the 8 bytes there on the stack
+        ld   h, d
+        ld   l, e
+        ld   a, [hl+]
+        ld   c, a
+        ld   a, [hl+]
+        ld   b, a
+        push bc
+        ld   a, [hl+]
+        ld   c, a
+        ld   a, [hl+]
+        ld   b, a
+        push bc
+        ld   a, [hl+]
+        ld   c, a
+        ld   a, [hl+]
+        ld   b, a
+        push bc
+        ld   a, [hl+]
+        ld   c, a
+        ld   a, [hl+]
+        ld   b, a
+        push bc
+        ; colors 0-2 from the color set, 3 from the chest's normal palette
         ld   a, [STATE+3]
         and  7
         add  a, a
@@ -422,21 +437,89 @@ def chestColors(rom, item_list):
         add  a, $16 ; wBGPal1 + palette * 8 + color 3
         ld   l, a
         ld   h, $DC
-        ldi  a, [hl]
-        ldh  [$FF69], a
-        ld   a, [hl]
-        ldh  [$FF69], a
+        ld   a, [hl+]
+        ld   c, a
+        ld   b, [hl]
+        push bc
+        ld   a, [STATE+4]
+        ld   l, a
+        add  a, a
+        add  a, l
+        add  a, a ; * 6
+        ld   l, a
+        ld   h, $00
+        push de
+        ld   de, ColorSets
+        add  hl, de
+        pop  de
+        ld   c, 6
+    copyColor:
+        ld   a, [hl+]
+        ld   [de], a
+        inc  de
+        dec  c
+        jr   nz, copyColor
+        pop  bc
+        ld   a, c
+        ld   [de], a
+        inc  de
+        ld   a, b
+        ld   [de], a
+        call Orig
+        call ChestOn ; (the same palette)
+        ld   hl, 8
+        add  hl, de
+        pop  bc
+        dec  hl
+        ld   [hl], b
+        dec  hl
+        ld   [hl], c
+        pop  bc
+        dec  hl
+        ld   [hl], b
+        dec  hl
+        ld   [hl], c
+        pop  bc
+        dec  hl
+        ld   [hl], b
+        dec  hl
+        ld   [hl], c
+        pop  bc
+        dec  hl
+        ld   [hl], b
+        dec  hl
+        ld   [hl], c
+        ret
+    Orig:
+        ld   a, [$DDD1]
+        jp   $4005
+    ChestOn:
+        ; nz and de = wBGPal1 + palette * 8: a chest's palette to show (only in the world: not menus, the map or
+        ; the save screen)
+        ld   a, [$DB95] ; wGameplayType
+        cp   $0B
+        jr   nz, off
+        ld   a, [STATE]
+        bit  7, a
+        ret  z
+        and  7
+        add  a, a
+        add  a, a
+        add  a, a
+        add  a, $10
+        ld   e, a
+        ld   d, $DC
+        or   d ; (nz)
+        ret
+    off:
+        xor  a
         ret
     ColorSets:
         db   %s
     """.replace("STATE", "$%04X" % STATE_ADDR) % ", ".join("$%02X" % b for b in colors), COPY_ADDR))
     assert all(b == 0 for b in rom.banks[0x21][COPY_ADDR - 0x4000:COPY_ADDR - 0x4000 + len(copy)]), "bank 21 space in use"
     rom.banks[0x21][COPY_ADDR - 0x4000:COPY_ADDR - 0x4000 + len(copy)] = copy
-    rom.patch(0x21, 0x000D, ASM("""
-        ld   hl, $DC10
-        ld   de, $FF68
-        call $4062
-    """), ASM("call $%04X" % COPY_ADDR), fill_nop=True)
+    rom.patch(0x21, 0x0000, "FAD1DDA7C8", ASM("jp $%04X" % COPY_ADDR), fill_nop=True)
     rom.patch(0x1A, 0x2638, ASM("""
         ld   a, h
         ldh  [$FFE0], a

@@ -5,17 +5,26 @@
 # and traps.asm), TrapJoypad (every frame after the joypad is read: a frozen Link only mashes buttons, a locked one
 # uses no items, inverted controls swap the directions) and TrapFrame (MainLoop: Link's tint, ice while frozen and
 # gray while locked, in a sprite palette no other sprite uses).
+# A trap looks like an item Link does not own yet (of those the seed has), or like rupees, bombs or arrows once he owns
+# them all: TrapLooks picks the items (TRAP_LOOKS, one for each room & 7) as he comes into a room, from the lists of
+# trapLooks. A rupoor out of a chest shows black (chest.asm RenderChestItem).
 import binascii
+import random
 from assembler import ASM
+from patches import banks
 import assembler
 import patches.freecamera
+from locations.constants import CHEST_ITEMS, INVENTORY_MAP
+from locations.items import *
 
-TRAP_BANK = 0x7C
+TRAP_BANK = banks.TRAPS
 CFG = 0x7F00             # damage level, freeze level, rupoor level, Link's palette ($FF: his tunic's), kinds (count, ids)
-PAL5 = 0x7F10            # sprite palette 5's own colors
 GRAY = 0x7F18
 ICE = 0x7F20
-RUPOORS = 0x7F40         # the rupoors' amounts (2 bytes each), as RUPEE_STEPS: chest item $68 is the 50, $77-$7E the others
+LOOKS = 0x7E00           # 8 lists of 16: inventory ids (LOOK_FLIPPERS: the flippers) in a random order, 0; last: a refill's chest item
+LOOK_ITEMS = 0x7E80      # the chest item of each inventory id
+TRAP_LOOKS = 0xB918      # SRAM: the chest items the traps look like now, by room & 7
+RUPOORS_AT = 0x7F40      # the rupoors' amounts (2 bytes each), as RUPEE_STEPS: chest item $68 is the 50, $77-$7E the others
 
 LEVELS = {"off": 0, "easy": 1, "medium": 2, "hard": 3, "insane": 4, "random": 5}
 DAMAGE_KIND, FREEZE_KIND, INVERT_KIND, AMBUSH_KIND, LOCK_KIND = range(5)
@@ -49,6 +58,33 @@ def harmKinds(settings):
 def setConstants(settings):
     assembler.const("TRAPS", 1 if settings.traps else 0)
     assembler.const("TRAP_BANK", TRAP_BANK)
+    assembler.const("TRAP_LOOKS", TRAP_LOOKS)
+
+
+# What a trap can look like: the items to own, and what Link picks up all the time
+LOOK_FLIPPERS = 0x0F     # (not an inventory item: $DB3E)
+LOOK_LIKE = {item: int(INVENTORY_MAP[item], 16) for item in (
+    SWORD, POWER_BRACELET, SHIELD, BOW, HOOKSHOT, MAGIC_ROD, PEGASUS_BOOTS, OCARINA, FEATHER, SHOVEL, MAGIC_POWDER,
+    BOOMERANG)}
+LOOK_LIKE[FLIPPERS] = LOOK_FLIPPERS
+LOOK_REFILLS = (RUPEES_20, BOMB, ARROWS_10, RUPEES_50, RUPEES_100, BOMB, ARROWS_10, RUPEES_20)
+
+
+def addTrapLooks(rom, item_list, seed):
+    """The lists TrapLooks picks from: the items of the seed, a list for each room & 7, each in an order of its own"""
+    rnd = random.Random(b"looks" + seed)
+    found = {spot.item for spot in item_list}
+    ids = [index for item, index in LOOK_LIKE.items() if item in found]
+    refills = list(LOOK_REFILLS)
+    rnd.shuffle(refills)
+    data = bytearray()
+    for refill in refills:
+        rnd.shuffle(ids)
+        data += bytes(ids).ljust(15, b"\0") + bytes([CHEST_ITEMS[refill]])
+    bank = rom.banks[TRAP_BANK]
+    bank[LOOKS - 0x4000:LOOKS - 0x4000 + len(data)] = data
+    for item, index in LOOK_LIKE.items():
+        bank[LOOK_ITEMS - 0x4000 + index] = CHEST_ITEMS[item]
 
 
 def _color(r, g, b):
@@ -65,6 +101,7 @@ def addTraps(rom, settings):
     jp   TrapRupoor             ; $4003
     jp   TrapJoypad             ; $4006
     jp   TrapFrame              ; $4009
+    jp   RupoorMessage          ; $400C
 
 T_FREEZE := $B900               ; SRAM: the freeze's time left (8 frames a tick)
 T_INVERT := $B901               ; the inverted controls'
@@ -72,13 +109,16 @@ T_LOCK := $B902                 ; the item lock's
 T_SUB := $B903                  ; frames to the next tick
 T_RATE := $B904                 ; the freeze's drain (health units a tick)
 T_PAL := $B905                  ; the palette borrowed for Link's tint (0: none)
-T_ROOM := $B906                 ; the room it was borrowed in (2 bytes)
-T_BACK := $B908                 ; its own colors (8 bytes)
+T_TAKEN := $B906                ; (2 bytes) what the last rupoor took
 T_PREV := $B910                 ; the buttons held last frame
-T_SIGN := $B911                 ; $A7 once these are set up
+T_SIGN := $B911                 ; $A8 once these are set up
+T_LOOKROOM := $B912             ; the room T_LOOKS was picked in
+T_LOOKS := $B918                ; (8 bytes, TRAP_LOOKS) the items the traps look like; the first $FF: to pick
+T_OWNED := $B920                ; (16 bytes) TrapLooks: the items Link owns, by inventory id
 LINK_PAL := $DBAB               ; WRAM (unused by the game): the palette Link is drawn in (00:1D8C and 00:1DD2 read it)
 TRAP_HOLD := $C504              ; WRAM (unused): bit 0 frozen or locked, bit 1 inverted (patches/controls.asm reads it)
 GLOWS := $B550                  ; (the enemy glow's and star's palettes: patches/enemydrops.py)
+EXT_PALS := $DEFA               ; (2 bytes: the free camera's extra sprites' palettes, patches/freecamera.py; 0 without it)
 STARS := $B560
 
 CFG_DAMAGE := $7F00
@@ -91,8 +131,10 @@ TrapInit:
     ; SRAM on; a new save RAM: no trap running
     call $27D0                  ; EnableSRAM
     ld   a, [T_SIGN]
-    cp   $A7
+    cp   $A8
     ret  z
+    ld   a, $FF
+    ld   [T_LOOKS], a
     ld   hl, T_FREEZE
     ld   b, $11
     xor  a
@@ -100,7 +142,7 @@ TrapInit:
     ld   [hl+], a
     dec  b
     jr   nz, .clear
-    ld   a, $A7
+    ld   a, $A8
     ld   [hl], a
     ret
 
@@ -274,10 +316,100 @@ TrapRupoor:
 .take:
     ld   a, e
     ld   [$DB92], a             ; wSubstractRupeeBufferLow
+    ld   [T_TAKEN], a
     ld   a, d
     ld   [$DB91], a             ; wSubstractRupeeBufferHigh
+    ld   [T_TAKEN + 1], a
     pop  bc
     ret
+
+RupoorMessage:
+    ; the message of the rupoor just found (ItemMessage: an item's message comes after it is given), into wCustomMessage,
+    ; in lines of 16: "You're now 1234", "rupees poorer!", "...yay?"
+    call TrapInit
+    ld   a, [T_TAKEN]
+    ld   l, a
+    ld   a, [T_TAKEN + 1]
+    ld   h, a
+    push hl
+    ld   de, $C0A0              ; wCustomMessage
+    ld   hl, .now
+    call .copy
+    pop  hl
+    push hl
+    ld   c, $00                 ; (no digit yet)
+    push de
+    ld   de, $FC18              ; -1000
+    call .count
+    pop  de
+    call .digit
+    push de
+    ld   de, $FF9C              ; -100
+    call .count
+    pop  de
+    call .digit
+    push de
+    ld   de, $FFF6              ; -10
+    call .count
+    pop  de
+    call .digit
+    ld   a, l
+    add  a, $30
+    ld   [de], a
+    inc  de
+.pad:
+    ld   a, e
+    cp   $B0                    ; the second line
+    jr   z, .second
+    ld   a, $20
+    ld   [de], a
+    inc  de
+    jr   .pad
+.second:
+    pop  hl
+    dec  l                      ; 1 rupee
+    ld   a, l
+    or   h
+    ld   hl, .rupee
+    jr   z, .copy
+    ld   hl, .rupees
+.copy:
+    ld   a, [hl+]
+    ld   [de], a
+    cp   $FF
+    ret  z
+    inc  de
+    jr   .copy
+.count:
+    ; b: how many times hl holds -de, hl: the rest
+    ld   b, $FF
+.more:
+    inc  b
+    push hl
+    add  hl, de
+    jr   nc, .rest
+    pop  af
+    jr   .more
+.rest:
+    pop  hl
+    ret
+.digit:
+    ; b: the next digit, unless it is a zero in front (c: 0 so far)
+    ld   a, b
+    or   c
+    ret  z
+    ld   c, a
+    ld   a, b
+    add  a, $30
+    ld   [de], a
+    inc  de
+    ret
+.now:
+    db   "You^re now ", $FF
+.rupee:
+    db   "rupee poorer!   ...yay?", $FF
+.rupees:
+    db   "rupees poorer!  ...yay?", $FF
 
 Held:
     ; hl: the rupees Link holds (wRupeeCountHigh/Low, $DB5D/$DB5E: 4 BCD digits), de kept
@@ -329,8 +461,16 @@ TrapJoypad:
     ; change the buttons the game sees (held: hPressedButtonsMask, new: hJoypadState)
     ld   a, [$DB95]             ; wGameplayType: the world
     cp   $0B
-    ret  nz
+    jr   z, .world
+    cp   $07                    ; (the title and the file menus: another game may start)
+    ret  nc
     call TrapInit
+    ld   a, $FF
+    ld   [T_LOOKS], a
+    ret
+.world:
+    call TrapInit
+    call TrapLooks
     ld   a, [$DB5A]             ; wHealth: none left, the traps end (none goes on after the game over)
     and  a
     jr   nz, .alive
@@ -440,6 +580,82 @@ TrapJoypad:
     ldh  [$FFCC], a
     ret
 
+TrapLooks:
+    ; the items the traps look like: picked as Link comes into another room (hMapRoom), so one he can see does not
+    ; change when he finds the item it looks like
+    ldh  a, [$FFF6]
+    ld   hl, T_LOOKROOM
+    cp   [hl]
+    jr   nz, .pick
+    ld   a, [T_LOOKS]
+    inc  a
+    ret  nz
+.pick:
+    ldh  a, [$FFF6]
+    ld   [hl], a
+    push bc
+    ld   hl, T_OWNED
+    ld   b, $10
+    xor  a
+.clear:
+    ld   [hl+], a
+    dec  b
+    jr   nz, .clear
+    ld   de, $DB00              ; the inventory: 16 slots
+    ld   b, $10
+    ld   h, HIGH(T_OWNED)
+.slot:
+    ld   a, [de]
+    inc  de
+    and  $0F
+    or   LOW(T_OWNED)
+    ld   l, a
+    ld   [hl], a
+    dec  b
+    jr   nz, .slot
+    xor  a                      ; (an empty slot)
+    ld   [T_OWNED], a
+    ld   a, [$DB3E]             ; the flippers
+    ld   [T_OWNED + $0F], a
+    ld   de, LOOKS_
+    ld   bc, T_LOOKS
+.list:
+    push de
+.item:
+    ld   a, [de]                ; the first of the list he does not own (0, at its end: never owned)
+    inc  de
+    or   LOW(T_OWNED)
+    ld   l, a
+    ld   a, [hl]
+    and  a
+    jr   nz, .item
+    pop  de
+    ld   a, l
+    and  $0F
+    push hl
+    jr   z, .refill
+    add  a, LOW(LOOK_ITEMS_)
+    ld   l, a
+    ld   h, HIGH(LOOK_ITEMS_)
+    jr   .look
+.refill:
+    ld   hl, $000F
+    add  hl, de
+.look:
+    ld   a, [hl]
+    ld   [bc], a
+    ld   hl, $0010              ; the next list
+    add  hl, de
+    ld   d, h
+    ld   e, l
+    pop  hl
+    inc  c
+    ld   a, c
+    cp   LOW(T_LOOKS) + 8
+    jr   nz, .list
+    pop  bc
+    ret
+
 SwapDirs:
     ; a: buttons. Right and left swapped, up and down
     ld   d, a
@@ -460,7 +676,21 @@ TrapFrame:
     ; every frame in the world (MainLoop): Link's tint, ice while frozen, gray while locked. The game draws him in the
     ; vblank that follows (DrawLinkSprite), in the palette LINK_PAL holds
     call TrapInit
+    ld   a, [$C11C]             ; wLinkMotionState
+    cp   $03                    ; the screen fades to white: the game lightens the tint too
+    ret  z
     call LinkPal
+    ld   a, [$C11C]
+    cp   $04                    ; it loads the new room and fades in, to its palettes: no tint until it is over
+    jr   z, .fadeIn
+    ld   a, [$DB96]             ; wGameplaySubtype
+    cp   $07
+    jr   z, .world
+.fadeIn:
+    xor  a
+    ld   [T_PAL], a
+    ret
+.world:
     ld   hl, ICE_
     ld   a, [T_FREEZE]
     and  a
@@ -475,20 +705,9 @@ TrapFrame:
     ld   a, [T_PAL]
     and  a
     jr   z, .pick
-    ld   e, a
-    ldh  a, [$FFF6]             ; (another room: its palettes 6 and 7 came with it)
-    ld   hl, T_ROOM
-    cp   [hl]
-    jr   nz, .again
-    ldh  a, [$FFF7]
-    inc  hl
-    cp   [hl]
-    jr   nz, .again
-    ld   a, e
     call PalBit
     and  c
     jr   z, .colors             ; still free
-.again:
     push bc
     call Release
     pop  bc
@@ -510,20 +729,6 @@ TrapFrame:
 .borrow:
     ld   a, e
     ld   [T_PAL], a
-    ldh  a, [$FFF6]
-    ld   [T_ROOM], a
-    ldh  a, [$FFF7]
-    ld   [T_ROOM + 1], a
-    ld   a, e
-    call PalAddr
-    ld   de, T_BACK
-    ld   b, $08
-.keep:
-    ld   a, [hl+]
-    ld   [de], a
-    inc  de
-    dec  b
-    jr   nz, .keep
 .colors:
     ld   a, [T_PAL]
     call PalAddr
@@ -567,8 +772,13 @@ LinkPal:
     ret
 
 Used:
-    ; c: the palettes (a bit each) of the entities' sprites (wDynamicOAMBuffer) and the enemy glow's and star's
-    ld   c, $00
+    ; c: the palettes (a bit each) of the entities' sprites (wDynamicOAMBuffer; with the free camera, most of them
+    ; went to the emulator's extra sprites: EXT_PALS, patches/freecamera.py) and the enemy glow's and star's
+    ld   a, [EXT_PALS]
+    ld   c, a
+    ld   a, [EXT_PALS + 1]
+    or   c
+    ld   c, a
     ld   hl, $C030
     ld   b, 24
 .sprite:
@@ -601,7 +811,8 @@ Borrowed:
     ret
 
 Release:
-    ; the borrowed palette gets its colors back (in another room since: palette 5 its own; 6 and 7 came with it)
+    ; the borrowed palette gets the room's colors back, from the game's own copy in WRAM bank 2 (patches/enemydrops.py
+    ; Release)
     ld   a, [T_PAL]
     and  a
     ret  z
@@ -610,30 +821,15 @@ Release:
     ld   [T_PAL], a
     ld   a, c
     call PalAddr
-    ld   d, h
-    ld   e, l
-    ld   hl, T_BACK
-    ldh  a, [$FFF6]
-    ld   b, a
-    ld   a, [T_ROOM]
-    cp   b
-    jr   nz, .moved
-    ldh  a, [$FFF7]
-    ld   b, a
-    ld   a, [T_ROOM + 1]
-    cp   b
-    jr   z, .give
-.moved:
-    ld   a, c
-    cp   $05
-    ret  nz
-    ld   hl, PAL5_
-.give:
     ld   b, $08
 .loop:
-    ld   a, [hl+]
-    ld   [de], a
-    inc  de
+    ld   a, $02
+    ldh  [$FF70], a             ; (no stack use: it is in bank 1)
+    ld   c, [hl]
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   [hl], c
+    inc  hl
     dec  b
     jr   nz, .loop
     ld   hl, $DDD1
@@ -664,9 +860,8 @@ PalBit:
 .done:
     pop  bc
     ret
-    """.replace("RUPOORS_", "$%04X" % RUPOORS).replace("ICE_", "$%04X" % ICE).replace("GRAY_", "$%04X" % GRAY)
-       .replace("PAL5_", "$%04X" % PAL5), 0x4000))
-    assert len(code) < CFG - 0x4000, hex(len(code))
+    """.replace("RUPOORS_", "$%04X" % RUPOORS_AT).replace("LOOK_ITEMS_", "$%04X" % LOOK_ITEMS).replace("LOOKS_", "$%04X" % LOOKS).replace("ICE_", "$%04X" % ICE).replace("GRAY_", "$%04X" % GRAY), 0x4000))
+    assert len(code) < LOOKS - 0x4000, hex(len(code))
     bank[0:len(code)] = code
 
     linkpal = int(settings.linkspalette) if int(settings.linkspalette) >= 0 else 0xFF  # (aesthetics.forceLinksPalette)
@@ -674,13 +869,11 @@ PalBit:
     config = bytes([LEVELS[settings.trapdamage], LEVELS[settings.trapfreeze], LEVELS[settings.traprupoor], linkpal,
                     len(kinds) or 1] + (kinds or [DAMAGE_KIND]))
     bank[CFG - 0x4000:CFG - 0x4000 + len(config)] = config
-    pal = 0x1518 + 5 * 8  # ObjectPalettes (21:5518)
-    bank[PAL5 - 0x4000:PAL5 - 0x4000 + 8] = rom.banks[0x21][pal:pal + 8]
     # (Link's colors: 1 the outline, 2 the tunic, 3 the skin)
     bank[GRAY - 0x4000:GRAY - 0x4000 + 8] = _color(31, 31, 31) + _color(4, 4, 5) + _color(13, 13, 14) + _color(23, 23, 24)
     bank[ICE - 0x4000:ICE - 0x4000 + 8] = _color(31, 31, 31) + _color(2, 6, 17) + _color(14, 23, 31) + _color(26, 31, 31)
     data = b"".join(bytes([v & 0xFF, v >> 8]) for v in RUPEE_STEPS)
-    bank[RUPOORS - 0x4000:RUPOORS - 0x4000 + len(data)] = data
+    bank[RUPOORS_AT - 0x4000:RUPOORS_AT - 0x4000 + len(data)] = data
 
     # The joypad (00:02EC call ReadJoypadState): rst 8 $2F, TrapJoypadHook (traps.asm) reads it and the traps change it
     rom.patch(0x00, 0x02EC, "CD1E28", ASM("ld a, $2F\nrst 8"))

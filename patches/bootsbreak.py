@@ -4,9 +4,10 @@
 # farcalls BootsBreak in BOOTS_BANK while Link runs.
 import binascii
 from assembler import ASM
+from patches import banks
 import patches.freecamera
 
-BOOTS_BANK = 0x7B
+BOOTS_BANK = banks.BOOTS
 BOOTS_STUB = 0x7E89  # bank 2: free between the keyhole stub ($7E80-$7E88) and its room checks (down from $7EFB: $7EBF)
 HOOK = 0x729F  # ApplyCollisionWithSolid, after the head-on check: ld a, [wIsIndoor] / and a / ldh a, [hObjectUnderEntity]
 

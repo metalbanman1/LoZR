@@ -1,6 +1,7 @@
 ; Handle the multiworld link (mostly removed, but lolzols still use this)
 
 MainLoop:
+    call RupeeColors            ; rupees.asm
 #IF FREE_CAMERA
     ; Free camera (patches/freecamera.py), with the game's Farcall
     ld   a, FREE_CAMERA_BANK
@@ -24,15 +25,9 @@ MainLoop:
     ret  nz
 #IF SPOT_COLORS
     ; Spots that still hold a check: their colors (patches/spotcolors.py SpotFrame, in POT_BANK)
+    ld   hl, $6C06
     ld   a, POT_BANK
-    ld   [$DE01], a
-    ld   a, $6C
-    ld   [$DE02], a
-    ld   a, $06
-    ld   [$DE03], a
-    ld   a, $3E
-    ld   [$DE04], a
-    call $0BD7
+    call FarBank                ; extra.asm
 #ENDIF
 #IF TRAPS
     ; Traps (patches/traps.py): Link's tint while he is frozen or locked
@@ -40,15 +35,9 @@ MainLoop:
 #ENDIF
 #IF ENEMY_CHECKS
     ; Enemies that still hold a check: a miniboss room's check, their glow (patches/enemydrops.py EnemyFrame)
+    ld   hl, $4006
     ld   a, ENEMY_BANK
-    ld   [$DE01], a
-    ld   a, $40
-    ld   [$DE02], a
-    ld   a, $06
-    ld   [$DE03], a
-    ld   a, $3E
-    ld   [$DE04], a
-    call $0BD7
+    call FarBank
 #ENDIF
     ; Check if the world subtype is the normal one
     ld   a, [$DB96]
