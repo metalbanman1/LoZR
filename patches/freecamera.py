@@ -1218,7 +1218,8 @@ LOOP_ROOM := $DDA6          ; EntityLoop: the room whose entities run (LOOP_KIND
 LINK_DX   := $CE5E          ; ApplyCamera: Link's draw offsets with the view's (a menu that opens keeps them)
 LINK_DY   := $CE5F
 ROOM_KEPT := $CE6D          ; 1 while the camera runs, 2: a menu or the map was closed (CameraOff), 3: and the rooms around are drawn
-                            ; again (KeptDraw). (The game wipes it as it loads a room by a door: 0)
+                            ; again (KeptDraw). (The game wipes it as it loads a room by a door: 0), 4: the view was put on Link in
+                            ; that room, and the rooms around are drawn (KeptDraw)
 LOOP_KIND := $CE6C          ; 0: the current room's pass, 1: LOOP_ROOM's, $FF: all of them as the game runs them
 EXT_PALS  := $DEFA          ; the palettes (a bit each) of what went to the extra sprites in this entity pass (FlushRange);
                             ; $DEFB: in the last one (patches/traps.py borrows a palette none of the sprites uses)
@@ -1394,6 +1395,43 @@ RoomBg:
     ldh  [$FF7F], a
     ret
 
+; WORLD = the world of the room Link is in: carry; none (no camera): no carry
+FindWorld:
+    ld   a, [$DBA5]         ; the overworld, or a room indoors it knows (IndoorSlot: not dark, a side-view one only when
+    and  a                  ; DUNGEON_SIDE has it...)
+    jr   z, .world
+    ldh  a, [$FFF7]         ; hMapId
+    ld   hl, IndoorMapIds
+    ld   b, $01
+.findMap:
+    cp   [hl]
+    jr   z, .mapFound
+.nextMap:
+    inc  hl
+    inc  b
+    ld   c, a
+    ld   a, b
+    cp   $%(worlds_end)02X
+    ld   a, c
+    jr   nz, .findMap
+    and  a
+    ret
+.mapFound:
+    push hl
+    ldh  a, [$FFF6]
+    ld   l, a
+    ld   a, b
+    call IndoorSlotOf
+    pop  hl
+    inc  a
+    ldh  a, [$FFF7]
+    jr   z, .nextMap        ; (a cave's side-view rooms are another world of the same map: SIDE_CAVES)
+    ld   a, b
+.world:
+    ld   [WORLD], a
+    scf
+    ret
+
 ; z: the menu, the map or the save screen opens, and the room is still on the screen (their steps 0 and 1: it fades out)
 MenuOpens:
     ld   a, [$DB95]         ; wGameplayType
@@ -1448,37 +1486,8 @@ FreeCameraMain:
     ld   a, [$DB96]
     cp   $07
     jp   nz, CameraOff
-    ld   a, [$DBA5]         ; the overworld, or a room indoors it knows (IndoorSlot: not dark, a side-view one only when
-    and  a                  ; DUNGEON_SIDE has it...)
-    jr   z, .world
-    ldh  a, [$FFF7]         ; hMapId
-    ld   hl, IndoorMapIds
-    ld   b, $01
-.findMap:
-    cp   [hl]
-    jr   z, .mapFound
-.nextMap:
-    inc  hl
-    inc  b
-    ld   c, a
-    ld   a, b
-    cp   $%(worlds_end)02X
-    ld   a, c
-    jr   nz, .findMap
-    jp   CameraOff
-.mapFound:
-    push hl
-    ldh  a, [$FFF6]
-    ld   l, a
-    ld   a, b
-    call IndoorSlotOf
-    pop  hl
-    inc  a
-    ldh  a, [$FFF7]
-    jr   z, .nextMap        ; (a cave's side-view rooms are another world of the same map: SIDE_CAVES)
-    ld   a, b
-.world:
-    ld   [WORLD], a
+    call FindWorld
+    jp   nc, CameraOff
     ld   a, [$C124]         ; room transition?
     and  a
     jr   z, .noTransition
@@ -1549,8 +1558,12 @@ FreeCameraMain:
     jr   z, .sameView
     cp   $02
     jr   z, .sameRoom
+    push af
     call ClearRecords       ; no rooms kept from before
     call ResetEntities      ; the room's entities are the game's; the neighbours' get loaded as they come
+    pop  af
+    cp   $04                ; by a door: the view is where it goes already (KeptDraw)
+    jr   z, .sameView
 .sameRoom:                  ; start: the room is drawn by the game, the view is the room
     xor  a
     ld   [CAM_X], a
@@ -3811,14 +3824,46 @@ CameraStop:                 ; (a menu closed: CAM_X, CAM_Y stay for KeptDraw)
     ret
 
 ; A room's picture was loaded (00:30EC, the screen is off). Back from a menu or the map: what the view shows of the rooms
-; around gets drawn too, so that all comes in as it went
+; around gets drawn too, so that all comes in as it went. By a door (or any warp): the view goes where Link is at once, and
+; what it shows is drawn, instead of the room first and a glide as it fades in
 KeptDraw:
     ld   hl, ROOM_KEPT
     ld   a, [hl]
     cp   $02
+    jr   z, .back
+    and  a
     ret  nz
+    ld   a, [$DB95]         ; wGameplayType: the world
+    cp   $0B
+    ret  nz
+    call InstallFarCopy
+    call FindWorld
+    ret  nc
+    call ZoneReset
+    call ClearRecords
+    call SetCenter
+    xor  a
+    ld   [CAM_X], a
+    ld   [CAM_Y], a
+    ld   [EDGE], a
+    ld   [LEDGE], a
+    ldh  a, [$FF98]
+    ld   [PREV_LX], a
+    ldh  a, [$FF99]
+    ld   [PREV_LY], a
+    call LookTo
+    ld   a, [TX]
+    ld   [CAM_X], a
+    ld   a, [TY]
+    ld   [CAM_Y], a
+    call CornerClamp
+    ld   a, $04
+    ld   [ROOM_KEPT], a
+    jr   .draw
+.back:
     inc  [hl]
     call SetCenter
+.draw:
     call ViewDrawn
     call SendDraws          ; (what waits there)
     ld   a, [DRAWN_L]
@@ -3928,6 +3973,98 @@ MoveCamera:
     ld   [OLD_X], a
     ld   a, [CAM_Y]
     ld   [OLD_Y], a
+    call LookTo
+    ; on each axis the camera keeps up with Link and closes a gap 1 pixel a frame faster (more on a wide one, 4 at
+    ; most: StepTowards): when the target moves at once (turning towards a doorway, out of its rows, a kill room's
+    ; lock), the view glides there
+    ld   a, [MOVE_X]
+    call .step
+    ld   a, [TX]
+    ld   b, a
+    ld   hl, CAM_X
+    call StepTowards
+    ld   a, [MOVE_Y]
+    call .step
+    ld   a, [TY]
+    ld   b, a
+    ld   hl, CAM_Y
+    call StepTowards
+    jr   .moved
+.step:
+    bit  7, a
+    jr   z, .stepAbs
+    cpl
+    inc  a
+.stepAbs:
+    inc  a
+    ld   [STEP], a
+    ret
+.moved:
+    call CornerClamp
+
+    call ViewColumns        ; d the new left, e the new right
+    ld   a, [DRAWN_L]
+    cp   d
+    ld   a, d               ; new column on the left
+    jr   z, .leftSame
+    jr   nc, .newColumn
+.leftSame:
+    ld   a, [DRAWN_R]
+    cp   e
+    ld   a, e               ; new column on the right
+    jr   c, .newColumn
+    call StoreColumns
+    jr   .rows
+.newColumn:
+    call DrawColumn
+    jr   nc, .columnFailed
+    call StoreColumns
+    jr   .columnDone
+.columnFailed:
+    ld   a, [OLD_X]
+    ld   [CAM_X], a
+.columnDone:
+    ; a column was drawn (or not): the vertical move goes on unless it needs a new row (that waits for the next
+    ; frame: one draw a frame)
+    ld   a, $01
+    ld   [ROW_LATER], a
+    call .rows
+    xor  a
+    ld   [ROW_LATER], a
+    ret
+
+.rows:
+    call ViewRows           ; d the new top, e the new bottom
+    ld   a, [DRAWN_T]
+    cp   d
+    jr   z, .topSame
+    jr   c, .topSame
+    ld   a, [ROW_LATER]
+    and  a
+    jr   nz, .rowFailed
+    ld   a, d
+    call DrawRow
+    jr   nc, .rowFailed
+    jr   .rowDone
+.topSame:
+    ld   a, [DRAWN_B]
+    cp   e
+    jr   nc, .rowDone
+    ld   a, [ROW_LATER]
+    and  a
+    jr   nz, .rowFailed
+    ld   a, e
+    call DrawRow
+    jr   nc, .rowFailed
+.rowDone:
+    jp   StoreRows
+.rowFailed:
+    ld   a, [OLD_Y]
+    ld   [CAM_Y], a
+    ret
+
+; TX, TY = where the view goes: Link in its middle, as far as the rooms around fit in it. MOVE_X, MOVE_Y: how he moved
+LookTo:
     call ZoneLimits
     ; target X = Link X - 80, Y = Link Y - 72: the view is centred on Link (0 on a side without a room that fits
     ; in the view: it stops at that edge, and the game scrolls to that room itself)
@@ -4080,98 +4217,10 @@ MoveCamera:
     ld   [TX], a
 .targets:
     call LockedRoom
-    jr   z, .free
+    ret  z
     xor  a
     ld   [TX], a
     ld   [TY], a
-.free:
-    ; on each axis the camera keeps up with Link and closes a gap 1 pixel a frame faster (more on a wide one, 4 at
-    ; most: StepTowards): when the target moves at once (turning towards a doorway, out of its rows, a kill room's
-    ; lock), the view glides there
-    ld   a, [MOVE_X]
-    call .step
-    ld   a, [TX]
-    ld   b, a
-    ld   hl, CAM_X
-    call StepTowards
-    ld   a, [MOVE_Y]
-    call .step
-    ld   a, [TY]
-    ld   b, a
-    ld   hl, CAM_Y
-    call StepTowards
-    jr   .moved
-.step:
-    bit  7, a
-    jr   z, .stepAbs
-    cpl
-    inc  a
-.stepAbs:
-    inc  a
-    ld   [STEP], a
-    ret
-.moved:
-    call CornerClamp
-
-    call ViewColumns        ; d the new left, e the new right
-    ld   a, [DRAWN_L]
-    cp   d
-    ld   a, d               ; new column on the left
-    jr   z, .leftSame
-    jr   nc, .newColumn
-.leftSame:
-    ld   a, [DRAWN_R]
-    cp   e
-    ld   a, e               ; new column on the right
-    jr   c, .newColumn
-    call StoreColumns
-    jr   .rows
-.newColumn:
-    call DrawColumn
-    jr   nc, .columnFailed
-    call StoreColumns
-    jr   .columnDone
-.columnFailed:
-    ld   a, [OLD_X]
-    ld   [CAM_X], a
-.columnDone:
-    ; a column was drawn (or not): the vertical move goes on unless it needs a new row (that waits for the next
-    ; frame: one draw a frame)
-    ld   a, $01
-    ld   [ROW_LATER], a
-    call .rows
-    xor  a
-    ld   [ROW_LATER], a
-    ret
-
-.rows:
-    call ViewRows           ; d the new top, e the new bottom
-    ld   a, [DRAWN_T]
-    cp   d
-    jr   z, .topSame
-    jr   c, .topSame
-    ld   a, [ROW_LATER]
-    and  a
-    jr   nz, .rowFailed
-    ld   a, d
-    call DrawRow
-    jr   nc, .rowFailed
-    jr   .rowDone
-.topSame:
-    ld   a, [DRAWN_B]
-    cp   e
-    jr   nc, .rowDone
-    ld   a, [ROW_LATER]
-    and  a
-    jr   nz, .rowFailed
-    ld   a, e
-    call DrawRow
-    jr   nc, .rowFailed
-.rowDone:
-    jp   StoreRows
-.rowFailed:
-    ld   a, [OLD_Y]
-    ld   [CAM_Y], a
     ret
 
 ; The view never shows a closed corner of an area that is not a rectangle (AREA_UNIONS): when it would, the
