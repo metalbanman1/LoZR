@@ -71,6 +71,7 @@ MainJumpTable:
         dw   EnemyHeir                            ; 40 (an enemy that is a new entity)
         dw   EnemyTurned                          ; 41 (an enemy that turns into a fairy)
         dw   RupeesNow                            ; 42 (patches/rupees.py instantCount: 02:6212)
+        dw   RoomDrawn                            ; 43 (patches/freecamera.py: a room's picture was loaded, 00:30EC)
 
 SolvedJingle:
         ; MarkTriggerAsResolved (00:0C71): the puzzle solved jingle, or not (solvedjingle.asm, in its own bank)

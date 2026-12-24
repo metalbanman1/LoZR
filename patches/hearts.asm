@@ -203,6 +203,18 @@ AcornOver:
 
 HeartsDraw:
     ; LoadHeartsCount (02:6414): the hearts (VRAM bank 0) and their colour sets (VRAM bank 1)
+    ; Back in the world from the map or the save screen: the STAT interrupt on again now (off there: heartsstat.asm), not when
+    ; the fade is over and the health ticks again
+    ld   a, [$DB95]     ; wGameplayType
+    cp   $0B
+    jr   nz, .statDone
+    ldh  a, [$FF95]     ; STAT_ON: its code is there
+    and  a
+    jr   z, .statDone
+    ldh  a, [$FFFF]
+    or   $02
+    ldh  [$FFFF], a
+.statDone:
     call Layers
 
     ; the tiles: two rows of 7 ($9C0D, $9C2D), as LoadHeartsCount

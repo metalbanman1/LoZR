@@ -1215,8 +1215,10 @@ HOME_ROOM := $DDA8          ; EntityLoop: the current room (hMapRoom changes wit
 HELPERS   := $DDA9          ; non-zero: the emulator has the LoZR engine extensions (FF7E reads $5A)
 PARAMS    := $DDB0          ; their parameters; FF7F: the command
 LOOP_ROOM := $DDA6          ; EntityLoop: the room whose entities run (LOOP_KIND 1)
-ROOM_KEPT := $CE6D          ; 1 while the camera runs, 2: a menu or the map was closed (CameraOff). (The game wipes it as it loads
-                            ; a room by a door: 0)
+LINK_DX   := $CE5E          ; ApplyCamera: Link's draw offsets with the view's (a menu that opens keeps them)
+LINK_DY   := $CE5F
+ROOM_KEPT := $CE6D          ; 1 while the camera runs, 2: a menu or the map was closed (CameraOff), 3: and the rooms around are drawn
+                            ; again (KeptDraw). (The game wipes it as it loads a room by a door: 0)
 LOOP_KIND := $CE6C          ; 0: the current room's pass, 1: LOOP_ROOM's, $FF: all of them as the game runs them
 EXT_PALS  := $DEFA          ; the palettes (a bit each) of what went to the extra sprites in this entity pass (FlushRange);
                             ; $DEFB: in the last one (patches/traps.py borrows a palette none of the sprites uses)
@@ -1294,6 +1296,7 @@ MARK_CODE := $%(mark_code)04X ; MARK_BANK: MarkSetup, MarkPart (+3): check colou
     jp   AirRoomChange      ; +12: Link in the air at a room's line (02:6D7C)
     jp   VfxEnd             ; +15: another room's transient effect drew (bank 0 VfxRender)
     jp   KeyDropOnce        ; +18: a room's key drop effect (02:5425)
+    jp   KeptDraw           ; +21: a room's picture was loaded (00:30EC)
 
 FreeCamera:
     ; called with the game's Farcall from bank $3E: the game routines run here change wCurrentBank and the
@@ -1342,7 +1345,11 @@ RoomBg:
     jr   z, .send
     ld   a, [$DB95]
     cp   $0B
-    jr   nz, .off
+    jr   z, .world
+    call MenuOpens
+    jr   z, .on
+    jr   .off
+.world:
     ld   a, [$C124]
     and  a
     jr   z, .on
@@ -1387,10 +1394,45 @@ RoomBg:
     ldh  [$FF7F], a
     ret
 
+; z: the menu, the map or the save screen opens, and the room is still on the screen (their steps 0 and 1: it fades out)
+MenuOpens:
+    ld   a, [$DB95]         ; wGameplayType
+    cp   $0C
+    jr   z, .step
+    cp   $07
+    jr   z, .step
+    cp   $06
+    ret  nz
+.step:
+    ld   a, [$DB96]
+    and  $FE
+    ret
+
 FreeCameraMain:
     ld   a, [$DB95]         ; world gameplay only (other screens keep the scroll they have, without the view's
     cp   $0B                ; offsets: the map, the inventory... are drawn with them; ApplyCamera sets them again)
     jr   z, .gameplay
+    call MenuOpens          ; the room fades out: the view stays as it is
+    jr   nz, .away
+    ld   a, [ACTIVE]
+    and  a
+    ret  z
+    ld   a, [CAM_X]         ; (that frame's game code may have changed the offsets: a shaking screen sets the vertical one to 0)
+    ld   [$C1BF], a
+    ld   a, [CAM_Y]
+    ld   [$C156], a
+    ld   a, [LINK_DX]       ; and Link (the VBlank handler draws him on; the frame the menu came the game had set these to 0)
+    ld   [$C13C], a
+    ld   a, [LINK_DY]
+    ld   [$C13B], a
+    ld   a, [$DB95]
+    cp   $07
+    ret  nz
+    ld   a, [$DB96]         ; the map: the game drew Link and the entities once more, at 0 (00:10D3)
+    and  a
+    ret  nz
+    jp   CameraSprites
+.away:
     xor  a
     ld   [$C1BF], a         ; wScrollXOffset
     ld   [$C156], a         ; wScreenShakeVertical
@@ -1502,22 +1544,26 @@ FreeCameraMain:
     xor  a
     ld   [SLOW], a
     call InstallFarCopy
-    ld   a, [ROOM_KEPT]     ; back from a menu: all is as it was, but the view
+    ld   a, [ROOM_KEPT]     ; back from a menu: all is as it was
+    cp   $03
+    jr   z, .sameView
     cp   $02
     jr   z, .sameRoom
     call ClearRecords       ; no rooms kept from before
     call ResetEntities      ; the room's entities are the game's; the neighbours' get loaded as they come
-.sameRoom:
+.sameRoom:                  ; start: the room is drawn by the game, the view is the room
+    xor  a
+    ld   [CAM_X], a
+    ld   [CAM_Y], a
+    call ViewDrawn
+.sameView:
     ld   a, $01
     ld   [ROOM_KEPT], a
     call SetCenter
     call CellReset
     ld   hl, $DD56          ; LOADED
     set  4, [hl]            ; the room itself (window index 4)
-    ; start: the room is drawn by the game, the view is the room
     xor  a
-    ld   [CAM_X], a
-    ld   [CAM_Y], a
     ld   [ROW_LATER], a
     ld   [EDGE], a
     dec  a
@@ -1530,18 +1576,6 @@ FreeCameraMain:
     ld   [BORDER_OPEN], a
     xor  a
     ld   [LEDGE], a
-    ld   a, ROOM_W
-    ld   [ROOM_X0], a
-    ld   a, ROOM_H
-    ld   [ROOM_Y0], a
-    ld   a, ROOM_W
-    ld   [DRAWN_L], a
-    add  a, ROOM_W - 1
-    ld   [DRAWN_R], a
-    ld   a, ROOM_H
-    ld   [DRAWN_T], a
-    add  a, ROOM_H - 1
-    ld   [DRAWN_B], a
     ld   a, [GLIDE_T]       ; KeepStart showed another animated tiles group as it scrolled: back to the area's
     bit  7, a
     jr   z, .keptAnim
@@ -3767,13 +3801,123 @@ CameraReset:
     call DropNeighbours
     xor  a
     ld   [ROOM_KEPT], a
-CameraStop:
-    xor  a
-    ld   [ACTIVE], a
     ld   [CAM_X], a
     ld   [CAM_Y], a
+CameraStop:                 ; (a menu closed: CAM_X, CAM_Y stay for KeptDraw)
+    xor  a
+    ld   [ACTIVE], a
     ld   [$C1BF], a         ; wScrollXOffset
     ld   [$C156], a         ; wScreenShakeVertical
+    ret
+
+; A room's picture was loaded (00:30EC, the screen is off). Back from a menu or the map: what the view shows of the rooms
+; around gets drawn too, so that all comes in as it went
+KeptDraw:
+    ld   hl, ROOM_KEPT
+    ld   a, [hl]
+    cp   $02
+    ret  nz
+    inc  [hl]
+    call SetCenter
+    call ViewDrawn
+    call SendDraws          ; (what waits there)
+    ld   a, [DRAWN_L]
+.column:
+    push af
+    sub  ROOM_W
+    cp   ROOM_W
+    jr   c, .roomColumn     ; (the room itself is there)
+    pop  af
+    push af
+    call DrawColumn
+    call SendDraws
+.roomColumn:
+    pop  af
+    ld   hl, DRAWN_R
+    cp   [hl]
+    inc  a
+    jr   c, .column
+    ld   a, [DRAWN_T]
+.row:
+    push af
+    sub  ROOM_H
+    cp   ROOM_H
+    jr   c, .roomRow
+    pop  af
+    push af
+    call DrawRow
+    call SendDraws
+.roomRow:
+    pop  af
+    ld   hl, DRAWN_B
+    cp   [hl]
+    inc  a
+    jr   c, .row
+    ret
+
+; The draw commands go to the screen's memory now (the screen is off): as the VBlank handler does (00:0530)
+SendDraws:
+    ld   a, $01
+    ldh  [$FF4F], a
+    ld   de, $DC91          ; wDrawCommandVRAM1
+    call $292D              ; ExecuteDrawCommands.noRoomTransition
+    xor  a
+    ldh  [$FF4F], a
+    ld   de, $D601          ; wDrawCommand
+    call $292D
+    xor  a
+    ld   [$D600], a
+    ld   [$D601], a
+    ld   [$DC90], a
+    ld   [$DC91], a
+    ret
+
+; DRAWN_L...: what the view (CAM_X, CAM_Y) shows
+ViewDrawn:
+    ld   a, ROOM_W
+    ld   [ROOM_X0], a
+    ld   a, ROOM_H
+    ld   [ROOM_Y0], a
+    call ViewColumns
+    call StoreColumns
+    call ViewRows
+StoreRows:
+    ld   a, d
+    ld   [DRAWN_T], a
+    ld   a, e
+    ld   [DRAWN_B], a
+    ret
+StoreColumns:
+    ld   a, d
+    ld   [DRAWN_L], a
+    ld   a, e
+    ld   [DRAWN_R], a
+    ret
+; d, e = the first and last block column in the view: ROOM_X0 + (CAM_X >> 3), ROOM_X0 + ((CAM_X + 159) >> 3)
+ViewColumns:
+    ld   hl, ROOM_X0
+    ld   a, [CAM_X]
+    ld   e, 159
+    jr   ViewSpan
+; d, e = the first and last block row (127: over the status bar)
+ViewRows:
+    ld   hl, ROOM_Y0
+    ld   a, [CAM_Y]
+    ld   e, 127
+ViewSpan:
+    ld   d, a
+    add  a, e
+    srl  a
+    srl  a
+    srl  a
+    add  a, [hl]
+    ld   e, a
+    ld   a, d
+    sra  a
+    sra  a
+    sra  a
+    add  a, [hl]
+    ld   d, a
     ret
 
 ; Move the camera towards Link (4 pixels a frame at most), and draw the column/row of the neighbouring rooms
@@ -3969,21 +4113,7 @@ MoveCamera:
 .moved:
     call CornerClamp
 
-    ; Columns: left = ROOM_X0 + (CAM_X >> 3), right = ROOM_X0 + ((CAM_X + 159) >> 3)
-    ld   a, [CAM_X]
-    sra  a
-    sra  a
-    sra  a
-    ld   hl, ROOM_X0
-    add  a, [hl]
-    ld   d, a               ; new left
-    ld   a, [CAM_X]
-    add  a, 159
-    srl  a
-    srl  a
-    srl  a
-    add  a, [hl]
-    ld   e, a               ; new right
+    call ViewColumns        ; d the new left, e the new right
     ld   a, [DRAWN_L]
     cp   d
     ld   a, d               ; new column on the left
@@ -3994,19 +4124,13 @@ MoveCamera:
     cp   e
     ld   a, e               ; new column on the right
     jr   c, .newColumn
-    call .storeColumns
+    call StoreColumns
     jr   .rows
 .newColumn:
     call DrawColumn
     jr   nc, .columnFailed
-    call .storeColumns
+    call StoreColumns
     jr   .columnDone
-.storeColumns:
-    ld   a, d
-    ld   [DRAWN_L], a
-    ld   a, e
-    ld   [DRAWN_R], a
-    ret
 .columnFailed:
     ld   a, [OLD_X]
     ld   [CAM_X], a
@@ -4021,20 +4145,7 @@ MoveCamera:
     ret
 
 .rows:
-    ld   a, [CAM_Y]
-    sra  a
-    sra  a
-    sra  a
-    ld   hl, ROOM_Y0
-    add  a, [hl]
-    ld   d, a               ; new top
-    ld   a, [CAM_Y]
-    add  a, 127
-    srl  a
-    srl  a
-    srl  a
-    add  a, [hl]
-    ld   e, a               ; new bottom
+    call ViewRows           ; d the new top, e the new bottom
     ld   a, [DRAWN_T]
     cp   d
     jr   z, .topSame
@@ -4057,11 +4168,7 @@ MoveCamera:
     call DrawRow
     jr   nc, .rowFailed
 .rowDone:
-    ld   a, d
-    ld   [DRAWN_T], a
-    ld   a, e
-    ld   [DRAWN_B], a
-    ret
+    jp   StoreRows
 .rowFailed:
     ld   a, [OLD_Y]
     ld   [CAM_Y], a
@@ -5293,7 +5400,7 @@ MarkGo:
     ld   [$DE04], a
     jp   $0BD7              ; (Farcall)
 
-; ACTOR_SRC's routine a (ACTOR_BANK), with bc and de: 0 RoomyPage, 3 Victim, 6 NeedsSlot, 9 KeepSprites, C PageLook, F RestStart, 12 RestRoom, 15 RoomPage, 18 BlockTable
+; ACTOR_SRC's routine a (ACTOR_BANK), with bc and de: 0 RoomyPage, 3 Victim, 6 NeedsSlot, 9 KeepSprites, C PageLook, F RestStart, 12 RestRoom, 15 RoomPage, 18 BlockTable, 1B CameraRomSprites
 ActorCall:
     ld   [$DE03], a
     ld   a, ACTOR_BANK
@@ -9209,8 +9316,11 @@ EnsureObjects:
 
 ; Entity c, as it runs: the sides of its room's area it is near (NearEdges) get filled if they are not, while the
 ; borders are its room's (ContextBorders filled those its entities were near when the pass began: not one that got
-; there since, a bomb dropped there...). Keeps bc.
+; there since, a bomb dropped there...). Not with the camera off: the room's own ($FF), a house has the number of the
+; room outside too (a sword beam went out by its door, and round and round). Keeps bc.
 EntityBorders:
+    call PassRoom
+    ret  z
     ld   a, [BORDER_OPEN]
     inc  a
     ret  nz
@@ -11069,12 +11179,14 @@ ApplyCamera:
     ld   a, [$C13C]         ; Link's sprite is drawn in the VBlank interrupt (DrawLinkSprite) with these offsets,
     sub  b                  ; which the game sets to 0 every frame (00:0FAC)
     ld   [$C13C], a
+    ld   [LINK_DX], a
     ld   a, [CAM_Y]
     ld   [$C156], a         ; wScreenShakeVertical
     ld   b, a
     ld   a, [$C13B]
     sub  b
     ld   [$C13B], a
+    ld   [LINK_DY], a
     call CameraBias
     jr   CameraSprites
 
@@ -11113,195 +11225,8 @@ CameraSprites:
     ldh  [$FF7F], a
     ret
 .romSprites:
-    ; the current room's sprites: Y - CAM_Y and X - CAM_X, both + 96/88 to stay in 8 bits (the camera is never
-    ; further than that from the room's origin, but just in case: the slow way)
-    ld   a, [CAM_Y]
-    xor  $80                ; signed -> unsigned order
-    cp   $80 - 96
-    jp   c, .slow
-    ld   a, [CAM_X]
-    xor  $80
-    cp   $80 - 88
-    jp   c, .slow
-    ld   a, [CAM_Y]
-    add  a, 96
-    ld   d, a
-    ld   a, [CAM_X]
-    add  a, 88
-    ld   e, a
-    ld   hl, $C000          ; wLinkOAMBuffer: 12 sprites
-.fastLink:
-    ld   a, [hl]            ; Y (0 or 160+: hidden)
-    and  a
-    jr   z, .skipA
-    cp   160
-    jr   nc, .skipA
-    add  a, 96
-    sub  d
-    jr   c, .hideA
-    jr   z, .hideA
-    cp   144                ; not over the status bar
-    jr   nc, .hideA
-    ld   [hl+], a
-    ld   a, [hl]            ; X (0 or 168+: hidden)
-    and  a
-    jr   z, .hideXA
-    cp   168
-    jr   nc, .hideXA
-    add  a, 88
-    sub  e
-    jr   c, .hideXA
-    jr   z, .hideXA
-    cp   168
-    jr   nc, .hideXA
-    ld   [hl+], a
-    inc  l
-    inc  l
-    jr   .doneA
-.hideXA:
-    dec  l
-.hideA:
-    ld   [hl], $00
-.skipA:
-    ld   a, l
-    add  a, 4
-    ld   l, a
-.doneA:
-    ld   a, l
-    cp   $30
-    jp   nz, .fastLink
-    ld   bc, ROOMCODE       ; wDynamicOAMBuffer: 24 sprites
-.fastDynamic:
-    ld   a, [bc]
-    and  a
-    jp   nz, .fastForeign
-    ld   a, [hl]            ; Y (0 or 160+: hidden)
-    and  a
-    jr   z, .skipB
-    cp   160
-    jr   nc, .skipB
-    add  a, 96
-    sub  d
-    jr   c, .hideB
-    jr   z, .hideB
-    cp   144                ; not over the status bar
-    jr   nc, .hideB
-    ld   [hl+], a
-    ld   a, [hl]            ; X (0 or 168+: hidden)
-    and  a
-    jr   z, .hideXB
-    cp   168
-    jr   nc, .hideXB
-    add  a, 88
-    sub  e
-    jr   c, .hideXB
-    jr   z, .hideXB
-    cp   168
-    jr   nc, .hideXB
-    ld   [hl+], a
-    inc  l
-    inc  l
-    jr   .doneB
-.hideXB:
-    dec  l
-.hideB:
-    ld   [hl], $00
-.skipB:
-    ld   a, l
-    add  a, 4
-    ld   l, a
-.doneB:
-.fastNext:
-    inc  c
-    ld   a, l
-    cp   $90
-    jp   nz, .fastDynamic
-.fastRest:                  ; and 4 more
-    ld   a, [hl]            ; Y (0 or 160+: hidden)
-    and  a
-    jr   z, .skipC
-    cp   160
-    jr   nc, .skipC
-    add  a, 96
-    sub  d
-    jr   c, .hideC
-    jr   z, .hideC
-    cp   144                ; not over the status bar
-    jr   nc, .hideC
-    ld   [hl+], a
-    ld   a, [hl]            ; X (0 or 168+: hidden)
-    and  a
-    jr   z, .hideXC
-    cp   168
-    jr   nc, .hideXC
-    add  a, 88
-    sub  e
-    jr   c, .hideXC
-    jr   z, .hideXC
-    cp   168
-    jr   nc, .hideXC
-    ld   [hl+], a
-    inc  l
-    inc  l
-    jr   .doneC
-.hideXC:
-    dec  l
-.hideC:
-    ld   [hl], $00
-.skipC:
-    ld   a, l
-    add  a, 4
-    ld   l, a
-.doneC:
-    ld   a, l
-    cp   $A0
-    jp   nz, .fastRest
-    ret
-.fastForeign:
-    push de
-    push bc
-    call ApplyForeignSprite
-    pop  bc
-    pop  de
-    xor  a
-    ld   [bc], a
-    jp   .fastNext
-
-.slow:
-    ld   hl, $C000          ; wLinkOAMBuffer: 12 sprites
-    ld   c, 12
-.link:
-    call ApplySprite
-    dec  c
-    jr   nz, .link
-    ld   de, ROOMCODE       ; wDynamicOAMBuffer: 24 sprites
-    ld   c, 24
-.dynamic:
-    ld   a, [de]
-    and  a
-    jr   nz, .foreign
-    push de
-    call ApplySprite
-    pop  de
-    jr   .next
-.foreign:
-    push de
-    push bc
-    call ApplyForeignSprite
-    pop  bc
-    pop  de
-    xor  a
-    ld   [de], a
-.next:
-    inc  de
-    dec  c
-    jr   nz, .dynamic
-    ld   c, 4               ; and 4 more
-.rest:
-    call ApplySprite
-    dec  c
-    jr   nz, .rest
-    ret
+    ld   a, $1B             ; CameraRomSprites
+    jp   ActorCall
 
 ; [hl] = bc - a (a signed), hl += 2; a kept
 Bias:
@@ -11321,118 +11246,6 @@ Bias:
     pop  af
     ret
 
-; Sprite hl of the current room: move it by the camera (hidden when off screen), hl += 4
-ApplySprite:
-    ld   a, [hl]            ; Y (0 or 160+: hidden)
-    and  a
-    jr   z, .next
-    cp   160
-    jr   nc, .next
-    ld   b, a
-    ld   a, [CAM_Y]
-    ld   d, a
-    ld   a, b
-    sub  d
-    jr   z, .hide           ; (bit does not change the carry)
-    bit  7, d
-    jr   nz, .yNegative
-    jr   c, .hide
-.yNegative:
-    cp   144                ; not over the status bar (the window, below the room)
-    jr   nc, .hide
-    ld   [hl], a
-    inc  hl
-    ld   a, [hl]            ; X (0 or 168+: hidden)
-    and  a
-    jr   z, .hideX
-    cp   168
-    jr   nc, .hideX
-    ld   b, a
-    ld   a, [CAM_X]
-    ld   d, a
-    ld   a, b
-    sub  d
-    jr   z, .hideX
-    bit  7, d
-    jr   nz, .xNegative
-    jr   c, .hideX
-    jr   .xOk
-.xNegative:
-    cp   168
-    jr   nc, .hideX
-.xOk:
-    ld   [hl], a
-    dec  hl
-    jr   .next
-.hideX:
-    dec  hl
-.hide:
-    ld   [hl], $00
-.next:
-    inc  hl
-    inc  hl
-    inc  hl
-    inc  hl
-    ret
-
-; Sprite hl of an entity of room a (ROOMCODE): its position + the room's bias, 16 bits; hidden when off screen.
-; hl += 4
-ApplyForeignSprite:
-    dec  a
-    ld   b, a
-    and  $03                ; dy + 1
-    add  a, a
-    add  a, LOW(BIAS_Y)
-    ld   e, a
-    ld   d, HIGH(BIAS_Y)
-    ld   a, [hl]            ; Y
-    and  a
-    jr   z, .next           ; hidden
-    ld   c, a
-    ld   a, [de]
-    add  a, c
-    ld   c, a
-    inc  de
-    ld   a, [de]
-    adc  $00
-    jr   nz, .hide
-    ld   a, c
-    and  a
-    jr   z, .hide
-    cp   144
-    jr   nc, .hide
-    ld   [hl+], a
-    ld   a, b
-    and  $0C                ; (dx + 1) * 4
-    srl  a
-    add  a, LOW(BIAS_X)
-    ld   e, a
-    ld   d, HIGH(BIAS_X)
-    ld   c, [hl]            ; X
-    ld   a, [de]
-    add  a, c
-    ld   c, a
-    inc  de
-    ld   a, [de]
-    adc  $00
-    jr   nz, .hideX
-    ld   a, c
-    and  a
-    jr   z, .hideX
-    cp   168
-    jr   nc, .hideX
-    ld   [hl-], a
-    jr   .next
-.hideX:
-    dec  hl
-.hide:
-    ld   [hl], $00
-.next:
-    inc  hl
-    inc  hl
-    inc  hl
-    inc  hl
-    ret
 """
 
 
@@ -11753,6 +11566,9 @@ HOME_ROOM := $DDA8
 WINROOMS  := $DDC0
 BIAS_X    := $DD98
 BIAS_Y    := $DDA0
+CAM_X     := $DD40
+CAM_Y     := $DD41
+ROOMCODE  := $DD80
 VTAB      := $D000          ; (WRAM bank 7)
 DUNGEON_WORLD := %(dungeon_world)d
 OPENB     := $DD24
@@ -11780,6 +11596,7 @@ REST_TOOL := $C5F4
     jp   RestRoom           ; +12
     jp   RoomPage           ; +15
     jp   BlockTable         ; +18
+    jp   CameraRomSprites   ; +1B
 
 ; e = the first page (0: page 1) with b free entries or more, carry; else the emptiest, no carry. d = its free ones.
 RoomyPage:
@@ -12470,6 +12287,311 @@ StayTypes:
     db   %(stay)s
 AloneTypes:
     db   %(alone)s
+
+; CameraSprites without the emulator's helpers: the current room's sprites moved by the camera, the others' by their rooms' bias
+CameraRomSprites:
+    ; the current room's sprites: Y - CAM_Y and X - CAM_X, both + 96/88 to stay in 8 bits (the camera is never
+    ; further than that from the room's origin, but just in case: the slow way)
+    ld   a, [CAM_Y]
+    xor  $80                ; signed -> unsigned order
+    cp   $80 - 96
+    jp   c, .slow
+    ld   a, [CAM_X]
+    xor  $80
+    cp   $80 - 88
+    jp   c, .slow
+    ld   a, [CAM_Y]
+    add  a, 96
+    ld   d, a
+    ld   a, [CAM_X]
+    add  a, 88
+    ld   e, a
+    ld   hl, $C000          ; wLinkOAMBuffer: 12 sprites
+.fastLink:
+    ld   a, [hl]            ; Y (0 or 160+: hidden)
+    and  a
+    jr   z, .skipA
+    cp   160
+    jr   nc, .skipA
+    add  a, 96
+    sub  d
+    jr   c, .hideA
+    jr   z, .hideA
+    cp   144                ; not over the status bar
+    jr   nc, .hideA
+    ld   [hl+], a
+    ld   a, [hl]            ; X (0 or 168+: hidden)
+    and  a
+    jr   z, .hideXA
+    cp   168
+    jr   nc, .hideXA
+    add  a, 88
+    sub  e
+    jr   c, .hideXA
+    jr   z, .hideXA
+    cp   168
+    jr   nc, .hideXA
+    ld   [hl+], a
+    inc  l
+    inc  l
+    jr   .doneA
+.hideXA:
+    dec  l
+.hideA:
+    ld   [hl], $00
+.skipA:
+    ld   a, l
+    add  a, 4
+    ld   l, a
+.doneA:
+    ld   a, l
+    cp   $30
+    jp   nz, .fastLink
+    ld   bc, ROOMCODE       ; wDynamicOAMBuffer: 24 sprites
+.fastDynamic:
+    ld   a, [bc]
+    and  a
+    jp   nz, .fastForeign
+    ld   a, [hl]            ; Y (0 or 160+: hidden)
+    and  a
+    jr   z, .skipB
+    cp   160
+    jr   nc, .skipB
+    add  a, 96
+    sub  d
+    jr   c, .hideB
+    jr   z, .hideB
+    cp   144                ; not over the status bar
+    jr   nc, .hideB
+    ld   [hl+], a
+    ld   a, [hl]            ; X (0 or 168+: hidden)
+    and  a
+    jr   z, .hideXB
+    cp   168
+    jr   nc, .hideXB
+    add  a, 88
+    sub  e
+    jr   c, .hideXB
+    jr   z, .hideXB
+    cp   168
+    jr   nc, .hideXB
+    ld   [hl+], a
+    inc  l
+    inc  l
+    jr   .doneB
+.hideXB:
+    dec  l
+.hideB:
+    ld   [hl], $00
+.skipB:
+    ld   a, l
+    add  a, 4
+    ld   l, a
+.doneB:
+.fastNext:
+    inc  c
+    ld   a, l
+    cp   $90
+    jp   nz, .fastDynamic
+.fastRest:                  ; and 4 more
+    ld   a, [hl]            ; Y (0 or 160+: hidden)
+    and  a
+    jr   z, .skipC
+    cp   160
+    jr   nc, .skipC
+    add  a, 96
+    sub  d
+    jr   c, .hideC
+    jr   z, .hideC
+    cp   144                ; not over the status bar
+    jr   nc, .hideC
+    ld   [hl+], a
+    ld   a, [hl]            ; X (0 or 168+: hidden)
+    and  a
+    jr   z, .hideXC
+    cp   168
+    jr   nc, .hideXC
+    add  a, 88
+    sub  e
+    jr   c, .hideXC
+    jr   z, .hideXC
+    cp   168
+    jr   nc, .hideXC
+    ld   [hl+], a
+    inc  l
+    inc  l
+    jr   .doneC
+.hideXC:
+    dec  l
+.hideC:
+    ld   [hl], $00
+.skipC:
+    ld   a, l
+    add  a, 4
+    ld   l, a
+.doneC:
+    ld   a, l
+    cp   $A0
+    jp   nz, .fastRest
+    ret
+.fastForeign:
+    push de
+    push bc
+    call ApplyForeignSprite
+    pop  bc
+    pop  de
+    xor  a
+    ld   [bc], a
+    jp   .fastNext
+
+.slow:
+    ld   hl, $C000          ; wLinkOAMBuffer: 12 sprites
+    ld   c, 12
+.link:
+    call ApplySprite
+    dec  c
+    jr   nz, .link
+    ld   de, ROOMCODE       ; wDynamicOAMBuffer: 24 sprites
+    ld   c, 24
+.dynamic:
+    ld   a, [de]
+    and  a
+    jr   nz, .foreign
+    push de
+    call ApplySprite
+    pop  de
+    jr   .next
+.foreign:
+    push de
+    push bc
+    call ApplyForeignSprite
+    pop  bc
+    pop  de
+    xor  a
+    ld   [de], a
+.next:
+    inc  de
+    dec  c
+    jr   nz, .dynamic
+    ld   c, 4               ; and 4 more
+.rest:
+    call ApplySprite
+    dec  c
+    jr   nz, .rest
+    ret
+
+; Sprite hl of the current room: move it by the camera (hidden when off screen), hl += 4
+ApplySprite:
+    ld   a, [hl]            ; Y (0 or 160+: hidden)
+    and  a
+    jr   z, .next
+    cp   160
+    jr   nc, .next
+    ld   b, a
+    ld   a, [CAM_Y]
+    ld   d, a
+    ld   a, b
+    sub  d
+    jr   z, .hide           ; (bit does not change the carry)
+    bit  7, d
+    jr   nz, .yNegative
+    jr   c, .hide
+.yNegative:
+    cp   144                ; not over the status bar (the window, below the room)
+    jr   nc, .hide
+    ld   [hl], a
+    inc  hl
+    ld   a, [hl]            ; X (0 or 168+: hidden)
+    and  a
+    jr   z, .hideX
+    cp   168
+    jr   nc, .hideX
+    ld   b, a
+    ld   a, [CAM_X]
+    ld   d, a
+    ld   a, b
+    sub  d
+    jr   z, .hideX
+    bit  7, d
+    jr   nz, .xNegative
+    jr   c, .hideX
+    jr   .xOk
+.xNegative:
+    cp   168
+    jr   nc, .hideX
+.xOk:
+    ld   [hl], a
+    dec  hl
+    jr   .next
+.hideX:
+    dec  hl
+.hide:
+    ld   [hl], $00
+.next:
+    inc  hl
+    inc  hl
+    inc  hl
+    inc  hl
+    ret
+
+; Sprite hl of an entity of room a (ROOMCODE): its position + the room's bias, 16 bits; hidden when off screen.
+; hl += 4
+ApplyForeignSprite:
+    dec  a
+    ld   b, a
+    and  $03                ; dy + 1
+    add  a, a
+    add  a, LOW(BIAS_Y)
+    ld   e, a
+    ld   d, HIGH(BIAS_Y)
+    ld   a, [hl]            ; Y
+    and  a
+    jr   z, .next           ; hidden
+    ld   c, a
+    ld   a, [de]
+    add  a, c
+    ld   c, a
+    inc  de
+    ld   a, [de]
+    adc  $00
+    jr   nz, .hide
+    ld   a, c
+    and  a
+    jr   z, .hide
+    cp   144
+    jr   nc, .hide
+    ld   [hl+], a
+    ld   a, b
+    and  $0C                ; (dx + 1) * 4
+    srl  a
+    add  a, LOW(BIAS_X)
+    ld   e, a
+    ld   d, HIGH(BIAS_X)
+    ld   c, [hl]            ; X
+    ld   a, [de]
+    add  a, c
+    ld   c, a
+    inc  de
+    ld   a, [de]
+    adc  $00
+    jr   nz, .hideX
+    ld   a, c
+    and  a
+    jr   z, .hideX
+    cp   168
+    jr   nc, .hideX
+    ld   [hl-], a
+    jr   .next
+.hideX:
+    dec  hl
+.hide:
+    ld   [hl], $00
+.next:
+    inc  hl
+    inc  hl
+    inc  hl
+    inc  hl
+    ret
 """
 
 MARK_SRC = r"""
@@ -13821,6 +13943,8 @@ def addFreeCamera(rom, check_colors=None):
         jp   $0569
     """, 0x0728))
     rom.patch(0x00, 0x0563, "FAAFDBEA0021", "C32807000000")
+    # LoadRoomTilemap's end (jpsb UpdateMinimapEntranceArrowAndReturn): that, and KeptDraw (bank $3E rst 8 $43)
+    rom.patch(0x00, 0x30EC, "3E01EA0021C3EA6D", ASM("ld a, $43\nrst 8\nret"), fill_nop=True)
     # VfxRender, in the bytes after patches/core.py's frame counter: RenderTranscientVfx for the effect loop (02:54F4)
     rom.patch(0x00, 0x00B7, "00" * (0xCC - 0xB7), ASM("""
         ld   hl, $C3C0

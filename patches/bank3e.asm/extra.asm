@@ -51,6 +51,12 @@ AirRoomChange:                  ; 36: a room change in the air (02:6D7C)
 VfxEnd:                         ; 37: another room's transient effect (bank 0 VfxRender)
         ld   hl, FREE_CAMERA_FA + 12
         jr   CameraFar
+RoomDrawn:                      ; 43: a room's picture was loaded in one go (00:30EC): what the game does then, and KeptDraw
+        ld   hl, $6DEA          ; UpdateMinimapEntranceArrowAndReturn
+        ld   a, $01
+        call FarBank
+        ld   hl, FREE_CAMERA_FA + 18
+        jr   CameraFar
 KeyDropOnce:                    ; 38: a room's key drop (02:5425)
         ld   hl, FREE_CAMERA_FA + 15
 CameraFar:

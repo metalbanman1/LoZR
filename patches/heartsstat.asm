@@ -29,15 +29,31 @@ EXIT    := $0043
 Entry:
     ld   a, b
     cp   $0B
-    jr   z, .on
+    jr   z, .bar
     cp   $0C
-    jr   z, .on
+    jr   z, .bar
+    sub  $06            ; the save screen, the map: the room fades out first, with its bar, until all is white
+    cp   $02
+    jr   nc, .off
+    ld   a, [BAR_ON]
+    and  a
+    jr   z, .off
+    ld   a, [SAVE + 6]
+    and  $1F
+    cp   $1F
+    jr   nz, .on
+.off:
+    xor  a
+    ld   [BAR_ON], a
     ldh  a, [$FFFF]     ; elsewhere: off (HeartsTick turns it on again)
     and  $FD
     ldh  [$FFFF], a
     xor  a
     ldh  [$FF43], a     ; (what the game's handler does here)
     jp   EXIT
+.bar:
+    ld   a, 1
+    ld   [BAR_ON], a
 .on:
     ldh  a, [$FF40]     ; (the screen turned off since the interrupt came)
     bit  7, a
@@ -100,6 +116,7 @@ Stat:
 
 .vblank:
     call SwapOut
+    call Fade
     ldh  a, [$FF43]     ; SCX again, as it is: the LoZR core takes the room's colours at SCX writes (per-room BG,
     ldh  [$FF43], a     ; command 8), and the game's VBlank handler wrote it while the bar's were in
     ld   a, d
@@ -118,7 +135,83 @@ SwapIn:
     ld   a, 1
     ld   [SWAPPED], a
     ld   hl, HeartColors
-    jr   Copy16
+    jp   Copy16
+
+Fade:
+    ; HeartColors, faded as the game's colours are. wTransitionSequenceCounter is 0 to 3 while the screen fades: how far,
+    ; the room's black tells (SAVE: set 6, colour 3; white too: the screen between two fades). The game fades out by adding
+    ; to each channel, and in from white with no channel under a level that goes down. Only when that changed. Keeps d.
+    ld   hl, SAVE + 6
+    ld   a, [hl+]
+    ld   c, a
+    and  $1F
+    ld   b, a
+    ld   a, [hl]
+    or   $80
+    and  c
+    inc  a
+    jr   z, .level
+    ld   a, [$C16B]
+    cp   4
+    jr   c, .level
+    ld   b, 0
+.level:
+    ld   hl, LEVEL
+    ld   a, [hl]
+    cp   b
+    ret  z
+    ld   [hl], b
+    jr   nc, .colors
+    set  7, b           ; lighter than before: out
+.colors:
+    push de
+    ld   hl, HeartChannels
+    ld   de, HeartColors
+.color:
+    ld   a, [hl+]       ; red
+    call Channel
+    ld   c, a
+    ld   a, [hl+]       ; green
+    call Channel
+    rrca
+    rrca
+    rrca
+    ld   [GREEN], a
+    and  $E0
+    or   c
+    ld   [de], a
+    inc  de
+    ld   a, [hl+]       ; blue
+    call Channel
+    add  a, a
+    add  a, a
+    ld   c, a
+    ld   a, [GREEN]
+    and  $03
+    or   c
+    ld   [de], a
+    inc  de
+    ld   a, LOW(HeartColors + 16)
+    cp   e
+    jr   nz, .color
+    pop  de
+    ret
+
+Channel:
+    ; a, at the level b (bit 7: that much lighter, else that at least). Keeps b
+    bit  7, b
+    jr   z, .least
+    add  a, b
+    and  $7F
+    cp   32
+    ret  c
+    ld   a, 31
+    ret
+.least:
+    cp   b
+    ret  nc
+    ld   a, b
+    ret
 
 SwapOut:
     ; the room's colours back (SAVE), unless the game put its own since (then nothing). Carry: SAVE went back
@@ -178,7 +271,15 @@ HeartColors:
     ; set 6: blue, set 7: gold (colour 0 the bar's, 3 black, like the red hearts' set 2)
     dw   $47FF, BLUE_LIGHT, BLUE_DARK, $0000
     dw   $47FF, GOLD_LIGHT, GOLD_DARK, $0000
+HeartChannels:          ; the same, red, green, blue
+    db   HEART_CHANNELS
 SAVE:
     ds   16
 SWAPPED:
+    db   $00
+LEVEL:                  ; Fade: HeartColors are faded this far
+    db   $00
+GREEN:
+    db   $00
+BAR_ON:                 ; the bar is on the screen
     db   $00

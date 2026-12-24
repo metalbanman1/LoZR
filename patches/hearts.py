@@ -62,6 +62,8 @@ def addLayeredHearts(rom):
     stat = stat.replace("COPY10", copy(10)).replace("COPY6", copy(6))
     for name, color in (("BLUE_LIGHT", BLUE_LIGHT), ("BLUE_DARK", BLUE_DARK), ("GOLD_LIGHT", GOLD_LIGHT), ("GOLD_DARK", GOLD_DARK)):
         stat = stat.replace(name, _rgb(color))
+    bar = (0x47FF, int(_rgb(BLUE_LIGHT)[1:], 16), int(_rgb(BLUE_DARK)[1:], 16), 0, 0x47FF, int(_rgb(GOLD_LIGHT)[1:], 16), int(_rgb(GOLD_DARK)[1:], 16), 0)
+    stat = stat.replace("HEART_CHANNELS", ", ".join("%d" % (color >> shift & 31) for color in bar for shift in (0, 5, 10)))
     asm = Assembler()
     asm.process(stat, base_address=STAT_ADDR)
     asm.link()
