@@ -1,6 +1,7 @@
-**New in v0.17.1**
-- The view stays put when you open or close the menu, map or save screen
-- Blue and gold hearts fade with the rest of the screen
+**New in v0.18**
+- Mystery items (new setting): items on the ground show as a "?" until you pick them up
+- No more text box for small rupees and rupoors, arrows, bombs and magic powder
 
 **Fixed**
-- Sword beams flying forever in Link's house, and in other houses and caves
+- Quick dash and quick lift with inverted controls
+- Quick lift while standing in tall grass
