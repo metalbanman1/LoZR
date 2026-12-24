@@ -92,6 +92,11 @@ ControlsReadJoypad:
     call InitControls
 .initDone:
     call ReadPads           ; c = controller 1
+#IF TRAPS
+    ld   a, c
+    call InvertDirs         ; (from here on the directions are the ones Link goes, also for the quick dash and lift)
+    ld   c, a
+#ENDIF
     ; Same as the original: hJoypadState = newly pressed, hPressedButtonsMask = held
     ldh  a, [hPressedMask]
     xor  c
@@ -138,6 +143,38 @@ ControlsReadJoypad:
     ld   [wSelState], a
     ld   [wStatusToggle], a
     ret
+
+#IF TRAPS
+; a: buttons. While a trap has the controls inverted (patches/traps.py, $C504 bit 1), in the world and with no text open:
+; right and left swapped, up and down. Keeps c, e, hl.
+InvertDirs:
+    ld   b, a
+    ld   a, [$C504]
+    and  $02
+    jr   z, .asTheyAre
+    ld   a, [wGameplayType]
+    cp   $0B                ; GAMEPLAY_WORLD
+    jr   nz, .asTheyAre
+    ld   a, [$C19F]         ; wDialogState
+    and  a
+    jr   nz, .asTheyAre
+    ld   a, b
+    and  $05                ; right, up
+    add  a, a
+    ld   d, a
+    ld   a, b
+    and  $0A                ; left, down
+    srl  a
+    or   d
+    ld   d, a
+    ld   a, b
+    and  $F0
+    or   d
+    ret
+.asTheyAre:
+    ld   a, b
+    ret
+#ENDIF
 
 ; Reads controller 1 into c, and the extra buttons (controller 2) into wP2Raw.
 ReadPads:
@@ -281,9 +318,15 @@ SelectCombos:
     ; Select held: A/B/d-pad become extra buttons
     ldh  a, [hPressedMask]
     and  $3F
+#IF TRAPS
+    call InvertDirs         ; (buttons here, no directions: back as they are)
+#ENDIF
     ld   [wP2Raw], a
     ldh  a, [hJoypad]
     and  $3F
+#IF TRAPS
+    call InvertDirs
+#ENDIF
     and  DASH_KEEP_MASK
     ld   [wP2Pressed], a
     ld   c, $01
@@ -333,13 +376,7 @@ WorldLogic:
     call BindingWorldLogic
 #ENDIF
 #IF QUICK_DOUBLE_TAP
-#IF TRAPS
-    ld   a, [$C504]         ; (inverted controls: the taps' direction is not the one Link goes)
-    and  $02
-    call z, DoubleTap
-#ELSE
     call DoubleTap
-#ENDIF
 #ENDIF
 #IF QUICK_LIFT
     call QuickLift
@@ -768,6 +805,7 @@ QuickLift:
     and  a
     ret  z
     ld   a, [wLiftTimer]
+    and  $7F
     inc  a
     ld   [wLiftTimer], a
     cp   $08
@@ -823,7 +861,14 @@ QuickLift:
     ld   [wLiftTimer], a
     ret
 .notTouching:
-    ld   [wLiftTimer], a
+    ; (one frame without a push still counts: slow in tall grass, Link does not push in every one. Bit 7: that was it)
+    ld   hl, wLiftTimer
+    bit  7, [hl]
+    jr   nz, .letGo
+    set  7, [hl]
+    ret
+.letGo:
+    ld   [hl], a            ; a = 0
     ret
 
 ; Facing right, left, up, down -> pull left, right, down, up

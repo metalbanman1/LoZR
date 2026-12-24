@@ -513,6 +513,9 @@ TrapJoypad:
     jr   z, .buttons
     dec  [hl]
 .buttons:
+    ld   a, [$C124]             ; wRoomTransitionState: the screen scrolls, the joypad is not read: the buttons are as they
+    and  a                      ; were changed before it (swapped again, they went back and forth)
+    ret  nz
     ldh  a, [$FFCB]             ; b: the buttons held, c: those pressed this frame
     ld   b, a
     ld   a, [T_PREV]
@@ -552,6 +555,9 @@ TrapJoypad:
     and  $CF
     ld   c, a
 .invert:
+#IF CONTROLS_READ
+    ; (inverted controls: patches/controls.asm InvertDirs swaps the directions as it reads the joypad)
+#ELSE
     ld   a, [T_INVERT]
     and  a
     jr   z, .store
@@ -561,6 +567,7 @@ TrapJoypad:
     ld   a, c
     call SwapDirs
     ld   c, a
+#ENDIF
 .store:
     ld   a, [T_INVERT]
     and  a
@@ -576,7 +583,11 @@ TrapJoypad:
 .free:
     ld   a, e
     ld   [TRAP_HOLD], a
+#IF CONTROLS_READ
+    and  $01                    ; (only what a freeze or a lock takes away)
+#ELSE
     and  a
+#ENDIF
     ret  z
     ld   a, b
     ldh  [$FFCB], a
