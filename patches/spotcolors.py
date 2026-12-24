@@ -94,7 +94,7 @@ def plans(rom, pots, colors, chest_entries):
         if attrs is None:
             continue
         taken = set(own)
-        tiles = RoomEditor(rom, room).getTileArray()
+        tiles = cc.displayObjects(rom, room)
         remaps = {}  # object -> its attributes, with the merged palette (always)
         if room in MERGES:
             freed, to, *own_to = MERGES[room]
@@ -358,6 +358,23 @@ SpotFrame:
     ld   a, [STATE]
     bit  7, a
     ret  z
+    call RoomPlan               ; another room than the plan's: its own now (the free camera goes into rooms the game
+    ld   a, [STATE + 1]         ; does not draw, where SpotHook never asked: the last room's colors stayed on)
+    cp   e
+    jr   nz, .load
+    ld   a, [STATE]
+    swap a
+    and  $07
+    cp   d
+.load:
+    call nz, SpotPlanLoad
+    ld   a, [$DB96]             ; wGameplaySubtype: the room is not up yet, or it fades in (wTransitionSequenceCounter):
+    cp   $07                    ; the colors there are the fade's, not the game's: neither mark nor keep them
+    ret  nz
+    ld   a, [$C16B]
+    cp   $04
+    ret  nz
+    ld   a, [STATE]
     and  $03
     ret  z
     call $27D0                  ; EnableSRAM

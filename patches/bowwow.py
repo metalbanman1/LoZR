@@ -2,12 +2,14 @@ from assembler import ASM
 from roomEditor import RoomEditor
 
 
-def fixBowwow(rom):
+def fixBowwow(rom, keep_moblins=False):
+    # keep_moblins (enemy sanity): the Moblins of the cave stay there once BowWow's chest is opened (they hold checks)
     ### BowWow patches
     rom.patch(0x03, 0x1E0E, ASM("ld [wIsBowWowFollowingLink], a"), "", fill_nop=True)  # Do not mark BowWow as kidnapped after we complete dungeon 1.
     rom.patch(0x15, 0x06B6, ASM("ld a, [wIsBowWowFollowingLink]\ncp $80"), ASM("xor a"), fill_nop=True)  # always load the moblin boss
-    rom.patch(0x03, 0x182D, ASM("ld a, [wIsBowWowFollowingLink]\ncp $80"), ASM("ld a, [$DAE2]\nand $10"))  # load the cave moblins if the chest is not opened
-    rom.patch(0x07, 0x3947, ASM("ld a, [wIsBowWowFollowingLink]\ncp $80"), ASM("ld a, [$DAE2]\nand $10"))  # load the cave moblin with sword if the chest is not opened
+    moblins = ASM("xor a") if keep_moblins else ASM("ld a, [$DAE2]\nand $10")
+    rom.patch(0x03, 0x182D, ASM("ld a, [wIsBowWowFollowingLink]\ncp $80"), moblins, fill_nop=True)  # load the cave moblins if the chest is not opened
+    rom.patch(0x07, 0x3947, ASM("ld a, [wIsBowWowFollowingLink]\ncp $80"), moblins, fill_nop=True)  # load the cave moblin with sword if the chest is not opened
 
     # Modify the moblin cave to contain a chest at the end, which contains bowwow
     re = RoomEditor(rom, 0x2E2)
@@ -141,6 +143,13 @@ Continue:
     rom.banks[0x14][0x1218 + 0xA1] = 0x01  # Snake
     rom.banks[0x14][0x1218 + 0xBD] = 0x01  # Vire
     rom.banks[0x14][0x1218 + 0xE4] = 0x01  # Moblin boss
+    rom.banks[0x14][0x1218 + 0x10] = 0x01  # Hiding ghini
+    rom.banks[0x14][0x1218 + 0x11] = 0x01  # Giant ghini
+    rom.banks[0x14][0x1218 + 0x12] = 0x01  # Ghini
+    rom.banks[0x14][0x1218 + 0xBA] = 0x01  # Bomber
+    rom.banks[0x14][0x1218 + 0xBF] = 0x01  # Zombie
+    rom.banks[0x14][0x1218 + 0xCB] = 0x01  # Zora
+    rom.banks[0x14][0x1218 + 0xE3] = 0x01  # Pokey
 
     # Bosses
     rom.banks[0x14][0x1218 + 0x59] = 0x01  # Moldorm

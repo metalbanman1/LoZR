@@ -158,7 +158,7 @@ PotSpawn:
     ret
 
 PotTake:
-    ; bc: a pot's dropped item (entity), picked up: its spot taken
+    ; bc: a pot's dropped item (entity), picked up: its spot taken. h: 0: it was already
     ld   hl, $C2B0
     add  hl, bc
     ld   a, [hl]
@@ -170,8 +170,11 @@ PotTake:
     ld   b, d
     call PotBit
     ld   a, [hl]
+    ld   e, a
     or   d
     ld   [hl], a
+    xor  e
+    ld   h, a
     ret
 
 PotBit:
@@ -193,9 +196,7 @@ PotBit:
     rr   l
     srl  h
     rr   l
-    ld   a, h
-    add  $B3
-    ld   h, a
+    ld   h, $B3                 ; (2048 spots: 256 bytes)
     ret
     """, 0x4000))
     assert len(code) <= 0x100, hex(len(code))

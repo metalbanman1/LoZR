@@ -390,7 +390,7 @@ def pickPots(settings, rnd):
 
 # Enemies that drop a check of their own when killed: none of enemy sanity's (one kill, one item): the Kanalet crow's
 # and the Mad Bomber's Golden Leaves (room, entity)
-OWN_DROPS = {(0x058, 0x7A), (0x05A, 0x93)}
+OWN_DROPS = {(0x058, 0x7A), (0x05A, 0x93), (0x1F5, 0x8F)}  # (and the boomerang guy: nobody can defeat him)
 
 
 def pickEnemies(settings, rnd, miniboss_mapping, start):
@@ -400,14 +400,16 @@ def pickEnemies(settings, rnd, miniboss_mapping, start):
     density = getattr(settings, "enemysanity", "")
     if not density or settings.overworld != "normal":
         return []
-    from locations.enemyList import DUNGEON_ENEMIES, CAVE_ENEMIES, MINIBOSS_WARPS
+    from locations.enemyList import DUNGEON_ENEMIES, CAVE_ENEMIES, MINIBOSS_WARPS, SIDE_VIEW_ROOMS
     from locations.overworldEnemies import overworldEnemies
     groups = []
+    left_out = SIDE_VIEW_ROOMS if settings.bowwow != "normal" else ()  # (BowWow is Link's sword there, and does not go in)
     for room, (dungeon, enemies) in sorted(DUNGEON_ENEMIES.items()):
-        groups.append([(room, order, x, y, dungeon, e) for order, x, y, e in enemies])
+        if room not in left_out:
+            groups.append([(room, order, x, y, dungeon, e) for order, x, y, e in enemies])
     by_room = {}
     for room, order, x, y, e, near in overworldEnemies(settings.lostwoods) + CAVE_ENEMIES:
-        if (room, e) in OWN_DROPS:
+        if (room, e) in OWN_DROPS or room in left_out:
             continue
         by_room.setdefault(room, []).append((room, order, x, y, None, e))
     for room in sorted(by_room):

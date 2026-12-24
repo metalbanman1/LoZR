@@ -280,7 +280,6 @@ Ambush:
 
 TrapRupoor:
     ; the rupoor's amount (by the item: $68 is 50, $77-$7E the others, as RUPEE_STEPS), at most what Link holds
-    ; (with rupees left to take once the counter is at 0, the game would take them from the next ones found)
     push bc
     call TrapInit
     call Jingle
@@ -315,11 +314,16 @@ TrapRupoor:
     ld   e, l
 .take:
     ld   a, e
-    ld   [$DB92], a             ; wSubstractRupeeBufferLow
     ld   [T_TAKEN], a
     ld   a, d
-    ld   [$DB91], a             ; wSubstractRupeeBufferHigh
     ld   [T_TAKEN + 1], a
+    ld   hl, $DB92              ; wSubstractRupeeBufferLow, High: to what waits already (RupeesNow takes it all)
+    ld   a, [hl]
+    add  a, e
+    ld   [hl-], a
+    ld   a, [hl]
+    adc  a, d
+    ld   [hl], a
     pop  bc
     ret
 

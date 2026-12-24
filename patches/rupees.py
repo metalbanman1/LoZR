@@ -2,6 +2,7 @@
 # color set of its own (command 14: the sprite's tile and attributes pick it, RupeeColors in bank3e.asm/rupees.asm);
 # elsewhere they take the game's own sprite palettes, as near as those come.
 import assembler
+from assembler import ASM
 from patches import bank3e
 
 # Sprite tiles in VRAM bank 1 (patches/bank3f.py loads $3F:6800 there at boot), free in every build. The game's rupee
@@ -50,6 +51,24 @@ def remap(data, mapping):
             out[row * 2] |= (c & 1) << bit
             out[row * 2 + 1] |= (c >> 1) << bit
     return bytes(out)
+
+
+def instantCount(rom):
+    """The rupee count changes at once (bank $3E RupeesNow, chest.asm), not one by one. In place of UpdateRupeesCount's
+    counting, 02:6212 to LoadRupeesDigits (62CE)."""
+    rom.patch(0x02, 0x2212, 0x22CE, ASM("""
+        ld   a, [$DBAF]         ; bank 2 is there without its number in wCurrentBank at times, the one rst 8 comes back to
+        push af
+        ld   a, $02
+        ld   [$DBAF], a
+        ld   a, $42
+        rst  8
+        pop  af
+        ld   [$DBAF], a
+        dec  l
+        ret  nz
+        jp   $62CE
+    """, 0x6212), fill_nop=True)
 
 
 def addRupeeColors(rom):

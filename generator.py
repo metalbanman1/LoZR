@@ -31,6 +31,7 @@ import patches.mapnotes
 import patches.eggpath
 import patches.signmaze
 import patches.freecamera
+import patches.lostchecks
 import patches.lostwoods
 import patches.seashellsensor
 import patches.enemizer
@@ -127,6 +128,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     assembler.const("ENEMY_NEXT_HI", 0x70 if bingo_kills else 0x55)
     assembler.const("ENEMY_NEXT_LO", 0x00 if bingo_kills else 0xCF)
     assembler.const("POT_BANK", locations.pot.POT_BANK)
+    assembler.const("LOST_BANK", patches.lostchecks.LOST_BANK)
     assembler.const("MEDICINE_REFUND", (logic.world_setup.medicine_price or 28) // 2)  # a spare medicine (chest.asm)
     spot_colored = any(c != "off" for c in (settings.potcolor, settings.bushcolor, settings.rockcolor))
     assembler.const("SPOT_COLORS", 1 if logic.world_setup.pots and spot_colored else 0)  # patches/spotcolors.py
@@ -166,6 +168,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.bank3e.addBank3E(rom, seed, settings)
     patches.bank3f.addBank3F(rom)
     patches.rupees.addRupeeColors(rom)
+    patches.rupees.instantCount(rom)
     if settings.wallets:
         patches.wallets.addWallets(rom)
     patches.core.removeGhost(rom)
@@ -215,7 +218,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.tradeSequence.patchTradeSequence(rom, settings)
     else:
         patches.tradeSequence.unrequiredTradeSequence(rom)
-    patches.bowwow.fixBowwow(rom)
+    patches.bowwow.fixBowwow(rom, keep_moblins=bool(logic.world_setup.enemies))
     patches.follower.patchFollowerCreation(rom, bowwow_everywhere=settings.bowwow != 'normal', extra_spawn=settings.follower,
                                             keep_held=settings.freecamera)
     if settings.bowwow != 'normal':
@@ -454,6 +457,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.hearts.addLayeredHearts(rom)
     if logic.world_setup.enemies:  # (after the enemizer: it finds each enemy by its tile)
         patches.enemydrops.addEnemyDrops(rom, logic.world_setup.enemies, settings.enemycolor, settings.enemymarker, bool(settings.traps))
+    if logic.world_setup.pots or logic.world_setup.enemies:
+        patches.lostchecks.addLostChecks(rom, bool(logic.world_setup.enemies), settings.freecamera)
     if args.doubletrouble:
         patches.enemies.doubleTrouble(rom)
     if settings.music == 'msu':  # after the enemies are placed: the caves without enemies

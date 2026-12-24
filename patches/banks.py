@@ -27,10 +27,12 @@ CAMERA_SPRITES = 0x80   # patches/freecamera.py: the sprite sheets each overworl
 CAMERA_ROOM_BG2 = 0x81  # each room's graphics and colours, of the 8th world on (more dungeons)
 CAMERA_WORLDS = 0x82    # the dungeons' room layouts, and each indoor room's maps (its first slot)
 CAMERA_MARKS = 0x83     # patches/freecamera.py MARK_SRC: check marks in the rooms around, and code that moved out of $40
-# ($84-$FF are free: a new feature takes the next one)
+CAMERA_ACTORS = 0x84    # patches/freecamera.py ACTOR_SRC: which entity gets a slot when many are around
+LOST_CHECKS = 0x85      # patches/lostchecks.py: how checks come out of enemies, and items that fall in come back
+# ($86-$FF are free: a new feature takes the next one)
 
 _owned = [CAMERA, *range(CAMERA_MAPS, CAMERA_MAPS_END), CAMERA_ZONES, CAMERA_ROOM_BG, CAMERA_SHEETS, CAMERA_TABLES, CAMERA_PALETTES, CAMERA_EDGES, WARP_LOG, ITEM_NAMES,
           GOAL_MIX, BOSS_SOULS, SOLVED_JINGLE,
           BOOTS, TRAPS, ENEMY_DROPS, POTS, PAUSE_SCREEN, CAMERA_SPRITES, CAMERA_ROOM_BG2, CAMERA_WORLDS,
-          CAMERA_MARKS]
+          CAMERA_MARKS, CAMERA_ACTORS, LOST_CHECKS]
 assert len(_owned) == len(set(_owned)) and all(0x40 <= b <= 0xFF for b in _owned), "two features share a bank"

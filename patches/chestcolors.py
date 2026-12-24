@@ -40,7 +40,7 @@ JUNK = {
 
 # Chest rooms where no palette is free: with this setting they only hold junk, so a
 # normal looking chest never hides something important (locations/itemInfo.py).
-UNCOLORED_CHEST_ROOMS = {0x136, 0x176, 0x179}
+UNCOLORED_CHEST_ROOMS = {0x034, 0x136, 0x176, 0x179, 0x1B6}
 
 
 def category(item):
@@ -164,11 +164,26 @@ def attributeTable(rom, room, map_id):
     return 0x24, pointer(0x2276 + offset)
 
 
+def displayObjects(rom, room):
+    """The objects a room shows, by tile. Outside the game keeps them apart from the ones Link walks on (the overlay:
+    grass where the others have plain ground)."""
+    re = RoomEditor(rom, room)
+    return list(re.overlay) if room < 0x100 else re.getTileArray()
+
+
 def _usedPalettes(rom, room, map_id):
     bank, addr = attributeTable(rom, room, map_id)
     attrs = rom.banks[bank][addr - 0x4000:addr - 0x4000 + 0x400]
+    tiles = set(displayObjects(rom, room))
+    if room < 0x100:
+        from patches.freecamera import roomVariant
+        variant = roomVariant(rom, room)  # its other layout (a gate open...)
+        if variant:
+            tiles |= set(variant[2])
+        if tiles & {0x20, 0x5C}:  # a rock or bush that was lifted leaves dirt or short grass (14:5630)
+            tiles.add(0x03 if room < 0x20 or room in (0xE0, 0xE1, 0xE3, 0xE4, 0x75, 0xFF) else 0x04)
     used = set()
-    for tile in RoomEditor(rom, room).getTileArray():
+    for tile in tiles:
         for a in attrs[tile * 4:tile * 4 + 4]:
             used.add(a & 7)
     return used, attrs

@@ -515,11 +515,9 @@ TrapRupees:
     jp   TrapRupoorFar          ; traps.asm: a rupoor
 #ENDIF
     ; Lose 50 rupees (the counter stops at 0).
-    xor  a
-    ld   [$DB91], a ; subtract rupees buffer (high)
-    ld   a, $32
-    ld   [$DB92], a ; subtract rupees buffer (low)
-    ret
+    ld   de, $0032
+    ld   hl, $DB92 ; wSubstractRupeeBufferLow
+    jp   AddRupees.more
 
 AddMap:
     sub $2C ; Make 'A' target dungeon index
@@ -607,11 +605,126 @@ AddRupees500:
     jr   AddRupees
 
 AddRupees:
-    ld   [$DB8F], a
-    ld   a, h
-    ld   [$DB90], a
-    ld   a, $18
-    ld   [$C3CE], a
+    ; a, h: the amount, to what waits already (RupeesNow takes all of it)
+    ld   d, a
+    ld   e, h
+    ld   hl, $DB90 ; wAddRupeeBufferLow
+.more:
+    ld   a, [hl]
+    add  a, e
+    ld   [hl-], a
+    ld   a, [hl]
+    adc  a, d
+    ld   [hl], a
+    ret
+
+RupeesNow:
+    ; UpdateRupeesCount (02:6212, every other frame, with no text box open): the rupees that come in and those that go, all at
+    ; once. (The game counted them, 9 at most each time: what was found or paid meanwhile took the place of the rest.) l = 1: the
+    ; count changed: it gets drawn
+    ld   hl, $DB8F ; wAddRupeeBufferHigh, Low, wSubstractRupeeBufferHigh, Low
+    ld   a, [hl+]
+    or   [hl]
+    inc  hl
+    or   [hl]
+    inc  hl
+    or   [hl]
+    ld   l, a
+    ret  z
+    push bc
+    ld   a, $05 ; WAVE_SFX_RUPEE (both ways)
+    ldh  [$FFF3], a
+    ld   hl, $DB8F
+    ld   d, [hl]
+    ld   [hl], $00
+    inc  hl
+    ld   e, [hl]
+    ld   [hl], $00
+    inc  hl
+    ld   b, [hl]
+    ld   [hl], $00
+    inc  hl
+    ld   c, [hl]
+    ld   [hl], $00
+    ld   a, e ; the one less the other
+    sub  c
+    ld   l, a
+    ld   a, d
+    sbc  a, b
+    ld   h, a
+    jr   c, .goes
+    call .bcd
+    ld   hl, $DB5E ; wRupeeCountLow (BCD)
+    ld   a, [hl]
+    add  a, e
+    daa
+    ld   [hl-], a
+    ld   a, [hl]
+    adc  a, d
+    daa
+    ld   [hl], a
+    jr   nc, .fits
+    ld   a, $99 ; (over 9999)
+    ld   [hl+], a
+    ld   [hl], a
+.fits:
+#IF WALLETS
+    call RupeeCapFar ; at most what the wallet holds
+#ELSE
+    ld   hl, $DB5D ; 999
+    ld   a, [hl]
+    cp   $10
+    jr   c, .done
+    ld   a, $09
+    ld   [hl+], a
+    ld   [hl], $99
+#ENDIF
+    jr   .done
+.goes:
+    xor  a
+    sub  l
+    ld   l, a
+    sbc  a, a
+    sub  h
+    ld   h, a
+    call .bcd
+    ld   hl, $DB5E
+    ld   a, [hl]
+    sub  e
+    daa
+    ld   [hl-], a
+    ld   a, [hl]
+    sbc  a, d
+    daa
+    ld   [hl], a
+    jr   nc, .done
+    xor  a ; (none left)
+    ld   [hl+], a
+    ld   [hl], a
+.done:
+    pop  bc
+    ld   l, $01
+    ret
+.bcd:
+    ; hl: an amount. de: in BCD (9999 at most)
+    ld   de, $0000
+    ld   b, 16
+.bit:
+    add  hl, hl
+    ld   a, e
+    adc  a, e
+    daa
+    ld   e, a
+    ld   a, d
+    adc  a, d
+    daa
+    ld   d, a
+    jr   c, .over
+    dec  b
+    jr   nz, .bit
+    ret
+.over:
+    ld   de, $9999
     ret
 
 Give1Arrow:

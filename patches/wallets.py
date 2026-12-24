@@ -97,16 +97,6 @@ def addWallets(rom):
 
     # UpdateRupeesCount (02:6209)
     rom.patch(0x02, 0x2209, ASM("ld hl, $D600"), ASM("call $%04X" % tick_stub))
-    # The count went up (02:625C, the carry of the BCD add is still set when it passed 9999): keep it in the wallet
-    rom.patch(0x02, 0x225C, "FE10" "3811" "3E09" "EA5DDB" "3E99" "EA5EDB" "AF" "EA8FDB" "EA90DB", ASM("""
-        jr   nc, fits
-        ld   a, $99
-        ld   [$DB5D], a
-        ld   [$DB5E], a
-    fits:
-        ld   a, $20
-        call $%04X
-    """ % far_stub, 0x625C), fill_nop=True)
     # LoadRupeesDigits (02:62CE)
     rom.patch(0x02, 0x22CE, "FA00D65F16", ASM("ld a, $1F\njp $%04X" % far_stub, 0x62CE))
 

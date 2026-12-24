@@ -834,7 +834,7 @@ index e6d6c12..e5620a5 100644
      /* TODO: AGS-101 is inverted in comparison to AGS-001 and AGB */
      gb->is_odd_frame = gb->model > GB_MODEL_CGB_E;
 diff --git a/Core/gb.h b/Core/gb.h
-index 8773702..3100824 100644
+index 8773702..1186717 100644
 --- a/Core/gb.h
 +++ b/Core/gb.h
 @@ -257,6 +257,8 @@ typedef enum {
@@ -861,7 +861,7 @@ index 8773702..3100824 100644
 +        /* LoZR extra sprites: entity sprites beyond the 40 of OAM (lozr_command 4), drawn over the frame under the
 +           real sprites (lozr_overlay); the list being built, and the one shown (taken at the OAM DMA) */
 +        uint8_t lozr_ext_n, lozr_ext_done, lozr_ext_show_n; /* [done, n): not moved by the camera yet (command 3) */
-+        uint8_t lozr_ext[96 * 5], lozr_ext_show[96 * 6];    /* lozr_ext: Y, X, tile, attributes, room code */
++        uint8_t lozr_ext[240 * 5], lozr_ext_show[240 * 6];  /* lozr_ext: Y, X, tile, attributes, room code */
 +        /* lozr_ext_show: Y, X, tile, attributes, then for a sprite whose entity's sprite sheet is not in VRAM
 +           (lozr_sheet_of): 1 and the sheet (its tiles come from the ROM), else 0 */
 +        uint8_t lozr_hide[4];       /* command 7: x0, y0, x1, y1 (screen pixels, the end excluded): no sprite
@@ -1019,7 +1019,7 @@ index 160f5f8..a6a56be 100644
  void GB_set_update_input_hint_callback(GB_gameboy_t *gb, GB_update_input_hint_callback_t callback);
  void GB_set_use_faux_analog_inputs(GB_gameboy_t *gb, unsigned player, bool use);
 diff --git a/Core/memory.c b/Core/memory.c
-index 876a717..f6907a8 100644
+index 876a717..19c0011 100644
 --- a/Core/memory.c
 +++ b/Core/memory.c
 @@ -537,6 +537,11 @@ internal uint8_t GB_read_oam(GB_gameboy_t *gb, uint8_t addr)
@@ -1147,10 +1147,10 @@ index 876a717..f6907a8 100644
 +static void lozr_command(GB_gameboy_t *gb, uint8_t command)
 +{
 +    switch (command) {
-+        case 1: /* Overclock: param 0 = factor (0: none, 2-4), 1 = the HRAM address (low byte) of the game's frame-busy flag
++        case 1: /* Overclock: param 0 = factor (0: none, 2-8), 1 = the HRAM address (low byte) of the game's frame-busy flag
 +                   (the freeze is only for a frame still busy, and ends once it is done), 0: none (it ends when the game
 +                   halts) */
-+            gb->overclock_requested = lozr_param(gb, 0) > 4? 4 : lozr_param(gb, 0);
++            gb->overclock_requested = lozr_param(gb, 0) > 8? 8 : lozr_param(gb, 0);
 +            gb->overclock_busy = lozr_param(gb, 1) >= 0x80 && lozr_param(gb, 1) < 0xFF? lozr_param(gb, 1) : 0;
 +            break;
 +        case 13: /* The game's entity pass starts (each frame): param 0 = the free camera draws it (command 7 follows).

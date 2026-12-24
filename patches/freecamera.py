@@ -89,7 +89,11 @@ def roomVariant(rom, room):
     rule(0x3358, b"\xCB\x53", 0x04, (0xBA,), 0xE1)  # cave entrance bombed
     if room in (rom.banks[0][0x336D], rom.banks[0][0x3371], rom.banks[0][0x3375], rom.banks[0][0x3379]):
         rule(0x3366, b"\xCB\x63", OW_CHANGED, (0xD3,), 0xC6)  # stairs under the cut bush
+    rule(0x34D2, b"\xCB\x63", OW_CHANGED, (0xA0,), 0xA1)  # chest opened
     masks = set(rules[o][1] for o in logic if o in rules)
+    if len(masks) > 1 and rules.get(0xA0):  # (a random overworld's cave to bomb next to a chest: the chest looks closed from next door)
+        del rules[0xA0]
+        masks = set(rules[o][1] for o in logic if o in rules)
     if not masks:
         return None
     assert len(masks) == 1, "room %02X: objects that change with different status bits" % room
@@ -423,7 +427,8 @@ def indoorWorlds(rom):
             every = set(own.values())
             groups_of = lambda rs: every  # (each room shows its own group: the emulator's)
             groups_of.own = own
-            low, group = areaMasks({r & 0xFF: mask for r, mask in masks.items() if r & 0xF00 == high}, groups_of)
+            # (merge: rooms in an L join too, E5-E6-F6 of the water caves: the camera keeps away from the corner)
+            low, group = areaMasks({r & 0xFF: mask for r, mask in masks.items() if r & 0xF00 == high}, groups_of, merge=True)
             areas.update({high + r: mask for r, mask in low.items()})
             groups.update({high + r: g for r, g in group.items()})
         worlds.append((m, rooms, areas, groups, {r: bgRow(r) for r in rooms}))
@@ -1188,18 +1193,31 @@ B_W       := $DE1B
 CONVERTING := $DE1B         ; (B_W: FillBorders does not run in the entity loop) the pass converts (ConvertSlots)
 B_R       := $DE1C
 B_ROOM    := $DE1D
-CTX_ROOM  := $DD6A          ; the room whose context is in place for the entity loop (0: the current room)
+CTX_ROOM  := $DD6A          ; the room whose context is in place for the entity loop (CTX_CODE not 0)
 CTX_DX    := $DD6B          ; what was taken from Link's position for it
 CTX_DY    := $DD6C
 OAM_START := $DD6D          ; wOAMNextAvailableSlot before the entity drew
 CTX_CODE  := $DD6E          ; the context's room for ROOMCODE: 1 + (dx + 1) * 4 + (dy + 1)
+PAGES     := $D000          ; entity pages, laid out like the 48 tables at $C200 (16 slots each): they run every frame
+PAGE_BANK := $04            ; (EntityLoop), the slots' tables swapped. Pages 1 to 3: WRAM bank 4 ($D000, $D300, $D600;
+PAGES0    := $C600          ; from $DC00 patches/hearts.py's STAT interrupt code), 4 and 5: $C600, $C900 (PageHigh)
+PAGE_N    := 5
+PAGE_SIGN := $DAC0          ; WRAM bank 4, 2 bytes: the pages are this version's (PagesReady; $C5E0-$CE7F would not do: the
+                            ; game clears it at every door, after the camera noted the room as loaded)
+BLOCK_T   := $DB00          ; WRAM bank 4, for BlockIndex: per place around the centre (rows 16 apart, from the top left one) twice
+                            ; its window index, + 1 when it does not fit in the view; $FF: none (BlockTable)
+BLOCK_BASE := $DB23         ; the top left one's place in the world's grid (ToV)
+PAGE_BOXES := $D900         ; and their hitboxes (wEntitiesHitboxPositionTable, $D580: 4 bytes a slot; PageBoxes)
 SORT_TIME := $DD6F          ; Sort: which quarter of the slots and shadows (0-3)
-OBJ_ROOM  := $DDD0          ; the room whose objects are in wRoomObjects (0: the current room's)
+OBJ_ROOM  := $DDD0          ; the room whose objects are in wRoomObjects (HOME_SAVED 0: the current room's)
 HOME_SAVED := $DDA7         ; the current room's objects are in OBJ_SAVE (this entity loop)
 HOME_ROOM := $DDA8          ; EntityLoop: the current room (hMapRoom changes with the contexts)
 HELPERS   := $DDA9          ; non-zero: the emulator has the LoZR engine extensions (FF7E reads $5A)
 PARAMS    := $DDB0          ; their parameters; FF7F: the command
-LOOP_ROOM := $DDA6          ; EntityLoop: the room whose entities run (0: the current room's pass)
+LOOP_ROOM := $DDA6          ; EntityLoop: the room whose entities run (LOOP_KIND 1)
+ROOM_KEPT := $CE6D          ; 1 while the camera runs, 2: a menu or the map was closed (CameraOff). (The game wipes it as it loads
+                            ; a room by a door: 0)
+LOOP_KIND := $CE6C          ; 0: the current room's pass, 1: LOOP_ROOM's, $FF: all of them as the game runs them
 EXT_PALS  := $DEFA          ; the palettes (a bit each) of what went to the extra sprites in this entity pass (FlushRange);
                             ; $DEFB: in the last one (patches/traps.py borrows a palette none of the sprites uses)
 VFX_CODE  := $DF00          ; 16 bytes: the room of each transient effect, as CTX_CODE (AddTranscientVfx). Under the
@@ -1265,6 +1283,7 @@ CELL_HOOKS := %(cell_hooks)d ; 1: other features give objects other attributes (
 CELL_SHIM := $%(cell_shim)04X ; bank 1A: GetBGAttributesAddressForObject for the place de, back to BANK_SELF
 PART_WIN  := $DF16          ; EmitCommands: the window index of the part drawn (MarkPart)
 MARK_BANK := $%(mark_bank)02X
+ACTOR_BANK := $%(actor_bank)02X  ; RoomyPage, Victim (ACTOR_SRC): which entity gets a slot
 MARK_CODE := $%(mark_code)04X ; MARK_BANK: MarkSetup, MarkPart (+3): check colours in the rooms around
 
     jp   FreeCamera         ; CODE_ADDR: every frame (bank $3E MainLoop)
@@ -1289,7 +1308,7 @@ FreeCamera:
     xor  a
     jr   .noHelpers
 .helpers:
-    ld   a, $04             ; overclock 4x (the most: the entities of up to 9 rooms, ConvertSlots, ContextBorders)
+    ld   a, $08             ; overclock up to 8x (the most; older cores: 4x): the entities of up to 9 rooms, ConvertSlots...
     ld   [PARAMS], a
     ld   a, $FD             ; while hIsComputingFrame says the frame is not done
     ld   [PARAMS + 1], a
@@ -1470,14 +1489,27 @@ FreeCameraMain:
     call LockedCamera       ; the room change is done: the view stays where it was, from the new room's origin
     ld   a, $15             ; DashOn: running with the boots: he runs on
     call MarkCall
+    ld   hl, %(chest_state)s ; the last room's chest colours stop (patches/chestcolors.py: when the game draws a room, it
+    bit  7, [hl]            ; does not here; a chest in this one starts its own: CellSync)
+    jr   z, .noChest
+    ld   [hl], $00
+    ld   hl, $DDD1          ; wPaletteDataFlags: copy the background palettes again
+    set  0, [hl]
+.noChest:
     jp   .active
 .start:
     call ZoneReset
-    call ClearRecords       ; no rooms kept from before
     xor  a
     ld   [SLOW], a
     call InstallFarCopy
+    ld   a, [ROOM_KEPT]     ; back from a menu: all is as it was, but the view
+    cp   $02
+    jr   z, .sameRoom
+    call ClearRecords       ; no rooms kept from before
     call ResetEntities      ; the room's entities are the game's; the neighbours' get loaded as they come
+.sameRoom:
+    ld   a, $01
+    ld   [ROOM_KEPT], a
     call SetCenter
     call CellReset
     ld   hl, $DD56          ; LOADED
@@ -2062,6 +2094,13 @@ NearEdges:
     ld   a, [hl]
     cp   d
     jr   nz, .next
+    ld   hl, $C3A0          ; (not for butterflies and items on the ground: they meet no walls)
+    add  hl, bc
+    ld   a, [hl]
+    cp   $6E
+    jr   z, .next
+    cp   $30
+    jr   z, .next
     ld   hl, $C200          ; X: 8 to 168 in the room
     add  hl, bc
     ld   a, [hl]
@@ -2538,6 +2577,8 @@ QuickRoomChange:
     jr   nz, .close
     inc  a
     ld   [OPENB + 4], a
+    ld   a, $18             ; BlockTable
+    call ActorCall
     call SlowReload
     xor  a
     ld   [KEEP_MODE], a
@@ -2703,9 +2744,13 @@ SlowReload:
     jr   nz, .live
     ld   a, $04             ; its shadows (PAGE_BANK, PAGES: the room rows)
     ldh  [$FF70], a
-    ld   hl, $D000 + $1E0
-    ld   c, 32
+    ld   c, $00
 .page:
+    ld   a, c
+    call PageHigh
+    inc  h
+    ld   l, $E0
+.entry:
     ldh  a, [$FFF6]
     cp   [hl]
     jr   nz, .pageNext
@@ -2718,11 +2763,10 @@ SlowReload:
     inc  l
     ld   a, l
     and  $0F
-    jr   nz, .samePage
-    ld   de, $300 - 16      ; page 1 -> page 2
-    add  hl, de
-.samePage:
-    dec  c
+    jr   nz, .entry
+    inc  c
+    ld   a, c
+    cp   PAGE_N
     jr   nz, .page
     ld   a, $01
     ldh  [$FF70], a
@@ -2925,6 +2969,8 @@ KeepStart:
     ld   hl, OPENB
     add  hl, de
     ld   [hl], $01
+    ld   a, $18             ; BlockTable
+    call ActorCall
     ; the game's BG origin (wBGOrigin) is the new room's already: the block's too (DrawSegment; .start resets it)
     ld   a, [$C125]
     ld   e, a
@@ -3707,10 +3753,21 @@ CameraOff:
     call SlowCamera
     jp   ApplyCamera
 .off:
+    ld   a, [$DB96]         ; wGameplaySubtype 2-6: a menu or the map was closed: the room is as it was, with all that is in it and
+    sub  $02                ; around it (0 and 1 load one: the game wiped ROOM_KEPT then)
+    cp   $07 - $02
+    jr   nc, CameraReset
+    ld   hl, ROOM_KEPT
+    dec  [hl]
+    ld   [hl], $02
+    jr   z, CameraStop
 CameraReset:
     call ClearRecords       ; the game changes rooms its own way: rooms grow back
     call ResetEntities
     call DropNeighbours
+    xor  a
+    ld   [ROOM_KEPT], a
+CameraStop:
     xor  a
     ld   [ACTIVE], a
     ld   [CAM_X], a
@@ -4901,6 +4958,9 @@ DrawRow:
 ; Room in both draw command buffers for a column or row (split up to 4 times: BG wrap, rooms)? Carry set when
 ; there is.
 CheckSpace:
+    ld   a, [$C19F]         ; wDialogState: with a text box open, no. While it opens the game does not send the draw
+    and  $7F                ; commands to the screen, then its letters take their place: a row drawn then was lost (old
+    ret  nz                 ; tiles in the trees). The view waits for the box to close
     ld   a, [KEEP_MODE]     ; KeepDraw: the corner's strip (11 tiles at most, split once), after the game's own
     and  a
     jr   z, .free
@@ -5170,7 +5230,9 @@ EmitRoomPart:
     jr   nz, .notLive
     ld   a, $FF
     ld   [LIVE_REC], a
-    jp   EmitLive
+    call EmitLive
+    ld   c, $02             ; (what CellSync paints a few cells a frame, once it has been there: running with the boots it did
+    jr   MarkPart           ; not get to them, they came in without their colour)
 .notLive:
     call FindRecord         ; a room Link left: as it is now
     jr   nc, .map
@@ -5217,7 +5279,7 @@ EmitRoomPart:
     ld   a, [LOC_Y]
     ld   [TY], a
     ld   c, $00
-MarkPart:                   ; c: 0 the map's part, 1 a record's (TX or TY past it)
+MarkPart:                   ; c: 0 the map's part, 1 a record's, 2 the current room's (TX or TY past it)
     ld   a, $03
 ; MARK_CODE's routine a (MARK_BANK), with bc and de
 MarkCall:
@@ -5225,10 +5287,19 @@ MarkCall:
     ld   a, MARK_BANK
     ld   [$DE01], a
     ld   a, HIGH(MARK_CODE)
+MarkGo:
     ld   [$DE02], a
     ld   a, BANK_SELF
     ld   [$DE04], a
     jp   $0BD7              ; (Farcall)
+
+; ACTOR_SRC's routine a (ACTOR_BANK), with bc and de: 0 RoomyPage, 3 Victim, 6 NeedsSlot, 9 KeepSprites, C PageLook, F RestStart, 12 RestRoom, 15 RoomPage, 18 BlockTable
+ActorCall:
+    ld   [$DE03], a
+    ld   a, ACTOR_BANK
+    ld   [$DE01], a
+    ld   a, $40
+    jr   MarkGo
 
 ; Copy PART_N bytes of a room map from hl (bank PART_BANK) to de: a column (20 apart) or a row
 CopyPart:
@@ -5453,19 +5524,31 @@ EmitHeader:
 ; coordinates and that room's objects for collisions. Its sprites are then moved to where that room is on screen.
 ; When Link changes room, the old room's entities become shadows and the new room's shadows the room's entities.
 ; ---------------------------------------------------------------------------------------------------------------
-PAGES     := $D000          ; WRAM bank 4: entity pages 1 and 2 ($D000, $D300), laid out like the 48 tables at
-PAGE_BANK := $04            ; $C200 (16 slots each): they run every frame (EntityLoop), the slots' tables swapped
-                            ; (bank 4 from $DC00: patches/hearts.py's STAT interrupt code)
-PAGE_BOXES := $D600         ; and pages 1 and 2's hitboxes (wEntitiesHitboxPositionTable, $D580: 4 bytes a slot)
 PAGE_NO   := $DDBC          ; EntityLoop: the page whose entities are in the slots' tables (0: the game's own)
 PAGE_OAM  := $DDCA          ; RunPages: wOAMNextAvailableSlot before the last page entity drew
 PAGE_USED := $DDCB          ; and wC3C1 (the dynamic sprite bytes used this frame)
 FLUSH_ON  := $DDCC          ; EntityLoop: what each entity draws goes to the extra sprites (helper 4)
 SHEET_TAG := $DE0C          ; the sprite sheet tag of what the entity that drew last drew (SheetTag)
-SHEET_ROOM := $C370         ; per entity (wEntitiesUnusedTableA, which the game never uses): 1 + the room whose
-                            ; sprite sheets it uses when not its room's (it went over, or came from one that did)
+SHEET_ROOM := $C370         ; per entity (wEntitiesUnusedTableA, which the game never uses): the room whose sprite
+                            ; sheets it uses, less SHEET_BASE, when not its room's (it went over, or came from one
+                            ; that did); 0: its room's
+SHEET_BASE := $%(sheet_base)02X ; a room without entities (sheetBase): 0 is no other's code
 SHEET_ROOMS := $CE60        ; 9 bytes (WRAM $C5E0-$CE7F: the game uses none of it): WINROOMS, with rooms out of the
                             ; window some entities take their sheets from in place of some the view does not show
+ROOM_USED := $C5E0          ; 9 bytes: PageLook: per room of the window, non-zero: an entity of the slots' tables is in it
+PAGE_WEAPON := $C5F8        ; PageLook: 1 when a weapon of Link's is there
+REST_OPEN := $C5E9          ; RestItem: the sprites that wait in the buffer are resting items'
+REST_PALS := $C5EA          ; the palettes (a bit each) of what RestItem drew (patches/enemydrops.py MarkFrame takes and clears it)
+REST_KNOWN := $C5EB         ; REST_ROOM.. are of this frame
+REST_ROOM := $C5EC          ; the room of the last item, and
+REST_BX   := $C5ED          ; its place in the picture (2 bytes, as BIAS_X),
+REST_BY   := $C5EF          ; (2 bytes)
+REST_CODE := $C5F1          ; its ROOMCODE, $FF: out of the block
+REST_LINK := $C5F2          ; where Link is in the picture (X + 24, Y + 16)
+REST_TOOL := $C5F4          ; non-zero: the boomerang or the hookshot is out, then where (as Link)
+REST_Y    := $C5F7
+SHOTS_ONLY := $CE69         ; RoomPasses: the room is out of the view, only its shots run (IsShot)
+SHOTS_ANY := $CE6A          ; frames left to look for them: a shot went over a line (Migrate)
 OBJ_SAVE  := $DCB0          ; WRAM bank 7, 80 bytes: the current room's objects while another room's entity runs
                             ; (not $C0A0: LoZR's item messages are built there, wCustomMessage)
 SLOT_SAVE := $C0F0          ; slot statuses before loading a room's entities (only in LoadOneNeighbour, never with a
@@ -5473,6 +5556,8 @@ SLOT_SAVE := $C0F0          ; slot statuses before loading a room's entities (on
 
 LOADED    := $DD56          ; 2 bytes: block rooms whose entities exist (bit = block index)
 LAST_ROOM := $DD58
+SH_X      := $CE6E          ; Sort: where the page entry's entity is, for ToolNear
+SH_Y      := $CE6F
 SH_ROOM   := $DD59
 SH_DX     := $DD5A          ; the shadow's room - the current room (-1, 0, 1)
 SH_DY     := $DD5B
@@ -5489,23 +5574,34 @@ SAVE_FY   := $DD67
 CUR_INDEX := $DD68
 SH_INDEX  := $DD69
 
-; a = room -> a = block index (0-8), no carry. Carry: not a room of the block.
+; a = a room -> a, c = its window index (the 3x3 rooms around CENTER), b = 0. Carry: it is not one of them, or it does not fit in the
+; view (a: the index then too). Keeps de, hl. (Every entity of every pass asks: a table, bank $84's BlockTable.)
 BlockIndex:
-    ; a = a room: its window index (the 3x3 rooms around CENTER), carry when it is not one of them or does not fit
-    ; in the view (a: the index then too, if it is one). Changes b, c.
-    call WinIndex
-    ret  c
-    push hl
     ld   c, a
-    ld   b, $00
-    ld   hl, OPENB
-    add  hl, bc
-    ld   a, [hl]
-    and  a
+    ld   a, [WORLD]
+    cp   DUNGEON_WORLD
     ld   a, c
+    call nc, ToV            ; (a dungeon's rooms: by the layout)
+    push hl
+    ld   hl, BLOCK_BASE
+    ld   c, a
+    ld   a, PAGE_BANK
+    ldh  [$FF70], a
+    ld   a, c
+    sub  [hl]
+    cp   BLOCK_BASE - BLOCK_T
+    jr   c, .near
+    ld   a, $03             ; (a place right of the window: $FF)
+.near:
+    ld   l, a
+    ld   c, [hl]
+    ld   a, $01
+    ldh  [$FF70], a
     pop  hl
-    ret  nz
-    scf
+    ld   a, c
+    ld   b, $00
+    srl  a
+    ld   c, a
     ret
 
 ; a = a room: its window index, carry when it is not one of the 3x3 rooms around CENTER (fit or not). Changes b, c.
@@ -5638,6 +5734,8 @@ SetCenter:
     ld   a, c
     cp   9
     jr   nz, .room
+    ld   a, $18             ; BlockTable
+    call ActorCall
     ; the room's attribute table (1 KB) into ATTR_CACHE, WRAM bank 7 (indoors: its map's)
     call WorldZ
     jr   z, .overworldAttr
@@ -5732,23 +5830,109 @@ ResetEntities:
     ld   [SORT_TIME], a
     ld   a, PAGE_BANK
     ldh  [$FF70], a
-    ld   hl, PAGES + $80    ; the status rows (wEntitiesStatusTable = table 8)
-    ld   de, PAGES + $380
+    ld   c, PAGE_N - 1
+.page:
+    ld   a, c
+    call PageHigh
+    ld   l, $80             ; the status rows (wEntitiesStatusTable = table 8)
     xor  a
-    ld   c, 16
+    ld   b, 16
 .clear:
     ld   [hl+], a
-    ld   [de], a
-    inc  de
-    dec  c
+    dec  b
     jr   nz, .clear
+    dec  c
+    bit  7, c
+    jr   z, .page
     ld   a, $01
     ldh  [$FF70], a
+    ret
+
+; A save state of an older version has other things where the pages are: they start empty, the rooms around load again
+PagesReady:
+    ld   a, PAGE_BANK
+    ldh  [$FF70], a
+    ld   hl, PAGE_SIGN
+    ld   a, [hl+]
+    cp   $A5
+    jr   nz, .new
+    ld   a, [hl]
+    cp   $97
+    ld   a, $01
+    jr   nz, .new
+    ldh  [$FF70], a
+    ret
+.new:
+    ld   hl, PAGE_SIGN
+    ld   a, $A5
+    ld   [hl+], a
+    ld   [hl], $97
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   a, $18             ; BlockTable
+    call ActorCall
+    call ResetEntities
+    ld   a, [ACTIVE]
+    and  a
+    ret  z
+    ld   hl, LOADED         ; the room Link is in is the game's (window index 4); the slots' entities of others go
+    set  4, [hl]
+    ld   de, $C280
+.slot:
+    ld   a, e
+    add  a, $60
+    ld   l, a
+    ld   h, $C3             ; wEntitiesRoomTable
+    ldh  a, [$FFF6]
+    cp   [hl]
+    jr   z, .stays
+    ld   a, e
+    add  a, $20
+    ld   l, a               ; wEntitiesTypeTable: Link's things stay
+    ld   a, [hl]
+    cp   $09
+    jr   c, .stays
+    xor  a
+    ld   [de], a
+.stays:
+    inc  e
+    ld   a, e
+    cp   $90
+    jr   nz, .slot
+    ret
+
+; a = a page (0: page 1) -> h = the high byte of its tables. Keeps l, bc, de.
+PageHigh:
+    ld   h, a
+    add  a, a
+    add  a, h
+    add  a, HIGH(PAGES)
+    cp   HIGH(PAGES) + 9
+    jr   c, .bank4
+    sub  HIGH(PAGES) + 9 - HIGH(PAGES0)
+.bank4:
+    ld   h, a
+    ret
+
+; h = the high byte of a page's tables -> de = its hitboxes (96 apart). Keeps bc, hl.
+PageBoxes:
+    ld   a, h
+    sub  HIGH(PAGES)
+    jr   nc, .bank4
+    add  a, HIGH(PAGES) + 9 - HIGH(PAGES0)
+.bank4:
+    swap a                  ; (0, 3, 6, 9, 12) * 32
+    add  a, a
+    ld   e, a
+    ld   a, HIGH(PAGE_BOXES)
+    adc  a, $00
+    ld   d, a
     ret
 
 ; Every frame with the camera on: load one neighbour room's entities (as shadows), then make the entities of
 ; rooms in view live and the others shadows
 Neighbours:
+    call PagesReady
     ldh  a, [$FFF6]
     ld   [LAST_ROOM], a
     call BlockIndex
@@ -5756,6 +5940,7 @@ Neighbours:
     ld   a, [$C19F]         ; not while a text box is open (the game stops entities then)
     and  a
     ret  nz
+    call Reserve
     call LoadOneNeighbour
 ; Entities of neighbour rooms run live when they are in view or close to it, and wait as shadows otherwise. A
 ; quarter of the slots and shadows a frame.
@@ -5781,9 +5966,19 @@ Sort:
     ld   hl, $C3A0
     add  hl, bc
     ld   a, [hl]
-    cp   $09                ; Link's things (arrows, boomerang, bombs...) stay
-    jr   c, .liveNext
     ld   [SPR_TYPE], a
+    cp   $01                ; the boomerang: it comes back (its room's pass runs, in the view or not: RoomPasses)
+    jr   nz, .noBoomerang
+    ld   a, 60
+    ld   [SHOTS_ANY], a
+    jr   .liveNext
+.noBoomerang:
+    call IsShot
+    jr   c, .active
+    ld   a, [SPR_TYPE]
+    cp   $09                ; Link's things (bombs, the hookshot...) stay
+    jr   c, .liveNext
+.active:
     ld   hl, $C3E0
     add  hl, bc
     ld   a, [hl]
@@ -5794,10 +5989,36 @@ Sort:
     add  hl, bc
     ld   e, [hl]
     push bc
+    push af                 ; (its room)
     ld   b, 40
+    ld   a, [SPR_TYPE]
+    cp   $45                ; (boulders: as the others)
+    jr   z, .margin
+    call IsShot
+    jr   nc, .margin
+    ld   b, 16
+.margin:
+    pop  af
     call EntityActive
     pop  bc
     jr   c, .liveNext
+    ld   a, [SPR_TYPE]
+    call IsShot
+    jr   nc, .waits
+    ld   a, [SPR_TYPE]      ; (ENTITY_BOULDERS, state 0: what makes them, no shot: it waits)
+    cp   $45
+    jr   nz, .shotGone
+    ld   hl, $C290
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    jr   z, .waits
+.shotGone:
+    ld   hl, $C280          ; a shot out of the view: gone (it would hang there until the view comes back)
+    add  hl, bc
+    ld   [hl], b
+    jr   .liveNext
+.waits:
     push bc
     ld   a, c
     call SlotToShadow
@@ -5807,7 +6028,7 @@ Sort:
     add  a, 4
     ld   c, a
     cp   16
-    jr   c, .live
+    jp   c, .live
     ; shadows within 24 pixels of the view -> live (while there are free slots)
     ld   a, [SORT_TIME]
 .shadow:
@@ -5838,12 +6059,45 @@ Sort:
     ld   [SPR_TYPE], a
     push hl
     ld   a, c
+    ld   [SH_ROOM], a
+    ld   a, d
+    ld   [SH_X], a
+    ld   a, e
+    ld   [SH_Y], a
+    ld   a, c
     ld   b, 24
     call EntityActive
     pop  hl
-    jr   nc, .shadowNext
+    jr   c, .shadowSeen
+    ld   a, [SPR_TYPE]
+    cp   $01
+    jr   z, .shadowNext
     push hl
-    call FreeSlot
+    call IsShot
+    pop  hl
+    jr   nc, .shadowNext
+    ld   a, [SPR_TYPE]
+    ld   b, a
+    ld   a, PAGE_BANK       ; a shot out of the view: gone
+    ldh  [$FF70], a
+    set  7, l               ; its status
+    ld   a, b
+    cp   $45
+    jr   nz, .pageShotGone
+    set  4, l               ; (its state 0: what makes the boulders)
+    ld   a, [hl]
+    res  4, l
+    and  a
+    jr   z, .pageKept
+.pageShotGone:
+    ld   [hl], $00
+.pageKept:
+    ld   a, $01
+    ldh  [$FF70], a
+    jr   .shadowNext
+.shadowSeen:
+    push hl
+    call SlotFor
     pop  hl
     jr   nc, .shadowNext
     call ShadowToSlot
@@ -5855,8 +6109,8 @@ Sort:
 .shadowNext:
     ld   a, [SH_ENTRY]
     add  a, 4
-    cp   32
-    jr   c, .shadow
+    cp   PAGE_N * 16
+    jp   c, .shadow
     ret
 
 ; a = an entity's room, d = its X, e = its Y, b = a margin (40 at most). Carry: it runs live (an entity of the
@@ -6092,6 +6346,30 @@ LoadOneNeighbour:
     jr   nz, .find
     ret
 .load:
+    ; into a page with room for them (its tables in the slots' place meanwhile): the first one is often full
+    ld   a, [HELPERS]
+    and  a
+    jr   z, LoadRoom
+    push bc
+    ld   b, 9
+    xor  a                  ; RoomyPage
+    call ActorCall
+    pop  bc
+    jr   nc, LoadRoom
+    ld   a, e
+    inc  a
+    ld   [PAGE_NO], a
+    push bc
+    call ExchangePage
+    pop  bc
+    call LoadRoom
+    call ExchangePage
+    xor  a
+    ld   [PAGE_NO], a
+    ret
+
+; The entities of window room c, into the slots
+LoadRoom:
     ; which slots are in use now (and 4 free at least: else later)
     ld   hl, $C280
     ld   de, SLOT_SAVE
@@ -6102,6 +6380,13 @@ LoadOneNeighbour:
     and  a
     jr   nz, .used
     inc  b
+    push hl                 ; a free slot's SHEET_ROOM: a new actor is of this room
+    ld   a, l
+    sub  $11
+    ld   l, a
+    inc  h
+    ld   [hl], $00
+    pop  hl
 .used:
     inc  e
     jr   nz, .save          ; (SLOT_SAVE: $C0F0-$C0FF)
@@ -6181,6 +6466,9 @@ LoadOneNeighbour:
     scf
     ret
 .fits:
+    ld   a, [PAGE_NO]       ; (in a page already)
+    and  a
+    ret  nz
     ; the new ones become shadows
     ld   c, $00
 .move:
@@ -6216,7 +6504,7 @@ CallBank0:
     push de
     jp   hl
 
-; Slot a -> a free page entry, the slot becomes free. When there is none it stays in its slot (never lost: its
+; Slot a -> a free page entry, the slot becomes free (carry). When there is none it stays in its slot (never lost: its
 ; room counts as loaded, the game would not load it again)
 SlotToShadow:
     ld   c, a
@@ -6231,6 +6519,7 @@ SlotToShadow:
     ld   hl, $C280
     add  hl, bc
     ld   [hl], b
+    scf
     ret
 
 ; The hitbox of slot c -> page entry hl's (carry), or back (no carry). Without it an entity had the last one's of its slot:
@@ -6239,15 +6528,12 @@ MoveHitbox:
     push bc
     push hl
     push af
+    call PageBoxes
     ld   a, l
     add  a, a
     add  a, a
-    bit  0, h               ; page 2 ($D3xx): after page 1's 64 bytes
-    jr   z, .page
-    add  a, $40
-.page:
+    add  a, e
     ld   e, a
-    ld   d, HIGH(PAGE_BOXES)
     ld   a, c
     add  a, a
     add  a, a
@@ -6277,40 +6563,28 @@ MoveHitbox:
     pop  bc
     ret
 
-; hl = a free page entry, carry. No carry: none. bc kept.
+; hl = a free page entry for the entity of slot c, carry. No carry: none. bc kept. (Where others of its room are, in a page that
+; keeps 4 free after it, for what its entities make as they run: RoomPage)
 FreeShadow:
+    push bc
+    ld   a, $15             ; RoomPage
+    call ActorCall
+    pop  bc
+    ld   a, d               ; (0: none, no carry)
+    and  a
+    ret  z
+    ld   a, e
+    call PageHigh
+    ld   l, $80             ; its status row
     ld   a, PAGE_BANK
     ldh  [$FF70], a
-    push bc
-    ld   hl, PAGES + $80    ; the status rows
-    ld   c, 32
 .find:
-    ld   a, [hl]
+    ld   a, [hl+]
     and  a
-    jr   z, .found
-    inc  l
-    ld   a, l
-    and  $0F
-    jr   nz, .next
-    ld   a, l               ; past page 1's: page 2's
-    sub  $10
-    ld   l, a
-    inc  h
-    inc  h
-    inc  h
-.next:
-    dec  c
     jr   nz, .find
-    pop  bc
-    ld   a, $01
-    ldh  [$FF70], a
-    and  a
-    ret
-.found:
     ld   a, l
-    sub  $80
+    sub  $81
     ld   l, a
-    pop  bc
     ld   a, $01
     ldh  [$FF70], a
     scf
@@ -6374,6 +6648,89 @@ ShadowToSlot:
     ld   [hl], a
     ret
 
+; hl = page entry SH_ENTRY (0-79): page 1 + SH_ENTRY / 16, slot SH_ENTRY mod 16
+ShadowEntry:
+    ld   a, [SH_ENTRY]
+    and  $0F
+    ld   l, a
+    ld   a, [SH_ENTRY]
+    swap a
+    and  $0F
+    jp   PageHigh
+
+; a = the free slots of the first page. Keeps bc, de.
+LiveFree:
+    push bc
+    ld   hl, $C280
+    ld   bc, $1000
+.slot:
+    ld   a, [hl+]
+    and  a
+    jr   nz, .used
+    inc  c
+.used:
+    dec  b
+    jr   nz, .slot
+    ld   a, c
+    pop  bc
+    ret
+
+; An entity of the first page that matters least (Victim, b: up to which class) goes to another page: carry. There it runs
+; as well (RunPages); only what flies or is thrown does not hit it.
+Evict:
+    ld   a, $03             ; Victim
+    call ActorCall
+    ret  nc
+    ld   a, e
+    jp   SlotToShadow
+
+; Every frame: 4 slots of the first page stay free for what is new: the game makes everything there (a drop, a shot, dust...),
+; and what found none was never there (a bush's item, with 16 items and butterflies around)
+Reserve:
+    ld   a, [HELPERS]       ; (the pages run)
+    and  a
+    ret  z
+    ld   b, 3
+.again:
+    call LiveFree
+    cp   4
+    ret  nc
+    push bc
+    ld   b, 5
+    call Evict
+    pop  bc
+    ret  nc
+    dec  b
+    jr   nz, .again
+    ret
+
+; c = a slot for page entry's entity SPR_TYPE of room SH_ROOM, carry: while there are more than those 4, or when it needs one
+; (NeedsSlot: what matters less makes room for it)
+SlotFor:
+    ld   a, [HELPERS]
+    and  a
+    jr   z, FreeSlot
+    call LiveFree
+    cp   6
+    jr   nc, FreeSlot
+    ld   a, [SPR_TYPE]
+    ld   b, a
+    ld   a, $06             ; NeedsSlot
+    call ActorCall
+    ret  nc
+    ld   b, 4
+    call Evict
+    jr   c, FreeSlot
+    ldh  a, [$FFF6]
+    ld   hl, SH_ROOM
+    cp   [hl]
+    jr   z, FreeSlot
+    call LiveFree
+    cp   5
+    jr   nc, FreeSlot
+    and  a
+    ret
+
 ; c = a free slot (counting down, like the game), carry. No carry: none.
 FreeSlot:
     ld   c, 15
@@ -6393,18 +6750,6 @@ FreeSlot:
     scf
     ret
 
-; hl = page entry SH_ENTRY (0-31): page 1 + SH_ENTRY / 16, slot SH_ENTRY mod 16
-ShadowEntry:
-    ld   a, [SH_ENTRY]
-    ld   l, a
-    and  $0F
-    bit  4, l
-    ld   l, a
-    ld   h, HIGH(PAGES)
-    ret  z
-    ld   h, HIGH(PAGES) + 3
-    ret
-
 ; The entity loop (00:39EE, through bank $3E FreeCameraLoop), instead of the game's: the current room's entities
 ; first, as the game runs them (all of them with the camera off). Then, room by room, the entities of the neighbour
 ; rooms, in their room's context: hMapRoom, hRoomStatus, Link's position in its coordinates, its objects (one
@@ -6412,6 +6757,7 @@ ShadowEntry:
 EntityLoop:
     ld   a, BANK_SELF
     ld   [$DBAF], a
+    call PagesReady
     xor  a
     ld   [HOME_SAVED], a
     ld   a, [ACTIVE]
@@ -6419,15 +6765,23 @@ EntityLoop:
     jr   z, .all
     ldh  a, [$FFF6]
     call BlockIndex
-    jr   c, .all            ; leaving the block: the game's
+    jr   c, .leaves         ; leaving the block: the game's
     ld   [CUR_INDEX], a
     ldh  a, [$FFF6]
     ld   [HOME_ROOM], a
     xor  a
-    ld   [LOOP_ROOM], a
+    ld   [LOOP_KIND], a
     ld   a, [HELPERS]       ; with the helpers, every entity's sprites become extra sprites: no flicker
     ld   [FLUSH_ON], a
     call PassStart
+    ld   a, $0F             ; RestStart
+    call ActorCall
+    ld   hl, SHOTS_ANY
+    ld   a, [hl]
+    and  a
+    jr   z, .noShots
+    dec  [hl]
+.noShots:
     ld   hl, WINROOMS       ; the sprite sheets' rooms (SheetTag)
     ld   de, SHEET_ROOMS
     ld   c, 9
@@ -6438,6 +6792,8 @@ EntityLoop:
     dec  c
     jr   nz, .sheetRooms
     call FlushStart
+    ld   a, $0C             ; PageLook
+    call ActorCall
     call LoopPass
     call RoomPasses
     call RestoreHome
@@ -6447,12 +6803,14 @@ EntityLoop:
     xor  a
     ld   [FLUSH_ON], a
     ret
+.leaves:
+    call DropNeighbours     ; (it would run the rooms' around the one Link left as the new one's)
 .all:
     xor  a
     ld   [FLUSH_ON], a
     call PassStart
     ld   a, $FF
-    ld   [LOOP_ROOM], a
+    ld   [LOOP_KIND], a
     jp   LoopPass
 
 ; The emulator learns the frame's entity pass starts (helper 13): the extra sprites start over (a frame the game did
@@ -6476,6 +6834,11 @@ RoomPasses:
     ld   c, $00
 .room:
     ld   b, $00
+    ld   hl, ROOM_USED      ; (PageLook; an entity that goes into a room in this pass has had its turn)
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    jr   z, .nextRoom
     ld   hl, OPENB
     add  hl, bc
     ld   a, [hl]
@@ -6487,17 +6850,29 @@ RoomPasses:
     pop  bc
     jr   nc, .nextRoom
     push bc
-    call RoomInView         ; (only the rooms the view shows: the others' entities wait, as the game's own do)
+    call RoomInView         ; (only the rooms the view shows: the others' entities wait, as the game's own do; what is
+    sbc  a, a               ; shot flies on there, until it has left the picture: Sort)
+    inc  a
+    ld   [SHOTS_ONLY], a
     pop  bc
-    jr   nc, .nextRoom
+    jr   z, .seen
+    ld   a, [SHOTS_ANY]
+    and  a
+    jr   z, .notSeen
+.seen:
     ld   b, $00
     ld   hl, WINROOMS
     add  hl, bc
     ld   a, [hl]
     ld   [LOOP_ROOM], a
+    ld   a, $01
+    ld   [LOOP_KIND], a
     push bc
     call LoopPass
     pop  bc
+.notSeen:
+    xor  a
+    ld   [SHOTS_ONLY], a
 .nextRoom:
     inc  c
     ld   a, c
@@ -6505,7 +6880,7 @@ RoomPasses:
     jr   nz, .room
     ret
 
-; Pages 1 and 2 (with the emulator's helpers, not during a room transition): each page's tables are swapped with
+; Pages 1 to 5 (with the emulator's helpers, not during a room transition): each page's tables are swapped with
 ; the slots' (helper 5) and its entities run like the slots' (the current room's pass, then room by room). What
 ; each draws goes to the extra sprites (helper 4): no limit of 24 sprites, or 10 a line.
 RunPages:
@@ -6541,9 +6916,11 @@ RunPages:
     ld   a, $01
     ldh  [$FF70], a
     call ExchangePage
-    call FlushStart
+    call FlushSlots
     xor  a
-    ld   [LOOP_ROOM], a
+    ld   [LOOP_KIND], a
+    ld   a, $0C             ; PageLook
+    call ActorCall
     call LoopPass
     call RoomPasses
     call RestoreHome
@@ -6552,7 +6929,7 @@ RunPages:
 .nextPage:
     ld   a, [PAGE_NO]
     inc  a
-    cp   3
+    cp   PAGE_N + 1
     jr   c, .page
     xor  a
     ld   [PAGE_NO], a
@@ -6560,11 +6937,10 @@ RunPages:
 
 ; hl = the status row of page PAGE_NO
 PageStatus:
-    ld   hl, PAGES + $80
     ld   a, [PAGE_NO]
     dec  a
-    ret  z
-    ld   hl, PAGES + $380
+    call PageHigh
+    ld   l, $80
     ret
 
 ; Swap page PAGE_NO's tables with the slots' (not table $C3C0: the game's variables)
@@ -6600,17 +6976,18 @@ ExchangePage:
     ld   [PARAMS + 5], a
     ld   a, $05
     ldh  [$FF7F], a
+    ld   a, [PAGE_NO]
+    dec  a
+    call PageHigh
+    call PageBoxes
     ld   hl, PARAMS         ; their hitboxes: 4 rows of 16 bytes at $D580
     ld   a, $80
     ld   [hl+], a
     ld   a, $D5
     ld   [hl+], a
-    ld   a, [PAGE_NO]
-    dec  a
-    rrca
-    rrca
+    ld   a, e
     ld   [hl+], a
-    ld   a, HIGH(PAGE_BOXES)
+    ld   a, d
     ld   [hl+], a
     inc  l
     ld   [hl], 4
@@ -6642,9 +7019,11 @@ SheetTag:
     ld   hl, SHEET_ROOM
     add  hl, bc
     ld   a, [hl]
-    dec  a
-    cp   $FF
-    jr   nz, .room
+    and  a
+    jr   z, .own
+    add  a, SHEET_BASE
+    jr   .room
+.own:
     ld   hl, $C3E0
     add  hl, bc
     ld   a, [hl]
@@ -6696,84 +7075,7 @@ SheetTag:
     sub  LOW(SHEET_ROOMS) - 1
     jr   .tag
 
-; Before the entities draw (FLUSH_ON): what the dynamic sprites hold goes to the extra sprites, and each entity
-; draws from the first one (its sprites never go past the end of the buffer: the game would put the second of a pair
-; at sprite 36, outside it). The emulator learns where the sprite sheets are (helper 6), and the free slots'
-; SHEET_ROOM goes (the game never clears it: the entities it loads there are their room's).
-FlushStart:
-    ld   a, [FLUSH_ON]
-    and  a
-    ret  z
-    ld   a, [$C19F]         ; wDialogState: its box hides every sprite behind it (helper 7: the box's rectangle,
-    ld   hl, PARAMS         ; top or bottom of the screen)
-    and  a
-    jr   z, .noBox
-    ld   [hl], 8
-    inc  hl
-    ld   c, 8
-    bit  7, a               ; (DIALOG_BOX_BOTTOM_FLAG)
-    jr   z, .top
-    ld   c, 80
-.top:
-    ld   [hl], c
-    inc  hl
-    ld   [hl], 152
-    inc  hl
-    ld   a, c
-    add  a, 40
-    ld   [hl+], a
-    call .boxRows
-    jr   .box
-.noBox:
-    ld   c, 8
-.clear:
-    ld   [hl+], a
-    dec  c
-    jr   nz, .clear
-.box:
-    ld   a, $07
-    ldh  [$FF7F], a
-    ld   hl, SheetConfig
-    ld   de, PARAMS
-    ld   c, 10
-.config:
-    ld   a, [hl+]
-    ld   [de], a
-    inc  de
-    dec  c
-    jr   nz, .config
-    call WorldZ         ; indoors: its world's table of the rooms' sheets (IndoorSheets, 1 KB a world)
-    jr   z, .sheetsSet
-    dec  a
-    add  a, a
-    add  a, a
-    add  a, $40
-    ld   [PARAMS + 4], a
-    xor  a
-    ld   [PARAMS + 3], a
-    ld   a, $%(indoor_sheets_bank)02X
-    ld   [PARAMS + 2], a
-.sheetsSet:
-    ld   a, $06
-    ldh  [$FF7F], a
-    ld   c, 15
-.slot:
-    ld   b, $00
-    ld   hl, $C280
-    add  hl, bc
-    ld   a, [hl]
-    and  a
-    jr   nz, .next
-    ld   hl, SHEET_ROOM
-    add  hl, bc
-    ld   [hl], a
-.next:
-    dec  c
-    bit  7, c
-    jr   z, .slot
-    jp   FlushAll
-
-.boxRows:                   ; hl = PARAMS + 4: the rows shown, the box's first row, the window map's row offset, the
+BoxRows:                    ; hl = PARAMS + 4: the rows shown, the box's first row, the window map's row offset, the
                             ; sprite in screen coordinates over the box
     ld   a, [DLG_ORIGIN]
     cp   $05
@@ -6834,6 +7136,84 @@ FlushStart:
     ld   [hl], a
     ret
 
+; Before the entities draw (FLUSH_ON): what the dynamic sprites hold goes to the extra sprites, and each entity
+; draws from the first one (its sprites never go past the end of the buffer: the game would put the second of a pair
+; at sprite 36, outside it). The emulator learns where the sprite sheets are (helper 6), and the free slots'
+; SHEET_ROOM goes (the game never clears it: the entities it loads there are their room's).
+FlushStart:
+    ld   a, [FLUSH_ON]
+    and  a
+    ret  z
+    ld   a, [$C19F]         ; wDialogState: its box hides every sprite behind it (helper 7: the box's rectangle,
+    ld   hl, PARAMS         ; top or bottom of the screen)
+    and  a
+    jr   z, .noBox
+    ld   [hl], 8
+    inc  hl
+    ld   c, 8
+    bit  7, a               ; (DIALOG_BOX_BOTTOM_FLAG)
+    jr   z, .top
+    ld   c, 80
+.top:
+    ld   [hl], c
+    inc  hl
+    ld   [hl], 152
+    inc  hl
+    ld   a, c
+    add  a, 40
+    ld   [hl+], a
+    call BoxRows
+    jr   .box
+.noBox:
+    ld   c, 8
+.clear:
+    ld   [hl+], a
+    dec  c
+    jr   nz, .clear
+.box:
+    ld   a, $07
+    ldh  [$FF7F], a
+    ld   hl, SheetConfig
+    ld   de, PARAMS
+    ld   c, 10
+.config:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  de
+    dec  c
+    jr   nz, .config
+    call WorldZ         ; indoors: its world's table of the rooms' sheets (IndoorSheets, 1 KB a world)
+    jr   z, .sheetsSet
+    dec  a
+    add  a, a
+    add  a, a
+    add  a, $40
+    ld   [PARAMS + 4], a
+    xor  a
+    ld   [PARAMS + 3], a
+    ld   a, $%(indoor_sheets_bank)02X
+    ld   [PARAMS + 2], a
+.sheetsSet:
+    ld   a, $06
+    ldh  [$FF7F], a
+FlushSlots:                 ; (each page's)
+    ld   c, 15
+.slot:
+    ld   b, $00
+    ld   hl, $C280
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    jr   nz, .next
+    ld   hl, SHEET_ROOM
+    add  hl, bc
+    ld   [hl], a
+.next:
+    dec  c
+    bit  7, c
+    jr   z, .slot
+    jp   FlushAll
+
 SheetConfig:                ; helper 6: SHEET_ROOMS, SPRITE_NEED (bank, address; indoors IndoorSheets), wLoadedEntitySpritesheets,
     dw   SHEET_ROOMS        ; NpcTilesBankTable (bank 0), AdjustBankNumberForGBC's bit
     db   SPRITES_BANK
@@ -6876,6 +7256,7 @@ FlushLast:
 .reset:
     xor  a
     ld   [SHEET_TAG], a
+    ld   [REST_OPEN], a
     ld   a, [PAGE_OAM]
     ld   [$C3C0], a
     ld   a, [PAGE_USED]
@@ -7073,25 +7454,27 @@ FlushRange:
     pop  bc
     ret
 
-; Run the entities of LOOP_ROOM (0: the current room's pass, $FF: all of them), slot 15 to 0 like the game
-; A pass of the entity loop (LOOP_ROOM: 0 the current room's, $FF all of them as the game runs them, else that
-; room's): while it runs, the entities of the other rooms next to its room are in its room's coordinates
-; (ConvertSlots), so that what looks at other entities (weapons, explosions, pushes) finds them where they are
+; A pass of the entity loop (LOOP_KIND), slot 15 to 0 like the game: while it runs, the entities of the other rooms
+; next to its room are in its room's coordinates (ConvertSlots), so that what looks at other entities (weapons,
+; explosions, pushes) finds them where they are
 LoopPass:
     call PassRoom
     jp   z, LoopPassRaw
-    ld   a, [LOOP_ROOM]
+    ld   a, [LOOP_KIND]
     and  a
     jr   z, .home           ; (the current room's pass runs those of rooms out of the block too)
-    call PassUsed
-    ret  nc                 ; none of its room's
+    ld   a, [SHOTS_ONLY]    ; (RoomPasses: some of its entities are here)
+    and  a
+    jr   z, .convert
+    call ShotUsed
+    ret  nc                 ; no shot of its room's
     jr   .convert
 .home:
     ldh  a, [$FFF6]         ; the current room's entities: their borders as an entity pass's (Link's again in
     call ContextBorders     ; FillBorders, before he moves)
     call PassRoom
 .convert:
-    call WeaponOut          ; only while a weapon of Link's is out: what else meets entities of other rooms?
+    ld   a, [PAGE_WEAPON]   ; only while a weapon of Link's is out (PageLook): what else meets entities of other rooms?
     ld   [CONVERTING], a
     and  a
     jp   z, LoopPassRaw
@@ -7103,71 +7486,41 @@ LoopPass:
     ld   e, $01
     jp   ConvertSlots
 
-; a = 1 when a weapon of Link's is in the slots (arrow, boomerang, bomb, hookshot, fireball, thrown pot, powder,
-; sword beam), else 0. Keeps de.
-WeaponOut:
+; d = a room: carry when a shot of it is in the slots (SHOTS_ONLY). Keeps de.
+ShotUsed:
+    ld   bc, 15
+.shot:
     ld   hl, $C280
-    ld   c, 16
-.loop:
+    add  hl, bc
     ld   a, [hl]
     and  a
-    jr   z, .next
-    push hl
-    inc  h                  ; wEntitiesTypeTable ($C3A0)
-    ld   a, l
-    add  a, $20
-    ld   l, a
+    jr   z, .nextShot
+    ld   hl, $C3E0
+    add  hl, bc
     ld   a, [hl]
-    pop  hl
-    cp   $06
-    jr   c, .yes
-    cp   $08
-    jr   z, .yes
-    cp   $DF
-    jr   z, .yes
-.next:
-    inc  hl
-    dec  c
-    jr   nz, .loop
-    xor  a
-    ret
-.yes:
-    ld   a, $01
-    ret
-
-; d = a room: carry when an entity of it is in the slots. Keeps de.
-PassUsed:
-    ld   hl, $C280
-    ld   c, 16
-.loop:
-    ld   a, [hl]
-    and  a
-    jr   z, .next
-    push hl
-    ld   a, l
-    add  a, $60             ; wEntitiesRoomTable ($C3E0)
-    ld   l, a
-    inc  h
-    ld   a, [hl]
-    pop  hl
     cp   d
-    scf
-    ret  z
-.next:
-    inc  hl
+    jr   nz, .nextShot
+    ld   hl, $C3A0
+    add  hl, bc
+    ld   a, [hl]
+    call IsShot
+    ret  c
+.nextShot:
     dec  c
-    jr   nz, .loop
+    bit  7, c
+    jr   z, .shot
     and  a
     ret
 
-; d = the room of the pass (LOOP_ROOM); z: none (all entities as the game runs them)
+; d = the room of the pass (LOOP_KIND, LOOP_ROOM); z: none (all entities as the game runs them)
 PassRoom:
-    ld   a, [LOOP_ROOM]
-    cp   $FF
+    ld   a, [LOOP_KIND]
+    inc  a
     ret  z
-    and  a
-    jr   nz, .room
+    dec  a
     ldh  a, [$FFF6]
+    jr   z, .room
+    ld   a, [LOOP_ROOM]
 .room:
     ld   d, a
     or   $01                ; nz
@@ -7176,6 +7529,16 @@ PassRoom:
 ; d = a room: the positions of the slots' entities of rooms of the block next to it in its coordinates (e = 0), or
 ; back (e = 1). 8 bits: what looks at another entity takes the difference of their positions.
 ConvertSlots:
+    ld   a, d
+    call BlockIndex         ; the place of the pass's room in the window
+    ld   hl, BlockX
+    add  hl, bc
+    ld   a, [hl]
+    ldh  [$FFD9], a
+    ld   hl, BlockY
+    add  hl, bc
+    ld   a, [hl]
+    ldh  [$FFDA], a
     ld   c, 15
 .loop:
     ld   b, $00
@@ -7190,45 +7553,47 @@ ConvertSlots:
     cp   d
     jr   z, .next
     push bc
-    push af
-    call BlockIndex
-    pop  hl                 ; h = its room
-    pop  bc
-    jr   c, .next
-    ld   a, d
-    call ToV                ; (a dungeon's rooms: by the layout)
-    and  $0F
-    ld   l, a
-    ld   a, h
-    call ToV
-    and  $0F
-    sub  l
+    call BlockIndex         ; its room's
+    jr   c, .pop
+    ld   hl, BlockX
+    add  hl, bc
+    ldh  a, [$FFD9]
+    ld   c, a
+    ld   a, [hl]
+    ld   b, $00
+    push hl
+    sub  c
+    ld   c, a               ; dx
     inc  a
     cp   $03
-    jr   nc, .next
-    push af                 ; dx + 1
-    ld   a, d
-    call ToV
-    swap a
-    and  $0F
+    pop  hl
+    jr   nc, .pop
+    ld   a, l               ; (BlockY: 9 bytes on)
+    add  a, BlockY - BlockX
     ld   l, a
-    ld   a, h
-    call ToV
-    swap a
-    and  $0F
-    sub  l
+    jr   nc, .row
+    inc  h
+.row:
+    ldh  a, [$FFDA]
+    cpl
+    inc  a
+    add  a, [hl]            ; dy
+    ld   l, c
+    ld   h, a
     inc  a
     cp   $03
     jr   nc, .pop
-    dec  a
+    pop  bc
+    push hl
+    ld   a, h
     call Times128
     call .sign
     ld   hl, $C210
     add  hl, bc
     add  a, [hl]
     ld   [hl], a
-    pop  af
-    dec  a
+    pop  hl
+    ld   a, l
     call Times160
     call .sign
     ld   hl, $C200
@@ -7237,7 +7602,7 @@ ConvertSlots:
     ld   [hl], a
     jr   .next
 .pop:
-    pop  af
+    pop  bc
 .next:
     dec  c
     bit  7, c
@@ -7253,7 +7618,8 @@ ConvertSlots:
 ; Entity c just ran in its room's pass: a pixel into a room of its area next to it (projectiles: before their 6 pixels
 ; a frame take them past the border column) (the window's), it becomes
 ; that room's. Only its room changes: the pass converts it into that room's coordinates as it ends (ConvertSlots).
-; Its load order goes ($FF): its room's list of killed entities is not its new room's. Keeps c (b = 0).
+; Its load order gets bit 7: its room's list of killed entities is not its new room's, and its check stays with it
+; (patches/enemydrops.py Held: with SHEET_ROOM, its room). Back in its room it is as it was. Keeps c (b = 0).
 Migrate:
     call PassRoom
     ret  z
@@ -7336,27 +7702,57 @@ Migrate:
     call CrossOK
     ret  c                  ; it stays (its turn had a wall there: Walled)
 .migrate:
+    push hl
+    ld   hl, $C3A0
+    add  hl, bc
+    ld   a, [hl]
+    call IsShot
+    pop  hl
+    jr   nc, .notShot
+    ld   a, 60              ; it may go on in a room out of the view (RoomPasses)
+    ld   [SHOTS_ANY], a
+.notShot:
     ld   a, [hl+]           ; its sign table: in range again
     push hl
     add  a, c
     ld   l, a
     ld   h, $C2
     ld   [hl], b
+    ld   hl, $C3E0
+    add  hl, bc
+    ld   [hl], e
+    ld   hl, $C460          ; wEntitiesLoadOrderTable
+    add  hl, bc
+    ld   a, [hl]            ; (0-7, $80-$87; the others: $FF)
+    ld   [hl], $FF
+    res  7, a
+    cp   $08
+    jr   nc, .noNumber
+    set  7, a
+    ld   [hl], a
+.noNumber:
+    push hl
     ld   hl, SHEET_ROOM     ; its sprite sheets stay its room's
     add  hl, bc
     ld   a, [hl]
     and  a
     jr   nz, .sheets
     ld   a, d
-    inc  a
+    sub  SHEET_BASE
     ld   [hl], a
 .sheets:
-    ld   hl, $C3E0
-    add  hl, bc
-    ld   [hl], e
-    ld   hl, $C460          ; wEntitiesLoadOrderTable
-    add  hl, bc
-    ld   [hl], $FF
+    add  a, SHEET_BASE
+    cp   e
+    jr   nz, .away
+    ld   [hl], b            ; back in its room
+    pop  hl
+    ld   a, [hl]
+    push hl
+    inc  a
+    jr   z, .away
+    res  7, [hl]
+.away:
+    pop  hl
     pop  hl
     ld   a, [CONVERTING]    ; the pass converts it as it ends (ConvertSlots), else now
     and  a
@@ -7410,6 +7806,9 @@ CrossOK:
     sub  $A3                ; ENTITY_SIDE_VIEW_PLATFORM_HORIZONTAL, _VERTICAL, _PLATFORM, _WEIGHTS
     cp   4
     jr   c, .done
+    ld   a, [hl]            ; what is shot or thrown flies on: a wall there stops it when it gets to it, as in its room
+    call IsShot
+    jr   c, .sheets
     call CrossCell          ; the cell there: a wall?
     jr   c, .done
     ld   a, d               ; a room to kill the enemies of (its or the new one): its enemies stay in it, and no
@@ -7420,6 +7819,7 @@ CrossOK:
     jr   c, .done
     call EnemyIntoVillage
     jr   c, .done
+.sheets:
     ld   a, [HELPERS]       ; (the emulator draws any entity from its own sheets: helper 6)
     and  a
     jr   nz, .yes
@@ -7512,13 +7912,23 @@ EnemyIntoVillage:
     ld   hl, $C3A0
     add  hl, bc
     ld   a, [hl]
+    ld   hl, HostileTypes
+    jr   TypeBit
+.no:
+    and  a
+    ret
+
+; a = an entity's type: carry when it is a shot (ShotTypes). Keeps bc, de.
+IsShot:
+    ld   hl, ShotTypes
+; a = an entity's type, hl = a table of a bit per type: its bit in carry. Keeps bc, de.
+TypeBit:
     push bc
     ld   b, a
     rrca
     rrca
     rrca
     and  $1F
-    ld   hl, HostileTypes
     add  a, l
     ld   l, a
     jr   nc, .byte
@@ -7535,10 +7945,9 @@ EnemyIntoVillage:
     jr   nz, .bit
     pop  bc
     ret
-.no:
-    and  a
-    ret
 
+ShotTypes:                  ; bit (type & 7) of byte (type >> 3): what is shot or thrown
+    db   %(shots)s
 HostileTypes:               ; bit (type & 7) of byte (type >> 3): an enemy
     db   %(hostile)s
 
@@ -7699,8 +8108,24 @@ WallSides:
     ld   a, [hl+]           ; its OpenMask bit (0: the end)
     and  a
     jr   z, .end
+    ldh  [$FFD7], a
+    push hl
+    inc  hl
+    ld   a, [hl+]           ; its position, near: from, count (8 bits)
+    push bc
+    add  a, c
+    ld   c, a
+    ld   b, $C2
+    ld   a, [bc]
+    pop  bc
+    sub  [hl]
+    inc  hl
+    cp   [hl]
+    pop  hl
+    jr   nc, .skip          ; (most are not near)
     push hl
     push bc
+    ldh  a, [$FFD7]
     ld   b, a
     call RoomMask
     and  b
@@ -7709,29 +8134,19 @@ WallSides:
     jr   z, .skip
     push hl
     push de
-    push bc
     call StepRoom           ; the room there
-    ld   a, [hl+]           ; its position, near: from, count (8 bits)
-    add  a, c
-    ld   c, a
-    ld   b, $C2
-    ld   a, [bc]
-    sub  [hl]
-    inc  hl
-    cp   [hl]
-    pop  bc
-    jr   nc, .far
     call CrossOK
-    jr   nc, .far
     pop  de
+    pop  hl
+    jr   nc, .skip
+    push hl
+    inc  hl
+    inc  hl
+    inc  hl
     inc  hl
     ld   a, [hl]            ; that side
     or   e
     ld   e, a
-    pop  hl
-    jr   .skip
-.far:
-    pop  de
     pop  hl
 .skip:
     ld   a, l
@@ -7805,10 +8220,10 @@ LoopPassRaw:
     add  hl, bc
     ld   a, [hl]
     and  a
-    jr   z, .next
+    jp   z, .next
     ld   hl, $C3E0
     add  hl, bc
-    ld   a, [LOOP_ROOM]
+    ld   a, [LOOP_KIND]
     inc  a
     jr   z, .run
     dec  a
@@ -7817,28 +8232,65 @@ LoopPassRaw:
     ldh  a, [$FFF6]
     cp   [hl]
     jr   nz, .notHome
+    call AtRest             ; an item on the ground: no walls, no lines for it, and nothing to do out of the picture
+    jr   nc, .homeMoves
+    call RestItem
+    jp   c, .next
+    call PageAnimate
+    call KeepItem
+    jp   .next
+.homeMoves:
     call Throttled
-    jr   c, .next
+    jp   c, .next
     jr   .run
 .notHome:
     ld   a, [hl]
     push bc
     call BlockIndex
     pop  bc
-    jr   nc, .next          ; a block room's: its room's pass (or it waits)
+    jp   nc, .next          ; a block room's: its room's pass (or it waits)
 .run:
+    call IsButterfly        ; (it flies over everything: no walls for it)
+    jr   z, .fly
     call EntityBorders
     call WalledPage
+    jr   .ran
+.fly:
+    call PageAnimate
+.ran:
     call Migrate
-    jr   .next
+    jp   .next
 .foreign:
+    ld   a, [LOOP_ROOM]
     cp   [hl]
-    jr   nz, .next
+    jp   nz, .next
+    ld   a, [SHOTS_ONLY]
+    and  a
+    jr   z, .any
+    push hl
+    ld   hl, $C3A0
+    add  hl, bc
+    ld   a, [hl]
+    call IsShot
+    pop  hl
+    jp   nc, .next
+.any:
+    call AtRest
+    jr   nc, .moves
+    call RestItem
+    jp   c, .next
+    jr   .context
+.moves:
     call Throttled
-    jr   c, .next
+    jp   c, .next
+.context:
+    ld   a, [CTX_CODE]      ; (0: none is in place)
+    and  a
+    jr   z, .switch
     ld   a, [CTX_ROOM]
     cp   [hl]
     jr   z, .inPlace
+.switch:
     push bc
     call SwitchTo
     pop  bc
@@ -7847,27 +8299,308 @@ LoopPassRaw:
     call EnsureObjects
     ld   a, [$C3C0]         ; wOAMNextAvailableSlot
     ld   [OAM_START], a
-    call WalledForeign
+    call AtRest
+    jr   c, .item
+    call IsButterfly
+    push af
+    call nz, WalledForeign
+    pop  af
+    call z, ForeignAnimate
     push bc
     call MoveForeignSprites
     pop  bc
     call Migrate
+    jp   .next
+.item:
+    call ForeignAnimate
+    call KeepItem
+    push bc
+    call MoveForeignSprites
+    pop  bc
 .next:
     dec  c
     bit  7, c
-    jr   z, .loop
+    jp   z, .loop
     ret
+
+; z: entity c is a butterfly. Keeps bc, de.
+IsButterfly:
+    ld   hl, $C3A0          ; wEntitiesTypeTable
+    add  hl, bc
+    ld   a, [hl]
+    cp   $6E
+    ret
+
+; Entity c: carry: a check's item ($30: a pot's, a bush's, an enemy's, a key) that lies on the ground: it does nothing but
+; wait there for Link, the boomerang or the hookshot. Keeps bc, hl. (Its speed down never settles: gravity, the ground.)
+AtRest:
+    push hl
+    ld   hl, $C3A0          ; wEntitiesTypeTable
+    add  hl, bc
+    ld   a, [hl]
+    cp   $30                ; ENTITY_KEY_DROP_POINT
+    jr   nz, .no
+    ldh  a, [$FFF9]         ; (side view: it falls by its Y)
+    and  a
+    jr   nz, .no
+    ld   hl, $C280
+    add  hl, bc
+    ld   a, [hl]
+    cp   $05                ; active
+    jr   nz, .no
+    ld   hl, $C320          ; speed Z: not up
+    add  hl, bc
+    ld   a, [hl]
+    dec  a
+    bit  7, a
+    jr   z, .no
+    ld   hl, $C240          ; speed X, Y, its height
+    add  hl, bc
+    ld   a, [hl]
+    ld   hl, $C250
+    add  hl, bc
+    or   [hl]
+    ld   hl, $C310
+    add  hl, bc
+    or   [hl]
+    ld   hl, $C390          ; wEntitiesPrivateState5Table: what took it (the boomerang, the hookshot)
+    add  hl, bc
+    or   [hl]
+    ld   hl, $C2E0          ; its countdown: Link holds it up
+    add  hl, bc
+    or   [hl]
+    jr   nz, .no
+    pop  hl
+    scf
+    ret
+.no:
+    pop  hl
+    and  a
+    ret
+
+; Entity c of room [hl], an item at rest (AtRest). Carry: it is done: out of the picture (it waits), or drawn as it was the last
+; time it ran (KeepItem). It runs every 8th frame, and while Link, the boomerang or the hookshot is near (40 pixels). hl kept.
+; (A room full of cut bushes has 30 of them: run each frame they took more time than all the rest.)
+RestItem:
+    ld   a, [FLUSH_ON]      ; (without the extra sprites: as the others)
+    and  a
+    jp   z, OffScreen
+    ld   a, [$C124]         ; (a room change: the game moves everything)
+    and  a
+    ret  nz
+    push hl
+    ld   d, [hl]
+    ld   a, [REST_KNOWN]
+    and  a
+    jr   z, .place
+    ld   a, [REST_ROOM]
+    cp   d
+    jr   z, .placed
+.place:
+    ld   a, $12             ; RestRoom
+    call ActorCall
+.placed:
+    ld   a, [REST_CODE]
+    inc  a
+    jp   z, .no
+    ld   hl, $C200          ; X, in the picture (from -24 to 184)
+    add  hl, bc
+    ld   a, [hl]
+    ld   hl, REST_BX
+    call .inPicture
+    cp   160 + 48
+    jp   nc, .off
+    ld   d, a
+    ld   hl, $C210          ; Y (from -16 to 160)
+    add  hl, bc
+    ld   a, [hl]
+    ld   [REST_Y], a
+    ld   hl, REST_BY
+    call .inPicture
+    sub  24 - 16
+    jp   c, .off
+    cp   144 + 32
+    jp   nc, .off
+    ld   e, a
+    ldh  a, [$FFE7]         ; its turn?
+    add  a, c
+    ld   hl, PAGE_NO
+    add  a, [hl]
+    and  $07
+    jp   z, .no
+    ld   hl, REST_LINK
+    call .near
+    jp   c, .no
+    ld   hl, REST_TOOL
+    ld   a, [hl+]
+    and  a
+    jr   z, .draw
+    call .near
+    jp   c, .no
+.draw:
+    ld   hl, $C290          ; wEntitiesStateTable (an item's: not used, 0 when it is made): $80 | its sprites
+    add  hl, bc
+    ld   a, [hl]
+    bit  7, a
+    jp   z, .no
+    push bc
+    push af
+    ld   a, [REST_OPEN]
+    and  a
+    jr   z, .flush
+    ld   a, [$C3C0]
+    cp   $60 - 8            ; (22 in the buffer at most: its end is its start, OverSides would never get there)
+    jr   c, .room
+.flush:
+    call FlushLast          ; what something else drew, or a full buffer
+    ld   a, $01
+    ld   [REST_OPEN], a
+.room:
+    ld   hl, $C200
+    add  hl, bc
+    ld   e, [hl]
+    pop  af
+    ld   hl, $C260          ; (its speeds' fractions: it does not move)
+    add  hl, bc
+    dec  a
+    and  $01
+    jr   nz, .pair
+    ld   a, e
+    add  a, 4
+    ld   e, a
+    call .sprite
+    jr   .done
+.pair:
+    call .sprite
+    ld   a, e
+    add  a, 8
+    ld   e, a
+    ld   hl, $C3F0          ; (its recoil speeds)
+    add  hl, bc
+    call .sprite
+.done:
+    pop  bc
+    pop  hl
+    scf
+    ret
+.off:
+    pop  hl
+    scf
+    ret
+.no:
+    pop  hl
+    and  a
+    ret
+.inPicture:                 ; a + the 16 bits at hl + 24: $FF: not from 0 to 254
+    add  a, [hl]
+    inc  hl
+    ld   e, a
+    ld   a, [hl]
+    adc  $00
+    ld   h, a
+    ld   a, e
+    add  a, 24
+    ld   e, a
+    ld   a, h
+    adc  $00
+    ld   a, e
+    ret  z
+    ld   a, $FF
+    ret
+.near:                      ; carry: d, e within 40 pixels of the place at hl
+    ld   a, d
+    sub  [hl]
+    inc  hl
+    add  a, 40
+    cp   81
+    ret  nc
+    ld   a, e
+    sub  [hl]
+    add  a, 40
+    cp   81
+    ret
+.sprite:                    ; hl: the row its tile is in (its attributes: the row after), e: X. Keeps bc, e
+    push bc
+    ld   b, [hl]
+    ld   a, l
+    add  a, $10
+    ld   l, a
+    jr   nc, .row
+    inc  h
+.row:
+    ld   c, [hl]
+    ld   a, [$C3C0]
+    ld   d, a
+    add  a, $30
+    ld   l, a
+    ld   h, $C0             ; wDynamicOAMBuffer
+    ld   a, [REST_Y]
+    ld   [hl+], a
+    ld   a, e
+    ld   [hl+], a
+    ld   a, b
+    ld   [hl+], a
+    ld   [hl], c
+    ld   a, d
+    srl  a
+    srl  a
+    add  a, LOW(ROOMCODE)
+    ld   l, a
+    ld   h, HIGH(ROOMCODE)
+    ld   a, [REST_CODE]
+    ld   [hl], a
+    ld   a, d
+    add  a, 4
+    ld   [$C3C0], a
+    ld   a, c               ; its palette is in use
+    and  $07
+    ld   b, a
+    inc  b
+    xor  a
+    scf
+.bit:
+    rla
+    dec  b
+    jr   nz, .bit
+    ld   hl, REST_PALS
+    or   [hl]
+    ld   [hl], a
+    pop  bc
+    ret
+
+; Entity c, an item at rest, just ran: what it drew (from PAGE_OAM on) for RestItem, if it still lies there. Keeps bc.
+KeepItem:
+    ld   a, [FLUSH_ON]
+    and  a
+    ret  z
+    call AtRest
+    ret  nc
+    ld   a, [PAGE_OAM]
+    ld   d, a
+    ld   a, [$C3C0]
+    ld   e, a
+    ld   a, $09             ; KeepSprites
+    jp   ActorCall
 
 ; Entity c of room [hl] (the current room or one next to it). Carry: it waits this frame. Off screen (by 16
 ; pixels at least: bigger sprites), an active entity runs every other frame only. hl kept.
 Throttled:
-    ld   a, [$C124]         ; a room change: every entity runs (the game moves them all by its scroll step, and
-    and  a                  ; ConvertEntities undoes that for all of them)
-    ret  nz
+    push hl
+    ld   hl, $C3A0
+    add  hl, bc
+    ld   a, [hl]
+    pop  hl
+    dec  a                  ; ENTITY_BOOMERANG: every frame (it steers back when hFrameCounter & 3 is 0: never in an odd slot's frames)
+    ret  z
     ldh  a, [$FFE7]         ; hFrameCounter
     add  a, c
     rra
     ret  nc                 ; its frame
+; Entity c of room [hl]. Carry: it is active and out of the picture. hl kept.
+OffScreen:
+    ld   a, [$C124]         ; a room change: every entity runs (the game moves them all by its scroll step, and
+    and  a                  ; ConvertEntities undoes that for all of them)
+    ret  nz
     push hl
     ld   hl, $C280
     add  hl, bc
@@ -8411,7 +9144,7 @@ AnimateSlot:
 
 ; Put LOOP_ROOM's context in place. No carry: it is not a room next to the current one.
 SwitchTo:
-    ld   a, [CTX_ROOM]
+    ld   a, [CTX_CODE]
     and  a
     call nz, RestoreContext
     ld   a, [LOOP_ROOM]
@@ -8425,10 +9158,14 @@ EnsureObjects:
     ld   a, [hl]
     cp   $6E                ; ENTITY_BUTTERFLY
     ret  z
+    ld   a, [HOME_SAVED]
+    and  a
+    jr   z, .load
     ld   a, [OBJ_ROOM]
     ld   hl, CTX_ROOM
     cp   [hl]
     jr   z, EntityBorders
+.load:
     push bc
     ld   a, [HOME_SAVED]
     and  a
@@ -8522,6 +9259,13 @@ AnimateBc:
     ld   a, [$C123]         ; wActiveEntityIndex
     ld   c, a
     ld   b, $00
+    ld   hl, $C280
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    ret  nz
+    ld   a, $3F             ; EntityGone (patches/lostchecks.py): did it hold a check?
+    rst  8
     ret
 
 ; a = a room next to the current one: put its context in place, carry. No carry: not a room next to it.
@@ -8637,14 +9381,13 @@ ContextShift:
 
 ; Back to the current room's context (bc kept)
 RestoreHome:
-    ld   a, [CTX_ROOM]
+    ld   a, [CTX_CODE]
     and  a
     call nz, RestoreContext
-    ld   a, [OBJ_ROOM]
+    ld   a, [HOME_SAVED]
     and  a
     ret  z
     xor  a
-    ld   [OBJ_ROOM], a
     ld   [HOME_SAVED], a    ; (page entities of the current room can change them after this)
     push bc
     ld   hl, OBJ_SAVE
@@ -8982,7 +9725,7 @@ KillSkipRoom:
 ; entity to spawn ($30, or $3C in the caves as 02:5426 has it), 0: one of this room's is there already.
 KeyDropOnce:
     push bc
-    ld   b, $C2             ; the slots' tables ($C200), then pages 1 and 2 (PAGES: WRAM bank 4, nothing called)
+    ld   bc, $C2FF          ; b: the slots' tables ($C200), then the pages' (c: which)
 .pass:
     ld   d, $0F
 .loop:
@@ -9009,21 +9752,26 @@ KeyDropOnce:
     ldh  a, [$FFF6]
     cp   [hl]               ; wEntitiesRoomTable: this room's
     jr   nz, .next
+    dec  h
+    ld   a, d
+    add  a, $B0
+    ld   l, a
+    bit  7, [hl]            ; (a pot's, a bush's or an enemy's check: patches/pots.py)
+    jr   nz, .next
     ld   e, $00
     jr   .done
 .next:
     dec  d
     bit  7, d
     jr   z, .loop
-    ld   a, b
-    cp   HIGH(PAGES) + 3
-    jr   z, .none
-    ld   b, HIGH(PAGES) + 3
-    cp   HIGH(PAGES)
-    jr   z, .pass
-    ld   b, HIGH(PAGES)
     ld   a, PAGE_BANK
     ldh  [$FF70], a
+    inc  c
+    ld   a, c
+    cp   PAGE_N
+    jr   z, .none
+    call PageHigh
+    ld   b, h
     jr   .pass
 .none:
     ld   e, $30
@@ -9275,7 +10023,7 @@ ConvertEntities:
 .shadowNext:
     ld   a, [SH_ENTRY]
     inc  a
-    cp   32
+    cp   PAGE_N * 16
     jr   nz, .shadows
     jp   RestoreRecords
 
@@ -9290,12 +10038,18 @@ HeldFollow:
     call .table
     ld   a, PAGE_BANK
     ldh  [$FF70], a
-    ld   de, PAGES
+    xor  a
+.page:
+    push af
+    call PageHigh
+    ld   d, h
+    ld   e, $00
     ld   c, 16
     call .table
-    ld   de, PAGES + $300
-    ld   c, 16
-    call .table
+    pop  af
+    inc  a
+    cp   PAGE_N
+    jr   nz, .page
     ld   a, $01
     ldh  [$FF70], a
     ret
@@ -9322,12 +10076,28 @@ HeldFollow:
     ld   a, [hl]
     and  a
     jr   nz, .sheets
-    ld   [hl], b
-    inc  [hl]
+    ld   a, b
+    sub  SHEET_BASE
+    ld   [hl], a
 .sheets:
+    add  a, SHEET_BASE      ; its number stays its own, bit 7 away from its room (as Migrate)
+    ld   b, a
+    ldh  a, [$FFF6]
+    cp   b
+    ld   b, $80
+    jr   nz, .number
+    ld   b, $00
+    ld   [hl], b
+.number:
     ld   hl, $260           ; wEntitiesLoadOrderTable
     add  hl, de
+    ld   a, [hl]
     ld   [hl], $FF
+    res  7, a
+    cp   $08
+    jr   nc, .place
+    or   b
+    ld   [hl], a
 .place:
     ldh  a, [$FF98]
     ld   [de], a
@@ -9453,6 +10223,32 @@ ObjectsToRecord:
 ; 80 objects from hl (packed, REC_BANK) to $D711 (rows 16 apart) in WRAM bank b
 RecordToObjects:
     ld   de, $D711
+    ld   a, [HELPERS]
+    and  a
+    jr   z, .plain
+    ld   a, l               ; (its command 2: 8 rows of 10, packed -> 16 apart)
+    ld   [PARAMS], a
+    ld   a, h
+    ld   [PARAMS + 1], a
+    ld   a, e
+    ld   [PARAMS + 2], a
+    ld   a, d
+    ld   [PARAMS + 3], a
+    ld   a, 10
+    ld   [PARAMS + 4], a
+    ld   [PARAMS + 6], a
+    ld   a, 8
+    ld   [PARAMS + 5], a
+    ld   a, 16
+    ld   [PARAMS + 7], a
+    ld   a, REC_BANK
+    ld   [PARAMS + 8], a
+    ld   a, b
+    ld   [PARAMS + 9], a
+    ld   a, $02
+    ldh  [$FF7F], a
+    ret
+.plain:
     ld   c, 80
 .loop:
     ld   a, REC_BANK
@@ -10888,10 +11684,41 @@ HOSTILE_EXTRA = (0x10, 0x11, 0x7A, 0x93, 0xB0, 0xBF, 0xC5, 0xCB)  # Ghinis, Crow
 
 def hostileTypes():
     from patches.enemizer import ENEMIES
+    return typeBits(set(ENEMIES) | set(HOSTILE_EXTRA))
+
+
+# What is shot or thrown (IsShot): Link's arrow, boomerang, fire, thrown pot or rock, sword beam; octorok's rock, moblin's
+# arrow, wizrobe's shot, boulders, laser, pairodd's shot, and the ball of zoras, goponga flowers and fireball shooters
+SHOTS = (0x00, 0x01, 0x04, 0x05, 0xDF, 0x0A, 0x0C, 0x22, 0x45, 0x2B, 0x58, 0x7D)
+
+
+# What lies on the ground until Link takes it (a pot's, bush's or enemy's check: $30), and what never leaves the first page
+# while its room is near: Link's things and shots, Bow-Wow, Marin, the ghost and the rooster who follow him
+ITEM_TYPES = (0x2D, 0x2E, 0x30, 0x37, 0x38, 0x3B, 0x3D)
+STAY_TYPES = SHOTS + tuple(range(9)) + (0x6D, 0xC1, 0xD4, 0xD5)
+# Who neither looks for another entity's slot nor is looked for: fairies, cuccos, dogs, kids (not the two who play ball), a bunny
+ALONE_TYPES = (0x2F, 0x6C, 0x6F, 0x70, 0x73, 0xD3)
+
+
+def typeBits(types):
     bits = bytearray(32)
-    for t in set(ENEMIES) | set(HOSTILE_EXTRA):
+    for t in types:
         bits[t >> 3] |= 1 << (t & 7)
     return ", ".join("$%02X" % b for b in bits)
+
+
+def flyOverEdges(rom):
+    """What flies and deletes itself past the edges of the game's screen (X $A8, Y - Z $80 to $90: zora balls went out
+    8 pixels before their room's bottom line, and as soon as they came over one from below): only once it is out of the
+    camera's view (bank $3E ShotInView, l = 0)"""
+    for bank, addr, old, clear, on in (
+            (0x06, 0x5E54, "F0ECFE88D2DB65F0EEFEA8D2DB65C9", 0x65DB, False),  # zora ball, crow, boo buddy (and the owl)
+            (0x15, 0x4430, "F0EEFEA8D2317CF0ECFE84D2317CC9", 0x7C31, False),  # boulders
+            (0x15, 0x4EDF, "F0EEFEA8D2317CF0ECFE84D2317CC9", 0x7C31, False),  # stalfos' bone
+            (0x15, 0x77FE, "F0EEFEA8D2317CF0ECFE80D2317C", 0x7C31, True),     # monkey's coconut
+            (0x05, 0x4754, "F0EEFEA9D24B7BF0ECFE91D24B7B", 0x7B4B, True)):    # angry cuccos
+        code = "ld a, $3E\nrst 8\nld a, l\nand a\n" + ("jp z, $%04X" % clear if on else "ret nz\njp $%04X" % clear)
+        rom.patch(bank, addr - 0x4000, old, ASM(code), fill_nop=True)
 
 
 def expandRom(rom):
@@ -10903,13 +11730,747 @@ def expandRom(rom):
 
 
 MARK_BANK = banks.CAMERA_MARKS
+ACTOR_BANK = banks.CAMERA_ACTORS  # ACTOR_SRC at $4000
 MARK_INDEX = 0x4000  # MARK_BANK: per WORLD ($200 each, 16) a pointer per room (by its number's low byte) to its marks, 0: none
 MARK_CODE = 0x6000   # MARK_BANK: MarkSetup, MarkPart (+3)
-MARK_LISTS = 0x6400  # MARK_BANK: a room's marks: their number, then each: its cell, a spot's index (patches/pots.py)
+MARK_LISTS = 0x6500  # MARK_BANK: a room's marks: their number, then each: its cell, a spot's index (patches/pots.py)
                      # or a chest's room status address, 8 | its palette
 OWN_SLOTS = 0x7800   # ROOM_BG_BANK: per WORLD ($100 each) a byte per row of its per-room BG table: the palette slots the
                      # room's check colours take (the emulator does not blend them across the view)
 PALETTES_BANK = banks.CAMERA_PALETTES  # the BG palettes of the rooms with check colours (64 bytes each)
+
+ACTOR_SRC = r"""
+PAGES     := $D000          ; (as CODE's: PageHigh)
+PAGES0    := $C600
+PAGE_BANK := $04
+PAGE_N    := 5
+LIMIT     := $CE6B          ; Victim: the classes that may go, + 1
+SH_X      := $CE6E          ; (CODE's: Sort)
+SH_Y      := $CE6F
+SH_ROOM   := $DD59
+WORLD     := $DDAF
+HOME_ROOM := $DDA8
+WINROOMS  := $DDC0
+BIAS_X    := $DD98
+BIAS_Y    := $DDA0
+VTAB      := $D000          ; (WRAM bank 7)
+DUNGEON_WORLD := %(dungeon_world)d
+OPENB     := $DD24
+CENTER_COL := $DD2E
+CENTER_ROW := $DD2F
+BLOCK_T   := $DB00
+BLOCK_BASE := $DB23
+ROOM_USED := $C5E0          ; (CODE's)
+PAGE_WEAPON := $C5F8
+REST_OPEN := $C5E9
+REST_KNOWN := $C5EB
+REST_ROOM := $C5EC
+REST_BX   := $C5ED
+REST_BY   := $C5EF
+REST_CODE := $C5F1
+REST_LINK := $C5F2
+REST_TOOL := $C5F4
+
+    jp   RoomyPage          ; ActorCall
+    jp   Victim             ; +3
+    jp   NeedsSlot          ; +6
+    jp   KeepSprites        ; +9
+    jp   PageLook           ; +C
+    jp   RestStart          ; +F
+    jp   RestRoom           ; +12
+    jp   RoomPage           ; +15
+    jp   BlockTable         ; +18
+
+; e = the first page (0: page 1) with b free entries or more, carry; else the emptiest, no carry. d = its free ones.
+RoomyPage:
+    ld   de, $0000
+    ld   c, $00             ; the page
+    ld   a, PAGE_BANK
+    ldh  [$FF70], a
+    ld   hl, PAGES + $80
+.page:
+    push de
+    ld   de, $1000          ; e: its free entries
+.slot:
+    ld   a, [hl+]
+    and  a
+    jr   nz, .used
+    inc  e
+.used:
+    dec  d
+    jr   nz, .slot
+    ld   a, e
+    pop  de
+    cp   d                  ; more than the best one?
+    jr   z, .next
+    jr   c, .next
+    ld   d, a
+    ld   e, c
+    cp   b
+    jr   nc, .found
+.next:
+    ld   l, $80
+    ld   a, h
+    add  a, 3
+    ld   h, a
+    inc  c
+    ld   a, c
+    cp   3
+    jr   nz, .same
+    ld   h, HIGH(PAGES0)
+.same:
+    cp   PAGE_N
+    jr   nz, .page
+    ld   a, $01
+    ldh  [$FF70], a
+    and  a
+    ret
+.found:
+    ld   a, $01
+    ldh  [$FF70], a
+    scf
+    ret
+
+; e = the slot whose entity matters least, carry. Up to class b: 1 a butterfly, 2 one of another room that gets by on its own
+; (AloneTypes), 3 an item on the ground of another room, 4 of Link's room, 5 anything else of another room (enemies; kids who
+; play ball, weights...: they look for each other in the slots), but what is shot, Link's and who follows him. No carry: none.
+Victim:
+    inc  b
+    ld   a, b
+    ld   [LIMIT], a
+    ld   d, b               ; the lowest class so far
+    ld   c, 15
+.slot:
+    ld   b, $00
+    ld   hl, $C280
+    add  hl, bc
+    ld   a, [hl]
+    cp   $05                ; (nothing that is held, falls, dies...)
+    jr   nz, .next
+    call Class
+    cp   d
+    jr   nc, .next
+    ld   d, a
+    ld   e, c
+.next:
+    dec  c
+    bit  7, c
+    jr   z, .slot
+    ld   hl, LIMIT
+    ld   a, d
+    cp   [hl]
+    ret
+
+; a = the class of the entity in slot c ($FF: it stays). Keeps bc, de.
+Class:
+    ld   hl, $C3E0          ; wEntitiesRoomTable
+    add  hl, bc
+    ldh  a, [$FFF6]
+    sub  [hl]
+    ldh  [$FFD7], a         ; 0: Link's room
+    ld   hl, $C3A0          ; wEntitiesTypeTable
+    add  hl, bc
+    ld   a, [hl]
+    cp   $6E                ; ENTITY_BUTTERFLY
+    jr   nz, .notButterfly
+    ld   a, 1
+    ret
+.notButterfly:
+    push hl
+    ld   hl, ItemTypes
+    call TypeIn
+    pop  hl
+    jr   nc, .notItem
+    push de
+    ld   hl, $C200          ; where the boomerang or the hookshot is about to take it: it stays
+    add  hl, bc
+    ld   d, [hl]
+    ld   hl, $C210
+    add  hl, bc
+    ld   e, [hl]
+    ld   hl, $C3E0
+    add  hl, bc
+    ld   a, [hl]
+    call ToolNear
+    pop  de
+    jr   c, .stays
+    ldh  a, [$FFD7]
+    and  a
+    ld   a, 3
+    ret  nz
+    inc  a
+    ret
+.notItem:
+    ldh  a, [$FFD7]
+    and  a
+    jr   z, .stays
+    push hl
+    ld   a, [hl]
+    ld   hl, StayTypes
+    call TypeIn
+    pop  hl
+    jr   c, .stays
+    ld   a, [hl]
+    ld   hl, AloneTypes
+    call TypeIn
+    ld   a, 2
+    ret  c
+    ld   a, 5
+    ret
+.stays:
+    ld   a, $FF
+    ret
+
+; b = the type of the page entry Sort looks at (SH_X, SH_Y, SH_ROOM): carry: it needs a slot of the first page: enemies (what
+; Link shoots hits only what is there), who looks for others there, an item the boomerang or the hookshot is about to take.
+; Butterflies, AloneTypes and the other items run as well where they are.
+NeedsSlot:
+    ld   a, b
+    cp   $6E                ; ENTITY_BUTTERFLY
+    ret  z                  ; (no carry)
+    ld   hl, AloneTypes
+    call TypeIn
+    ccf
+    ret  nc
+    ld   a, b
+    ld   hl, ItemTypes
+    call TypeIn
+    ccf
+    ret  c
+    ld   a, [SH_X]
+    ld   d, a
+    ld   a, [SH_Y]
+    ld   e, a
+    ld   a, [SH_ROOM]
+; d, e = X, Y in room a: carry: the boomerang or the hookshot's end is within 28 pixels. Keeps bc, de.
+ToolNear:
+    push bc
+    ldh  [$FFD8], a
+    ld   bc, $000F
+.slot:
+    ld   hl, $C280
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    jr   z, .next
+    ld   hl, $C3A0
+    add  hl, bc
+    ld   a, [hl]
+    cp   $01                ; ENTITY_BOOMERANG
+    jr   z, .tool
+    cp   $03                ; ENTITY_HOOKSHOT_CHAIN
+    jr   nz, .next
+.tool:
+    ld   hl, $C3E0
+    add  hl, bc
+    ldh  a, [$FFD8]
+    cp   [hl]
+    jr   nz, .next
+    ld   hl, $C200
+    add  hl, bc
+    ld   a, [hl]
+    sub  d
+    add  a, 28
+    cp   57
+    jr   nc, .next
+    ld   hl, $C210
+    add  hl, bc
+    ld   a, [hl]
+    sub  e
+    add  a, 28
+    cp   57
+    jr   c, .done
+.next:
+    dec  c
+    bit  7, c
+    jr   z, .slot
+    and  a
+.done:
+    pop  bc
+    ret
+
+; The slots' tables, before their entities run: ROOM_USED, PAGE_WEAPON
+PageLook:
+    xor  a
+    ld   [PAGE_WEAPON], a
+    ld   hl, ROOM_USED
+    ld   c, 9
+.clear:
+    ld   [hl+], a
+    dec  c
+    jr   nz, .clear
+    dec  a
+    ldh  [$FFD8], a         ; no room looked up yet
+    ldh  [$FFD7], a
+    ld   de, $C280
+.slot:
+    ld   a, [de]
+    and  a
+    jr   z, .next
+    ld   h, $C3
+    ld   a, e
+    add  a, $20
+    ld   l, a
+    ld   a, [hl]            ; wEntitiesTypeTable: arrow, boomerang, bomb, hookshot, fireball, thrown pot, powder, sword beam
+    cp   $06
+    jr   c, .weapon
+    cp   $08
+    jr   z, .weapon
+    cp   $DF
+    jr   nz, .room
+.weapon:
+    ld   a, $01
+    ld   [PAGE_WEAPON], a
+.room:
+    ld   a, l
+    add  a, $40
+    ld   l, a
+    ld   b, [hl]            ; wEntitiesRoomTable
+    ldh  a, [$FFD7]         ; (as the one before: most are)
+    cp   b
+    jr   nz, .look
+    ldh  a, [$FFD8]
+    and  a
+    jr   z, .next
+.look:
+    ld   a, b
+    ldh  [$FFD7], a
+    xor  a
+    ldh  [$FFD8], a
+    ld   hl, WINROOMS
+    ld   c, LOW(ROOM_USED)
+.window:
+    ld   a, [hl+]
+    cp   b
+    jr   nz, .other
+    push hl
+    ld   h, HIGH(ROOM_USED)
+    ld   l, c
+    ld   [hl], $01
+    pop  hl
+.other:
+    inc  c
+    ld   a, c
+    cp   LOW(ROOM_USED) + 9
+    jr   nz, .window
+.next:
+    inc  e
+    ld   a, e
+    cp   $90
+    jr   nz, .slot
+    ret
+
+; e = a page (0: page 1) for the entity of slot c: one that keeps 4 free where others of its room are (each page a room has entities
+; in costs a room change of its own a frame), else as RoomyPage. d = its free entries (0: none).
+RoomPage:
+    ld   b, $00
+    ld   hl, $C3E0
+    add  hl, bc
+    ld   a, [hl]
+    ldh  [$FFD7], a
+    ld   c, $00             ; the page
+    ld   a, PAGE_BANK
+    ldh  [$FF70], a
+    ld   hl, PAGES + $80
+.page:
+    ld   de, $0000          ; d: free ones, e: of its room
+.slot:
+    ld   a, [hl]
+    and  a
+    jr   nz, .used
+    inc  d
+    jr   .next
+.used:
+    ld   b, l
+    inc  h
+    ld   a, l
+    add  a, $60
+    ld   l, a
+    ldh  a, [$FFD7]
+    cp   [hl]
+    jr   nz, .others
+    inc  e
+.others:
+    dec  h
+    ld   l, b
+.next:
+    inc  l
+    ld   a, l
+    and  $0F
+    jr   nz, .slot
+    ld   a, e
+    and  a
+    jr   z, .nextPage
+    ld   a, d
+    cp   5
+    jr   nc, .found
+.nextPage:
+    ld   l, $80
+    ld   a, h
+    add  a, 3
+    ld   h, a
+    inc  c
+    ld   a, c
+    cp   3
+    jr   nz, .same
+    ld   h, HIGH(PAGES0)
+.same:
+    cp   PAGE_N
+    jr   nz, .page
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   b, 5
+    jp   RoomyPage
+.found:
+    ld   e, c
+    ld   a, $01
+    ldh  [$FF70], a
+    scf
+    ret
+
+; BLOCK_T and BLOCK_BASE, when the window moves (SetCenter) or a room of it does not count any more or again (OPENB). Keeps bc, de, hl
+BlockTable:
+    push bc
+    push de
+    push hl
+    ld   a, PAGE_BANK
+    ldh  [$FF70], a
+    ld   hl, BLOCK_T
+    ld   c, BLOCK_BASE - BLOCK_T
+    ld   a, $FF
+.clear:
+    ld   [hl+], a
+    dec  c
+    jr   nz, .clear
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   c, $00
+.room:
+    ld   b, $00
+    ld   hl, OPENB
+    add  hl, bc
+    ld   e, c
+    sla  e
+    ld   a, [hl]
+    and  a
+    jr   nz, .open
+    inc  e
+.open:
+    ld   hl, PlaceY
+    add  hl, bc
+    ld   a, [hl]
+    swap a
+    ld   hl, PlaceX
+    add  hl, bc
+    add  a, [hl]
+    ld   l, a
+    ld   h, HIGH(BLOCK_T)
+    ld   a, PAGE_BANK
+    ldh  [$FF70], a
+    ld   [hl], e
+    ld   a, $01
+    ldh  [$FF70], a
+    inc  c
+    ld   a, c
+    cp   9
+    jr   nz, .room
+    ld   a, [CENTER_ROW]
+    swap a
+    ld   hl, CENTER_COL
+    add  a, [hl]
+    sub  $11
+    ld   c, a
+    ld   a, PAGE_BANK
+    ldh  [$FF70], a
+    ld   a, c
+    ld   [BLOCK_BASE], a
+    ld   a, $01
+    ldh  [$FF70], a
+    pop  hl
+    pop  de
+    pop  bc
+    ret
+
+PlaceX:                     ; (CODE's BlockX, BlockY)
+    db   0, 1, 2, 0, 1, 2, 0, 1, 2
+PlaceY:
+    db   0, 0, 0, 1, 1, 1, 2, 2, 2
+
+; a = a room -> its place in the world's grid (CODE's ToV). Keeps bc, de, hl.
+Place:
+    push hl
+    ld   h, HIGH(VTAB)
+    ld   l, a
+    ld   a, [WORLD]
+    cp   DUNGEON_WORLD
+    ld   a, l
+    jr   c, .done
+    ld   a, $07
+    ldh  [$FF70], a
+    ld   l, [hl]
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   a, l
+.done:
+    pop  hl
+    ret
+
+; d = a room -> REST_ROOM, its place in the picture and its ROOMCODE. Keeps bc.
+RestRoom:
+    ld   a, $01
+    ld   [REST_KNOWN], a
+    ld   a, d
+    ld   [REST_ROOM], a
+    push bc
+    call Place              ; (a dungeon's rooms: by the layout)
+    ld   b, a
+    ld   a, [HOME_ROOM]
+    call Place
+    ld   c, a
+    ld   de, BIAS_X
+    ld   hl, REST_BX
+    call .axis
+    jr   nc, .out
+    add  a, a
+    add  a, a
+    push af
+    swap b
+    swap c
+    ld   de, BIAS_Y
+    ld   hl, REST_BY
+    call .axis
+    pop  de
+    jr   nc, .out
+    add  a, d
+    inc  a                  ; 1 + (dx + 1) * 4 + dy + 1
+    cp   1 + 4 + 1
+    jr   nz, .code
+    xor  a                  ; the current room's
+    jr   .code
+.out:
+    ld   a, $FF
+.code:
+    ld   [REST_CODE], a
+    ld   a, [REST_ROOM]     ; a floor that moves what lies there: its items take all their turns
+    ld   c, a
+    ld   a, [WORLD]
+    ld   b, a
+    ld   hl, MovingRooms
+.moving:
+    ld   a, [hl+]
+    cp   $FF
+    jr   z, .done
+    cp   b
+    ld   a, [hl+]
+    jr   nz, .moving
+    cp   c
+    jr   nz, .moving
+    ld   a, $FF
+    ld   [REST_CODE], a
+.done:
+    pop  bc
+    ret
+.axis:                      ; b, c: places in their low 4 bits; de: BIAS_X or _Y -> 2 bytes to hl; a = the step + 1, carry: -1 to 1
+    push hl
+    ld   a, c
+    and  $0F
+    ld   h, a
+    ld   a, b
+    and  $0F
+    sub  h
+    pop  hl
+    inc  a
+    cp   $03
+    ret  nc
+    push af
+    add  a, a
+    add  a, e
+    ld   e, a
+    ld   a, [de]
+    ld   [hl+], a
+    inc  de
+    ld   a, [de]
+    ld   [hl], a
+    pop  af
+    ret
+
+; The entity loop starts: where Link, and his boomerang or hookshot, are in the picture (RestItem)
+RestStart:
+    xor  a
+    ld   [REST_OPEN], a
+    ld   [REST_KNOWN], a
+    ld   [REST_TOOL], a
+    ld   hl, REST_LINK
+    ld   a, [BIAS_X + 2]
+    ld   b, a
+    ldh  a, [$FF98]
+    add  a, b
+    add  a, 24
+    ld   [hl+], a
+    ld   a, [BIAS_Y + 2]
+    ld   b, a
+    ldh  a, [$FF99]
+    add  a, b
+    add  a, 16
+    ld   [hl], a
+    ld   bc, $000F
+.slot:
+    ld   hl, $C280
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    jr   z, .next
+    ld   hl, $C3A0
+    add  hl, bc
+    ld   a, [hl]
+    cp   $01                ; ENTITY_BOOMERANG
+    jr   z, .tool
+    cp   $03                ; ENTITY_HOOKSHOT_CHAIN
+    jr   nz, .next
+.tool:
+    ld   hl, $C3E0
+    add  hl, bc
+    ld   d, [hl]
+    call RestRoom
+    ld   hl, REST_TOOL
+    ld   [hl], $01
+    inc  hl
+    push hl
+    ld   hl, $C200
+    add  hl, bc
+    ld   d, [hl]
+    ld   hl, $C210
+    add  hl, bc
+    ld   e, [hl]
+    pop  hl
+    ld   a, [REST_BX]
+    add  a, d
+    add  a, 24
+    ld   [hl+], a
+    ld   a, [REST_BY]
+    add  a, e
+    add  a, 16
+    ld   [hl], a
+.next:
+    dec  c
+    bit  7, c
+    jr   z, .slot
+    ret
+
+; bc: an item at rest that just drew its sprites in the buffer from d to e (KeepItem): one of its own at X + 4, or two at X and
+; X + 8, at Y: their tiles and attributes stay in rows of its tables that it does not use, and $80 | how many in its state.
+KeepSprites:
+    ld   hl, $C290
+    add  hl, bc
+    ld   [hl], $00
+    ld   hl, $C3B0          ; an instrument's colours change in its turns (patches/bank3e.asm/chest.asm): it takes them all
+    add  hl, bc
+    ld   a, [hl]
+    sub  $8E
+    cp   8
+    ret  c
+    ld   a, e
+    sub  d
+    cp   4
+    jr   z, .count
+    cp   8
+    ret  nz
+.count:
+    ld   [LIMIT], a
+    ld   a, d
+    add  a, $30
+    ld   e, a
+    ld   d, $C0             ; de: the first one, wDynamicOAMBuffer
+    ld   a, [de]
+    ld   hl, $C210
+    add  hl, bc
+    cp   [hl]               ; (moved by a shaking screen, or not its usual place: not kept)
+    ret  nz
+    inc  e
+    ld   hl, $C200
+    add  hl, bc
+    ld   a, [LIMIT]
+    cp   8
+    ld   a, [hl]
+    jr   z, .pair
+    add  a, 4
+.pair:
+    ld   l, a
+    ld   a, [de]
+    cp   l
+    ret  nz
+    ld   hl, $C260
+    call .keep
+    ld   a, [LIMIT]
+    cp   8
+    ld   a, $81
+    jr   nz, .kept
+    ld   a, [de]            ; the second one: as high
+    ld   hl, $C210
+    add  hl, bc
+    cp   [hl]
+    ret  nz
+    inc  e
+    ld   hl, $C3F0
+    call .keep
+    ld   a, $82
+.kept:
+    ld   hl, $C290
+    add  hl, bc
+    ld   [hl], a
+    ret
+.keep:                      ; de: a sprite's X, hl: a table: its tile, the attributes in the next one. de: the next sprite
+    inc  e
+    add  hl, bc
+    ld   a, [de]
+    ld   [hl], a
+    inc  e
+    ld   a, l
+    add  a, $10
+    ld   l, a
+    jr   nc, .row
+    inc  h
+.row:
+    ld   a, [de]
+    ld   [hl], a
+    inc  e
+    ret
+
+; a = a type, hl = a table of a bit per type: its bit in carry. Keeps bc, de.
+TypeIn:
+    push bc
+    ld   b, a
+    rrca
+    rrca
+    rrca
+    and  $1F
+    add  a, l
+    ld   l, a
+    jr   nc, .byte
+    inc  h
+.byte:
+    ld   c, [hl]
+    ld   a, b
+    and  $07
+    ld   b, a
+    inc  b
+    ld   a, c
+.bit:
+    rrca
+    dec  b
+    jr   nz, .bit
+    pop  bc
+    ret
+
+MovingRooms:                ; world, room of the rooms with conveyor belts (movingRooms), $FF
+    db   %(moving)s
+ItemTypes:
+    db   %(items)s
+StayTypes:
+    db   %(stay)s
+AloneTypes:
+    db   %(alone)s
+"""
 
 MARK_SRC = r"""
 MARK_GRID := $D200          ; WRAM bank 7: per window room 40 bytes, a nibble a cell (even cells low): 8 | palette
@@ -10942,7 +12503,7 @@ REC_BANK  := $06
     jp   DoorBack           ; +12 (RestoreRecords)
     jp   DashOn             ; +15 (after a quick room change)
 
-; After SetCenter: the window's rooms (but the centre: the game's, CellSync) -> MARK_GRID, MARK_ANY: their cells
+; After SetCenter: the window's rooms -> MARK_GRID, MARK_ANY: their cells
 ; whose check is still there (a spot: its bit in SRAM, as SpotCheck; a chest: closed, its room status bit 4 clear)
 MarkSetup:
     call $27D0              ; EnableSRAM
@@ -10977,9 +12538,6 @@ MarkSetup:
     jr   nz, .clear
     ld   a, $01
     ldh  [$FF70], a
-    ld   a, c
-    cp   $04
-    jr   z, .next
     ld   hl, OPENB
     add  hl, bc             ; (b = 0)
     ld   a, [hl]
@@ -11116,8 +12674,9 @@ GridAddr:
     ret
 
 ; A part of window room PART_WIN was drawn: from its map (c = 0: its attributes at ATTR_PTR, its first tile at
-; (TX, TY)) or its record (c = 1, LIVE_REC: ATTR_PTR and TX or TY are past it, EmitLive). Its cells whose check is
-; still there (MARK_GRID) get the check's palette; in a record, while the object there is still a check's.
+; (TX, TY)), its record (c = 1, LIVE_REC: ATTR_PTR and TX or TY are past it, EmitLive) or the live objects of the room Link is
+; in (c = 2, the same). Its cells whose check is still there (MARK_GRID) get the check's palette; in a record and in the
+; current room, while the object there is still a check's.
 MarkPart:
     ld   a, [PART_WIN]
     ld   [MARK_Q], a
@@ -11196,7 +12755,13 @@ MarkPart:
     ld   a, [MARK_REC]
     and  a
     jr   z, .put
+    dec  a
+    jr   nz, .live
     call RecordObject
+    jr   .object
+.live:
+    call LiveObject
+.object:
     call CheckObject
     jr   nz, .nextTile
 .put:
@@ -11224,6 +12789,34 @@ MarkPart:
     pop  bc
     dec  b
     jr   nz, .tile
+    ret
+
+; e: a cell -> a: the object the game shows there now (WRAM bank 2, the CGB overlay; indoors bank 1). Keeps d.
+LiveObject:
+    ld   a, e
+    ld   c, $FF
+.div:
+    inc  c
+    sub  10
+    jr   nc, .div
+    add  a, 10 + $11
+    ld   l, a
+    ld   a, c
+    swap a
+    add  a, l
+    ld   l, a
+    ld   h, $D7
+    ld   a, [WORLD]
+    and  a
+    ld   a, $02
+    jr   z, .bank
+    dec  a
+.bank:
+    ldh  [$FF70], a
+    ld   e, [hl]
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   a, e
     ret
 
 ; e: a cell -> a: the object shown there in record LIVE_REC. Keeps d.
@@ -11527,7 +13120,7 @@ DoorBack:
 
 ; a = the current room (hMapRoom is another room's while its entities run)
 CurRoom:
-    ld   a, [$DD6A]         ; CTX_ROOM
+    ld   a, [$DD6E]         ; CTX_CODE
     and  a
     ldh  a, [$FFF6]
     ret  z
@@ -11606,7 +13199,7 @@ def checkMarks(rom, check_colors, overworld_maps, worlds, indoor_maps):
     spot_plan, pots, chest_entries = check_colors
     tables = rom.banks[MARK_BANK]
     where = {room: (0, room, 0xFE, room * 8) for room in range(256)}  # WORLD, its table row, chest key, row address (in its bank)
-    maps = {room: [(None, objs) for objs in overworld_maps[room]] for room in range(256)}
+    maps = dict(enumerate(overworld_maps))
     for w, (m, rooms, masks, groups, bg_rows, vtab) in enumerate(worlds):
         for r in rooms:
             row = vtab[r & 0xFF] if vtab is not None else r & 0xFF
@@ -11618,7 +13211,7 @@ def checkMarks(rom, check_colors, overworld_maps, worlds, indoor_maps):
         by_room.setdefault(room, []).append((y * 10 + x, index))
 
     def shows(room, cell, obj, chest=False):  # every map of the room has obj there (a chest: while closed)
-        return all(objs[cell] == obj for status, objs in maps[room] if not (chest and status is not None and status & 0x10))
+        return all(objs[cell] == obj for status, objs in maps[room] if not (chest and status & 0x10))
 
     def colour(rgb):
         r, g, b = rgb
@@ -11689,6 +13282,25 @@ def checkMarks(rom, check_colors, overworld_maps, worlds, indoor_maps):
     return marked_rooms
 
 
+def movingRooms(rom, rooms):
+    """[world, room, ...] of the rooms ((world, room, its maps' objects)) with a floor that moves what lies on it
+    (conveyor belts: physics $F0-$FE, 03:7976)."""
+    out = []
+    for world, room, maps in rooms:
+        flags = rom.banks[0x08][0x0AD4 if world == 0 else 0x0BD4:][:0x100]
+        if any(0xF0 <= flags[o] < 0xFF for status, objs in maps for o in objs):
+            out += [world, room & 0xFF]
+    return out
+
+
+def sheetBase(rom, worlds):
+    """A room number (low byte) without entities on the overworld and in the camera's rooms indoors (SHEET_BASE)."""
+    from roomEditor import RoomEditor
+    used = {r for r in range(256) if RoomEditor(rom, r).entities}
+    used |= {r & 0xFF for world in worlds for r in world[1] if RoomEditor(rom, r).entities}
+    return next((r for r in range(255, 0, -1) if r not in used), 0xFF)
+
+
 def addFreeCamera(rom, check_colors=None):
     expandRom(rom)
     # ApplyLinkMotionState (00:17D3) draws no sword when Link is at Y $88 or more (the status bar's rows, in a
@@ -11718,17 +13330,17 @@ def addFreeCamera(rom, check_colors=None):
         address = 0x4000 + index * ROOM_DATA
         return bank, address & 0xFF, address >> 8
     banks, lows, highs = [], [], []
-    overworld_maps = []  # per room: the objects of its maps (checkMarks)
+    overworld_maps = []  # per room: (status bits, the objects of its map) (checkMarks)
     for room in range(256):
         variant = variants[room]
         if variant and variant[1] == 0:  # always the other layout
             where = store(room, variant[2], variant[3])
-            overworld_maps.append([variant[3]])
+            overworld_maps.append([(0, variant[3])])
             variants[room] = None
         else:
             objects = RoomEditor(rom, room).getTileArray()
             where = store(room, None, objects)
-            overworld_maps.append([objects])
+            overworld_maps.append([(0, objects)])
         banks.append(where[0])
         lows.append(where[1])
         highs.append(where[2])
@@ -11738,7 +13350,7 @@ def addFreeCamera(rom, check_colors=None):
         if variant:
             var_room[room], var_mask[room] = variant[0], variant[1]
             var_bank[room], var_lo[room], var_hi[room] = store(room, variant[2], variant[3])
-            overworld_maps[room].append(variant[3])
+            overworld_maps[room].append((variant[1], variant[3]))
     attr_banks = [_read(rom, ATTR_BANKS[0], ATTR_BANKS[1] + room)[0] for room in range(256)]
     attr_addrs = [int.from_bytes(_read(rom, ATTR_POINTERS[0], ATTR_POINTERS[1] + room * 2, 2), "little") for room in range(256)]
     # indoors: the rooms of the caves, 16 a bank after the overworld's
@@ -11917,6 +13529,16 @@ def addFreeCamera(rom, check_colors=None):
         "edge_pass": ", ".join("$%02X" % v for v in edgePass(rom, OVERWORLD_PHYSICS[1] - 0x4000) + edgePass(rom, INDOOR_PHYSICS[1] - 0x4000))},
         MARK_CODE))
     assert len(mark) <= MARK_LISTS - MARK_CODE, hex(len(mark))
+    moving = movingRooms(rom, [(0, room, maps) for room, maps in enumerate(overworld_maps)] + [(w + 1, r, indoor_maps[r]) for w, world in enumerate(worlds) for r in sorted(world[1])])
+    sheet_base = sheetBase(rom, worlds)
+    from patches import enemydrops
+    enemy_bank = rom.banks[enemydrops.ENEMY_BANK]
+    if any(enemy_bank):  # (Held: which room an enemy is from)
+        assert enemy_bank[enemydrops.HOME_BASE - 0x4000] == 0
+        enemy_bank[enemydrops.HOME_BASE - 0x4000] = sheet_base
+    actors = binascii.unhexlify(ASM(ACTOR_SRC % {"dungeon_world": DUNGEON_WORLD, "moving": ", ".join("$%02X" % v for v in moving + [0xFF]), "items": typeBits(ITEM_TYPES), "stay": typeBits(STAY_TYPES), "alone": typeBits(ALONE_TYPES)}, 0x4000))
+    assert not any(rom.banks[ACTOR_BANK])
+    rom.banks[ACTOR_BANK][:len(actors)] = actors
     assert not any(rom.banks[MARK_BANK][MARK_CODE - 0x4000:MARK_LISTS - 0x4000])
     rom.banks[MARK_BANK][MARK_CODE - 0x4000:MARK_CODE - 0x4000 + len(mark)] = mark
     import os
@@ -11925,9 +13547,9 @@ def addFreeCamera(rom, check_colors=None):
         assert ("\n%s:\n" % label) in src, label
         src = src.replace("\n%s:\n" % label, "\n%s:\n    ret\n" % label)
     code_labels = {}
-    code = binascii.unhexlify(ASM(addr_consts + src % {"map_w": MAP_W, "map_h": MAP_H, "room_data": ROOM_DATA, "bank": BANK, "indoor_bank": indoor_bank, "zone_bank": ZONE_BANK, "zones": int(ZONES), "edges_bank": EDGES_BANK, "sprite_need": SPRITE_NEED, "sprites_bank": SPRITES_BANK, "slot_sprites": SLOT_SPRITES, "type_slots": TYPE_SLOTS, "room_bg_bank": ROOM_BG_BANK, "room_bg_bank2": ROOM_BG_BANK2, "slot_table": SLOT_TABLE, "tables_bank": TABLES_BANK,
-                                         "cell_hooks": int(cell_hooks), "cell_shim": CELL_SHIM, "mark_code": MARK_CODE, "mark_bank": MARK_BANK, "own_slots": OWN_SLOTS,
-                                         "cell_types": cell_types, "cell_state": "$%04X" % spotcolors.STATE if spots else "NoState", "hostile": hostileTypes(),
+    code = binascii.unhexlify(ASM(addr_consts + src % {"sheet_base": sheet_base, "map_w": MAP_W, "map_h": MAP_H, "room_data": ROOM_DATA, "bank": BANK, "indoor_bank": indoor_bank, "zone_bank": ZONE_BANK, "zones": int(ZONES), "edges_bank": EDGES_BANK, "sprite_need": SPRITE_NEED, "sprites_bank": SPRITES_BANK, "slot_sprites": SLOT_SPRITES, "type_slots": TYPE_SLOTS, "room_bg_bank": ROOM_BG_BANK, "room_bg_bank2": ROOM_BG_BANK2, "slot_table": SLOT_TABLE, "tables_bank": TABLES_BANK,
+                                         "cell_hooks": int(cell_hooks), "cell_shim": CELL_SHIM, "mark_code": MARK_CODE, "mark_bank": MARK_BANK, "actor_bank": ACTOR_BANK, "own_slots": OWN_SLOTS,
+                                         "cell_types": cell_types, "cell_state": "$%04X" % spotcolors.STATE if spots else "NoState", "chest_state": "$%04X" % chestcolors.STATE_ADDR if chests else "NoState", "hostile": hostileTypes(), "shots": typeBits(SHOTS),
                                          "maps_bank": MAPS_BANK, "rooms_per_bank": ROOMS_PER_BANK,
                                          "ow_tiles": OVERWORLD_TILEMAP[1], "ow_tiles_bank": OVERWORLD_TILEMAP[0],
                                          "in_tiles": INDOOR_TILEMAP[1], "in_tiles_bank": INDOOR_TILEMAP[0], "worlds_end": len(world_maps) + 1,
@@ -11982,6 +13604,36 @@ def addFreeCamera(rom, check_colors=None):
     transition = hookLabel("ROOMTRANSITIONHOOK")
     ledge = hookLabel("LEDGEROOMCHANGE")  # call LedgeRoomChange / jr c, $6E09 / nop
     rom.patch(0x02, 0x2DFA, "F099FE883809", "CD%02X%02X380A00" % (ledge & 0xFF, ledge >> 8))
+    # the wait for the next frame: no halt before its poll for VBlank: a frame that ran on in the frozen display (the overclock) has
+    # had its VBlank by then, and would sleep through a whole one more
+    rom.patch(0x00, 0x0372, "76", "00")
+    # BackupObjectInRAM2 (00:0B2F): WRAM bank 2 has the objects shown of Link's room: nothing that changes in another room goes
+    # there (its look at hIsGBC makes way)
+    rom.patch(0x00, 0x0B31, "F0FEA7C8" "FAA5DBA7C0" "C5" "F0D9E680200A", ASM("""
+        ld   a, [$DBA5]         ; wIsIndoor
+        and  a
+        ret  nz
+        ld   a, [$DD6E]         ; CTX_CODE: another room's pass
+        and  a
+        ret  nz
+        push bc
+        ldh  a, [$FFD9]         ; hMultiPurpose2: bit 7
+        rla
+        jr   c, $0A
+    """))
+    # the magic rod's fire on a bush or a frozen block (03:6A05) of another room: that room has it back in the next frame, it would
+    # burn it for good: one is enough for it there
+    rom.patch(0x03, 0x10C8, "00" * 14, ASM("""
+        call $2178              ; RevealObjectUnderObject_trampoline
+        ld   a, [$DD6E]
+        and  a
+        ret  z
+        ld   hl, $C280
+        add  hl, bc
+        ld   [hl], b
+        ret
+    """), fill_nop=True)
+    rom.patch(0x03, 0x2A05, "CD7821", ASM("call $50C8"))
     rom.patch(0x00, 0x0FC4, "CDE878", ASM("call $%04X" % transition))  # RoomTransitionHook
     # 00:0D5B: the tileset of an overworld room from TilesetPick (the game's 8x8 table, or the 16x16 one of
     # patches.overworld.patchOverworldTilesets, is in TsBase, with the camera shop exception)
@@ -12047,6 +13699,7 @@ def addFreeCamera(rom, check_colors=None):
         dec  l
         jp   nz, $6E0C
     """))
+    flyOverEdges(rom)
     # SkipDisabledEntityDuringRoomTransition: while the room changes the game draws no entity whose sprites are off its
     # screen, those over its top too (in the air, or in Link's hands: Y wraps past 0). Not in the camera's quick change
     # (ACTIVE, not SLOW): the view shows them there (OverSides), they blinked. A room away (the signs) still is

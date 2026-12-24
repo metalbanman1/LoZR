@@ -4,11 +4,11 @@ Easier / Harder / Random: every health group used by regular enemies (patches.en
 its own random multiplier: 50-100%, 100-300% or 50-300% (InitialHealthForGroup and
 EntityDamagesForGroup in bank 3; bosses and minibosses have their own groups and stay as they are).
 
-Ramp: multiplied by (4 + instruments) / 4, from normal up to 3x with 8 instruments. Done by RAMP_CODE
-in bank $37, called every frame from the bank $3E main loop (multiworld.asm, ENEMY_STATS_RAMP):
-- health: an enemy in a newly used entity slot gets its health multiplied once;
+Ramp: multiplied by (4 + instruments) / 4, from normal up to 3x with 8 instruments (code in bank $37):
+- health: where the game sets an entity's health as it makes it (ConfigureEntityHealth, 03:4895);
 - damage: when Link was just hit by an enemy (the invincibility counter went up), the damage that is
-  waiting to be subtracted is multiplied.
+  waiting to be subtracted is multiplied: every frame, from the bank $3E main loop (multiworld.asm,
+  ENEMY_STATS_RAMP).
 """
 import binascii
 from assembler import ASM
@@ -21,9 +21,8 @@ DAMAGE = 0x07F1
 GROUP_COUNT = 0x35
 RANGES = {'easier': (0.5, 1.0), 'harder': (1.0, 3.0), 'random': (0.5, 3.0)}
 RAMP_BANK, RAMP_ADDR, RAMP_END = 0x37, 0x7C00, 0x7E00
-MARKS = 0xDEB4      # 16 bytes: the entity slot's health was scaled
+HEALTH_STUB = 0x5110  # bank 3: in the unused chest code (after patches/bomb.py's)
 LAST_INVINCIBLE = 0xDEC4
-LAST_ROOM = 0xDEC5  # 2 bytes: room and map the marks belong to
 
 
 def enemyGroups(rom):
@@ -56,73 +55,6 @@ def changeEnemyStats(rom, rnd, settings):
     if not needsRamp(settings):
         return
     flags = bytes(1 if g in groups else 0 for g in range(GROUP_COUNT))
-    health = """
-        ; A new room (or map): forget the marks of the previous one
-        ldh  a, [$FFF6]         ; hMapRoom
-        ld   hl, $%(lastroom)04X
-        cp   [hl]
-        jr   nz, newRoom
-        inc  hl
-        ldh  a, [$FFF7]         ; hMapId
-        cp   [hl]
-        jr   z, sameRoom
-    newRoom:
-        ldh  a, [$FFF6]
-        ld   hl, $%(lastroom)04X
-        ldi  [hl], a
-        ldh  a, [$FFF7]
-        ld   [hl], a
-        ld   hl, $%(marks)04X
-        ld   e, $10
-        xor  a
-    clearLoop:
-        ldi  [hl], a
-        dec  e
-        jr   nz, clearLoop
-    sameRoom:
-        ld   c, $00
-    slotLoop:
-        ld   b, $00
-        ld   hl, $C280          ; wEntitiesStatusTable
-        add  hl, bc
-        ld   a, [hl]
-        ld   hl, $%(marks)04X
-        add  hl, bc
-        and  a
-        jr   nz, active
-        ld   [hl], a            ; free slot: forget the mark
-        jr   nextSlot
-    active:
-        cp   $05                ; only once the entity is set up and active
-        jr   nz, nextSlot
-        ld   a, [hl]
-        and  a
-        jr   nz, nextSlot       ; already scaled
-        inc  [hl]
-        ld   hl, $C4D0          ; wEntitiesHealthGroup
-        add  hl, bc
-        ld   a, [hl]
-        cp   $%(count)02X
-        jr   nc, nextSlot
-        push bc
-        ld   c, a
-        ld   hl, groupFlags
-        add  hl, bc
-        pop  bc
-        ld   a, [hl]
-        and  a
-        jr   z, nextSlot
-        ld   hl, $C360          ; wEntitiesHealthTable
-        add  hl, bc
-        ld   a, [hl]
-        call scale
-        ld   [hl], a
-    nextSlot:
-        inc  c
-        ld   a, c
-        cp   $10
-        jr   nz, slotLoop
-    """
     damage = """
         ld   hl, $%(last)04X
         ld   a, [$DBC7]         ; wInvincibilityCounter
@@ -138,8 +70,36 @@ def changeEnemyStats(rom, rnd, settings):
         call scale
         ld   [hl], a
     """
+    labels = {}
     code = ASM(("""
-        ; d = instruments
+        ; $7C00, each frame
+    """ + ("    call Instruments\n" + damage if settings.enemydamage == 'ramp' else "") + """
+        ret
+
+    ; entity bc was just made: its health. Keeps bc
+    NewHealth:
+        ld   hl, $C4D0          ; wEntitiesHealthGroup
+        add  hl, bc
+        ld   a, [hl]
+        cp   $%(count)02X
+        ret  nc
+        ld   e, a
+        ld   d, $00
+        ld   hl, groupFlags
+        add  hl, de
+        ld   a, [hl]
+        and  a
+        ret  z
+        call Instruments
+        ld   hl, $C360          ; wEntitiesHealthTable
+        add  hl, bc
+        ld   a, [hl]
+        call scale
+        ld   [hl], a
+        ret
+
+    ; d = the instruments Link has
+    Instruments:
         ld   d, $00
         ld   e, $08
         ld   hl, $DB65
@@ -151,8 +111,6 @@ def changeEnemyStats(rom, rnd, settings):
     noInstrument:
         dec  e
         jr   nz, countLoop
-    """ + (health if settings.enemyhealth == 'ramp' else "")
-        + (damage if settings.enemydamage == 'ramp' else "") + """
         ret
 
     ; a = a * (4 + d) / 4, at most $FE; keeps hl, bc, d
@@ -187,11 +145,30 @@ def changeEnemyStats(rom, rnd, settings):
         ret
     groupFlags:
         db   %(flags)s
-    """) % {"marks": MARKS, "count": GROUP_COUNT, "last": LAST_INVINCIBLE, "lastroom": LAST_ROOM,
-            "flags": ", ".join("$%02X" % f for f in flags)}, RAMP_ADDR)
+    """) % {"count": GROUP_COUNT, "last": LAST_INVINCIBLE, "flags": ", ".join("$%02X" % f for f in flags)}, RAMP_ADDR, labels)
     code = binascii.unhexlify(code)
     start = RAMP_ADDR - 0x4000
     assert RAMP_ADDR + len(code) <= RAMP_END, "enemy ramp code too large"
     assert all(b == 0 for b in rom.banks[RAMP_BANK][start:start + len(code)])
     rom.banks[RAMP_BANK][start:start + len(code)] = code
     patches.controls.addFarCall37(rom)
+    if settings.enemyhealth == 'ramp':
+        # 03:48A6: its health, a, goes into the table. Bank 3 can be here by a callsb, with another bank's number in wCurrentBank, the
+        # one FarCall37 comes back to: 3 for the call
+        rom.patch(0x03, 0x08A6, "2160C30977D1C9", ASM("jp $%04X" % HEALTH_STUB), fill_nop=True)
+        stub = ASM("""
+            ld   hl, $C360
+            add  hl, bc
+            ld   [hl], a
+            ld   a, [$DBAF]
+            push af
+            ld   a, $03
+            ld   [$DBAF], a
+            ld   hl, $%04X
+            call $%04X
+            pop  af
+            ld   [$DBAF], a
+            pop  de
+            ret
+        """ % ({k.upper(): v for k, v in labels.items()}["NEWHEALTH"], patches.controls.FARCALL_ADDR))
+        rom.patch(0x03, HEALTH_STUB - 0x4000, "00" * (len(stub) // 2), stub)

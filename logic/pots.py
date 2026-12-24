@@ -20,15 +20,15 @@ def dungeonLocations(entrance, dungeon):
 
 
 # Rooms whose pots are cut off from the room's check (switch blocks, pits, deep water or walls between): the safe rule
-# (found by looking at every pot room; the rest are one open floor)
-SPLIT_ROOMS = {0x122, 0x139, 0x176, 0x1CE, 0x23A, 0x25F}
+# (found by flooding every pot room's floor from its chest or owl statue)
+SPLIT_ROOMS = {0x122, 0x139, 0x171, 0x176, 0x188, 0x18E, 0x199, 0x1BE, 0x1CE, 0x23A, 0x25F}
 
 
 def dungeonRooms(dungeon_obj, dungeon):
     # The dungeon's Locations, and per room the Location of a check there
     locs = dungeonLocations(dungeon_obj.entrance, dungeon)
     by_room = {}
-    for loc in locs:
+    for loc in sorted(locs, key=lambda l: repr(l.items)):  # (not in the set's order: it is another one each time)
         for ii in loc.items:
             if ii.room is not None and not isinstance(ii, KeyLocation):
                 by_room.setdefault(ii.room, loc)

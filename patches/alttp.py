@@ -5,6 +5,8 @@ import entityData
 import os
 import patches.aesthetics
 
+IMAGES = os.path.join(os.path.dirname(__file__), "overworld", "alttp")
+
 
 ALL_TILE_ATTR = [
     (0x22, 0x0000),
@@ -107,7 +109,7 @@ def patch(rom):
 
     # Extra graphics in the desert tileset
     #patches.aesthetics.createPartialImage(rom.banks[0x2F][0x2C00:0x2E00], "patches/overworld/alttp/desert.png")
-    rom.banks[0x2F][0x2C00:0x2E00] = patches.aesthetics.imageTo2bpp("patches/overworld/alttp/desert.png", tileheight=8, colormap=[0xFFFFFF, 0xAAAAAA, 0x555555, 0x000000])
+    rom.banks[0x2F][0x2C00:0x2E00] = patches.aesthetics.imageTo2bpp(os.path.join(IMAGES, "desert.png"), tileheight=8, colormap=[0xFFFFFF, 0xAAAAAA, 0x555555, 0x000000])
     setTileAttr(rom, 205, 0x01, 0x01, 0x01, 0x01, bank=0x22, addr=0x2C00)
     setTileAttr(rom, 206, 0x01, 0x01, 0x01, 0x01, bank=0x22, addr=0x2C00)
     setTileAttr(rom,  94, 0x01, 0x01, 0x01, 0x01, bank=0x22, addr=0x2C00)
@@ -633,7 +635,7 @@ OffsetY:
     db 0, 0, $100-12, 12
     """, 0x46BB), fill_nop=True)
     # Hammer sprites (on top of bingo board)
-    rom.banks[0x3F][0x2800+0x520:0x2800+0x520+0x80] = patches.aesthetics.imageTo2bpp("patches/overworld/alttp/hammer.png", tileheight=16, colormap=[0xFFFFFF, 0xAAAAAA, 0x555555, 0x000000])
+    rom.banks[0x3F][0x2800+0x520:0x2800+0x520+0x80] = patches.aesthetics.imageTo2bpp(os.path.join(IMAGES, "hammer.png"), tileheight=16, colormap=[0xFFFFFF, 0xAAAAAA, 0x555555, 0x000000])
     rom.banks[0x3F][0x2800+0x880:0x2800+0x880+0x20] = rom.banks[0x3F][0x2800+0x560:0x2800+0x560+0x20]
     # Hammer pegs (on top of bowwow)
     rom.banks[0x3F][0x2800+0x700:0x2800+0x700+0x20] = createTileData("""    ....    
@@ -709,7 +711,7 @@ SpriteData:
     db   $08, $18, $70, $04
 
     """, 0x5501), fill_nop=True)
-    rom.banks[0x31][0x2F00:0x2F80] = patches.aesthetics.imageTo2bpp("patches/overworld/alttp/walrus.png", tileheight=16, colormap=[0xFFFFFF, 0xAAAAAA, 0x555555, 0x000000])
+    rom.banks[0x31][0x2F00:0x2F80] = patches.aesthetics.imageTo2bpp(os.path.join(IMAGES, "walrus.png"), tileheight=16, colormap=[0xFFFFFF, 0xAAAAAA, 0x555555, 0x000000])
     rom.patch(0x19, 0x0C34, 0x0CE7, ASM("""
     ld   a, $23 ; JINGLE_DUNGEON_OPENED 
     ldh  [hJingle], a

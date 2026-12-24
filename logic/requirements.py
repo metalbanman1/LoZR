@@ -424,7 +424,7 @@ class RequirementsSettings:
             "SHADOW_LANMOLA":          self.attack_hookshot_no_bomb,
             "SHADOW_DETHL":            OR(BOW, BOOMERANG),
             
-            "ARMOS_STATUE":            OR(BOMB, BOW, MAGIC_ROD),
+            "ARMOS_STATUE":            OR(BOMB, BOW, BOOMERANG),
             "BOMBER":                  OR(SWORD, BOW, MAGIC_ROD, BOOMERANG, MAGIC_POWDER),
             "BUZZ_BLOB":               OR(BOMB, BOW, MAGIC_ROD, BOOMERANG),
             # add cukeman?
@@ -504,7 +504,6 @@ class RequirementsSettings:
             self.enemy_requirements["GIANT_GOPONGA_FLOWER"] = OR(BOWWOW, HOOKSHOT, MAGIC_ROD, BOOMERANG, COUNT(SWORD, 2)) # L2 sword spins kill goponga flowers
             self.enemy_requirements["DESERT_LANMOLA"] = self.attack_hookshot # use bomb to kill lanmola
             self.enemy_requirements["SHADOW_LANMOLA"] = self.attack_hookshot # use bomb to kill shadow lanmola
-            self.enemy_requirements["BOMBER"] = OR(SWORD, BOMB, BOW, MAGIC_ROD, BOOMERANG, MAGIC_POWDER) # use bomb to kill bomber
             self.enemy_requirements["GHINI"] = self.attack_hookshot # use bomb to kill ghini
             self.enemy_requirements["GIANT_GHINI"] = self.attack_hookshot # use bomb to kill ghini
             self.enemy_requirements["WINGED_BONE_PUTTER"] = OR(SWORD, BOMB, BOW, MAGIC_ROD, BOOMERANG, MAGIC_POWDER) # use bomb to kill bone putter

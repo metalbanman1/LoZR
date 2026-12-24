@@ -85,6 +85,9 @@ PotPick:
     ld   [$DE04], a
     call $0BD7                  ; PotTake
     pop  bc
+    ld   a, h
+    and  a
+    ret  z                      ; (it was taken already: two of it lay there)
     call GiveItemFromChest
     jp   ItemMessage
 #ENDIF
