@@ -11,16 +11,10 @@ def fixGoldenLeaf(rom):
         rst  8
     """), fill_nop=True)
     rom.patch(3, 0x2018, None, ASM("""
-        ld   a, $06 ; giveItemMultiworld
-        rst  8
         jp   $602F
     """))
     rom.patch(3, 0x2037, None, ASM("""
-#IF ITEM_DIALOGS
-        ld   a, $0a ; showMessageMultiworld
-#ELSE
-        ld   a, $18 ; ItemMessageDungeonItem
-#ENDIF
+        ld   a, $45 ; GiveItemTakenUp
         rst  8
         jp   $604B
     """))

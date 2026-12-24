@@ -13,14 +13,12 @@ def fixSeashell(rom):
     # Call our special handlers for messages and pickup
     # (the item first: messages tell what it did, as the wallet's or a rupoor's)
     rom.patch(0x03, 0x2368, 0x237C, ASM("""
-        ld   a, $06  ; giveItemMultiworld
+        ld   a, $45  ; GiveItemTakenUp
         rst  8
-#IF ITEM_DIALOGS
-        ld   a, $0A  ; showMessageMultiworld
-#ELSE
-        ld   a, $18  ; ItemMessageDungeonItem
+#IF MYSTERY_ITEMS
+        ld   a, $44  ; MysteryReveal
+        rst  8
 #ENDIF
-        rst  8
         call $512A
         ret
     """), fill_nop=True)

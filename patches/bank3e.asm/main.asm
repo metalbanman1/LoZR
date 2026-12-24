@@ -72,6 +72,8 @@ MainJumpTable:
         dw   EnemyTurned                          ; 41 (an enemy that turns into a fairy)
         dw   RupeesNow                            ; 42 (patches/rupees.py instantCount: 02:6212)
         dw   RoomDrawn                            ; 43 (patches/freecamera.py: a room's picture was loaded, 00:30EC)
+        dw   MysteryReveal                        ; 44 (chest.asm: what Link picked up)
+        dw   GiveItemTakenUp                      ; 45 (chest.asm: the item and its text, if it is worth one)
 
 SolvedJingle:
         ; MarkTriggerAsResolved (00:0C71): the puzzle solved jingle, or not (solvedjingle.asm, in its own bank)

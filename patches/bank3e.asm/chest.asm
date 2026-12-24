@@ -1,4 +1,30 @@
 RenderChestItem:
+#IF MYSTERY_ITEMS
+    ; Mystery items (patches/mystery.py): a "?" until Link has it. What comes out of a chest is his; the shop's are to see
+    ldh  a, [$FFEB] ; hActiveEntityType
+    cp   $07 ; ENTITY_CHEST_WITH_ITEM
+    jr   z, .known
+    cp   $4D ; ENTITY_SHOP_OWNER
+    jr   z, .known
+    call HeldUp
+    jr   nc, .mystery
+    ldh  a, [$FFF1]
+    cp   $67 ; TRAP_DAMAGE: a trap in his hands (a rupoor as it is: black)
+    jr   nz, DrawItem
+.mystery:
+    ldh  a, [$FFF1]
+    push af
+    xor  a
+    ldh  [$FFF1], a
+    ld   de, MysterySprite
+    push bc
+    call $3C77 ; RenderActiveEntitySprite
+    pop  bc
+    pop  af
+    ldh  [$FFF1], a
+    ret
+.known:
+#ENDIF
 #IF TRAPS
     ; Traps look like an item Link does not own yet, or a refill once he has them all (patches/traps.py TrapLooks picks
     ; them, one for each room & 7). A rupoor out of a chest shows as what it is: black
@@ -9,11 +35,11 @@ RenderChestItem:
     jr   z, .rupoor
     sub  $77
     cp   $08
-    jr   nc, .draw
+    jr   nc, DrawItem
 .rupoor:
     ldh  a, [$FFEB] ; hActiveEntityType
     cp   $07 ; ENTITY_CHEST_WITH_ITEM
-    jr   z, .draw
+    jr   z, DrawItem
 .trap:
     ldh  a, [$FFF1]
     push af
@@ -25,12 +51,12 @@ RenderChestItem:
     ld   h, HIGH(TRAP_LOOKS)
     ld   a, [hl]
     ldh  [$FFF1], a
-    call .draw
+    call DrawItem
     pop  af
     ldh  [$FFF1], a
     ret
-.draw:
 #ENDIF
+DrawItem: ; as it is
     ldh  a, [$FFF1] ; active sprite
     and  $80
     jr   nz, .renderLargeItem
@@ -68,6 +94,48 @@ RenderChestItem:
     ld   a, $3e
     call $0AD2
     ret
+
+#IF MYSTERY_ITEMS
+HeldUp:
+    ; carry: Link holds what entity bc draws over his head: it is there (6 to 31 pixels over him, 8 to a side), and it counts
+    ; down (picked up from the ground), is a heart piece that is taken, or he is in the pose. Keeps bc
+    ldh  a, [$FF98] ; hLinkPositionX
+    ld   e, a
+    ldh  a, [$FFEE] ; hActiveEntityPosX
+    sub  e
+    add  a, $08
+    cp   $11
+    ret  nc
+    ldh  a, [$FFEC] ; hActiveEntityVisualPosY
+    ld   e, a
+    ldh  a, [$FFA2] ; hLinkPositionZ
+    ld   d, a
+    ldh  a, [$FF99] ; hLinkPositionY
+    sub  d
+    sub  e
+    sub  $06
+    cp   $1A
+    ret  nc
+    ldh  a, [$FF9D] ; hLinkAnimationState
+    cp   $6C ; LINK_ANIMATION_STATE_GOT_ITEM
+    scf
+    ret  z
+    ld   hl, $C2E0 ; its countdown
+    ldh  a, [$FFEB]
+    cp   $35 ; ENTITY_HEART_PIECE
+    jr   nz, .taken
+    ld   hl, $C290 ; its state
+.taken:
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    ret  z
+    scf
+    ret
+
+MysterySprite:
+    db   MYSTERY_TILE, MYSTERY_ATTR
+#ENDIF
 
 GiveItemFromChest:
     call IncreaseCheckCounter
@@ -1188,7 +1256,194 @@ ItemMessageTable:
     db $C9, $C9, $C9, $C9, $C9, $C9, $B8, $44, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
     db $C9, $C9, $C9, $C9, $9D
 
+SmallItem:
+    ; Item a, not given yet: carry: too small a thing for a text: rupees up to 100, rupoors up to 50, arrows, and bombs and
+    ; powder when he has some already. Keeps bc
+    ld   e, $0C
+    cp   $09 ; powder
+    jr   z, .owned
+    ld   e, $02
+    cp   $0A ; bombs
+    jr   z, .owned
+    ld   d, a
+    ld   hl, .small
+.item:
+    ld   a, [hl+]
+    and  a
+    ret  z
+    cp   d
+    jr   nz, .item
+    scf
+    ret
+.owned:
+    ld   hl, $DB00 ; the inventory
+    ld   d, $10
+.slot:
+    ld   a, [hl+]
+    cp   e
+    scf
+    ret  z
+    dec  d
+    jr   nz, .slot
+    and  a
+    ret
+.small:
+    db   $1B, $1C, $1D, $73, $74 ; 50, 20, 100, 1 and 5 rupees
+    db   $68, $77, $78, $79 ; rupoors: 50, 1, 5, 20
+    db   $82, $83, $00 ; arrows
+
+GiveItemTakenUp:
+    ; rst 8 $45, a spot on the ground (patches/heartPiece.py, seashell.py, goldenLeaf.py, health.py): the item, and its text
+    ; unless it is small. No text: entity bc is done (l = 1). Keeps bc
+    ldh  a, [$FFF1]
+    call SmallItem
+    push af
+    call GiveItemFromChest
+    pop  af
+    jr   c, .done
+#IF ITEM_DIALOGS
+    call ItemMessage
+#ELSE
+    ; the full message underwater (rooms $078 and $1F2), else for dungeon items only
+    ldh  a, [$FFF6]
+    cp   $78
+    jr   z, .full
+    cp   $F2
+    jr   z, .full
+    call ItemMessageDungeonItem
+    jr   .said
+.full:
+    call ItemMessage
+.said:
+#ENDIF
+    ld   a, [$C19F] ; wDialogState
+    and  a
+    jr   z, .done
+    ld   l, $00
+    ret
+.done:
+    ld   hl, $C280
+    add  hl, bc
+    ld   [hl], b
+    call ItemPicked
+    ld   l, $01
+    ret
+
+ItemPicked:
+    ; Entity bc, an item of the ground, was picked up and is gone: with mystery items it shows what it was, and a rupoor
+    ; always does. Keeps bc
+#IF MYSTERY_ITEMS
+    jr   MysteryReveal
+#ELSE
+    ldh  a, [$FFF1]
+    cp   $68
+    jr   z, MysteryReveal
+    sub  $77
+    cp   $08
+    ret  nc
+#ENDIF
+MysteryReveal:
+    ; rst 8 $44: what entity bc was shows over Link's head for a moment (MysteryShown, he goes on); an earlier one that still
+    ; does goes. Keeps bc
+    ld   e, $0F
+    ld   d, b
+.other:
+    ld   hl, $C2C0 ; wEntitiesPrivateState2: $80 one that shows (else 1: its item is set)
+    add  hl, de
+    bit  7, [hl]
+    jr   z, .next
+    ld   hl, $C3A0
+    add  hl, de
+    ld   a, [hl]
+    cp   $30 ; ENTITY_KEY_DROP_POINT
+    jr   nz, .next
+    ld   hl, $C280
+    add  hl, de
+    ld   [hl], b
+.next:
+    dec  e
+    bit  7, e
+    jr   z, .other
+    ld   hl, $C280
+    add  hl, bc
+    ld   [hl], $05 ; active again
+    ld   hl, $C3A0
+    add  hl, bc
+    ld   [hl], $30 ; ENTITY_KEY_DROP_POINT
+    ld   hl, $C2C0
+    add  hl, bc
+    ld   [hl], $80
+    ld   hl, $C2E0 ; its countdown
+    add  hl, bc
+    ld   [hl], 45
+    ld   hl, $C2B0 ; (no check any more: patches/pots.py)
+    add  hl, bc
+    ld   [hl], b
+    ld   hl, $C290 ; (patches/freecamera.py KeepItem)
+    add  hl, bc
+    ld   [hl], b
+    ret
+
+MysteryShown:
+    ld   hl, $C2E0
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    jr   nz, .shows
+    ld   hl, $C280
+    add  hl, bc
+    ld   [hl], b
+    ld   l, $FF
+    ret
+.shows:
+    ; 12 pixels over Link, then up to 20
+    ld   d, a
+    ld   a, 45
+    sub  d
+    cp   $08
+    jr   c, .rises
+    ld   a, $08
+.rises:
+    add  a, $0C
+    ld   d, a
+    ldh  a, [$FF98] ; hLinkPositionX
+    ldh  [$FFEE], a ; hActiveEntityPosX
+    ld   hl, $C200
+    add  hl, bc
+    ld   [hl], a
+    ldh  a, [$FF99] ; hLinkPositionY
+    sub  d
+    ldh  [$FFEF], a ; hActiveEntityPosY
+    ld   hl, $C210
+    add  hl, bc
+    ld   [hl], a
+    ld   d, a
+    ldh  a, [$FFA2] ; hLinkPositionZ
+    ld   hl, $C310
+    add  hl, bc
+    ld   [hl], a
+    ld   e, a
+    ld   a, d
+    sub  e
+    ldh  [$FFEC], a ; hActiveEntityVisualPosY
+#IF MYSTERY_ITEMS
+    call RenderChestItem
+#ELSE
+    call DrawItem
+#ENDIF
+    ld   l, $FF
+    ret
+
 RenderDroppedKey:
+    ; out: l = $FF: that was all of it (patches/droppedKey.py)
+    ld   hl, $C2C0
+    add  hl, bc
+    bit  7, [hl]
+    jr   nz, MysteryShown
+    call .key
+    ld   l, $00
+    ret
+.key:
     ;TODO: See EntityInitKeyDropPoint for a few special cases to unload.
 
     ; In a side view room things fall by their Y: a height (wEntitiesPosZTable: a hop out of an enemy) never comes down,

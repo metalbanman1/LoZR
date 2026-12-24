@@ -146,6 +146,8 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description="Blue mail doubles your hearts instead of halving damage. The acorn adds gold hearts until they're used up. Both mails combine into purple mail."),
             Setting('goldenleaves', 'Items', '_g', '1 golden leaf', default=False,
                 description='Only need 1 golden leaf for Richard.'),
+            Setting('mysteryitems', 'Items', '_Q', 'Mystery items', default=False,
+                description='Items on the ground show as a "?" until you pick them up. Shops and chests stay as they are.'),
             Setting('traps', 'Items', '_t', 'Traps', options=[('', '', 'Off'), ('few', 'f', 'Few'), ('many', 'm', 'Many')], default='',
                 description="""Some junk items become traps disguised as real items.
 [Few] 10% of the junk.

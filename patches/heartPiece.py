@@ -12,27 +12,11 @@ def fixHeartPiece(rom):
         ld a, $05
         rst 8
         
-        ; Handle item effect
-        ld a, $06 ; giveItemMultiworld
+        ; The item, and its message unless it is a small thing (no message: that was it)
+        ld a, $45 ; GiveItemTakenUp
         rst 8
-#IF ITEM_DIALOGS
-        ;Show message
-        ld a, $0A ; showMessageMultiworld
-        rst 8
-#ELSE
-        ; Underwater checks (rooms 0x078 and 0x1F2): full message, otherwise dungeon items only
-        ldh  a, [hMapRoom]
-        cp   $78
-        jr   z, hpFullMessage
-        cp   $F2
-        jr   z, hpFullMessage
-        ld   a, $18 ; ItemMessageDungeonItem
-        jr   hpShowMessage
-hpFullMessage:
-        ld   a, $0A
-hpShowMessage:
-        rst  8
-#ENDIF
+        dec l
+        jp z, $512A ; mark room as done
 
         ; Switch to state 5
         ld hl, wEntitiesStateTable

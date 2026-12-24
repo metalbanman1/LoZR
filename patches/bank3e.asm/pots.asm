@@ -65,6 +65,9 @@ PotLift:
 ; rst 8 $2A, picking up a dropped key (patches/droppedKey.py): a pot's item (bit 7 of wEntitiesPrivateState1, the
 ; index there and in wEntitiesPrivateState4) is taken now; else the item for the room, as before
 PotPick:
+    call .pick
+    jp   ItemPicked
+.pick:
     ld   hl, $C2B0
     add  hl, bc
     ld   a, [hl]
@@ -87,12 +90,21 @@ PotPick:
     pop  bc
     ld   a, h
     and  a
-    ret  z                      ; (it was taken already: two of it lay there)
-    call GiveItemFromChest
-    jp   ItemMessage
+    jr   nz, .room
+    pop  hl                     ; (it was taken already: two of it lay there)
+    ret
 #ENDIF
 .room:
+    ldh  a, [$FFF1]
+    call SmallItem
+    push af
     call GiveItemFromChest
+    pop  af
+    ret  c                      ; (rupees, arrows...: no text)
+    ld   hl, $C2B0
+    add  hl, bc
+    bit  7, [hl]
+    jp   nz, ItemMessage        ; a pot's
 #IF ITEM_DIALOGS
     ldh  a, [$FFF1]
     cp   $1A                    ; (a small key: no message)

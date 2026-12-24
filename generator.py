@@ -13,6 +13,7 @@ import patches.chestcolors
 import patches.spotcolors
 import patches.enemydrops
 import patches.traps
+import patches.mystery
 import patches.bootsbreak
 import patches.pausescreen
 import patches.bosssouls
@@ -113,6 +114,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.wallets.setConstants(settings)
     patches.rupees.setConstants()
     patches.traps.setConstants(settings)
+    patches.mystery.setConstants(settings)
     patches.hearts.setConstants(settings)
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
@@ -451,12 +453,15 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     if settings.traps:
         patches.traps.addTraps(rom, settings)
         patches.traps.addTrapLooks(rom, item_list, seed)
+    if settings.mysteryitems:
+        patches.mystery.addMysteryItems(rom)
     if settings.bootsbreak:
         patches.bootsbreak.addBootsBreak(rom)
     if settings.layeredhearts:
         patches.hearts.addLayeredHearts(rom)
     if logic.world_setup.enemies:  # (after the enemizer: it finds each enemy by its tile)
-        patches.enemydrops.addEnemyDrops(rom, logic.world_setup.enemies, settings.enemycolor, settings.enemymarker, bool(settings.traps))
+        marker = "question" if settings.mysteryitems and settings.enemymarker == "item" else settings.enemymarker
+        patches.enemydrops.addEnemyDrops(rom, logic.world_setup.enemies, settings.enemycolor, marker, bool(settings.traps))
     if logic.world_setup.pots or logic.world_setup.enemies:
         patches.lostchecks.addLostChecks(rom, bool(logic.world_setup.enemies), settings.freecamera)
     if args.doubletrouble:
