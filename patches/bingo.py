@@ -689,7 +689,7 @@ def trapKinds(options):
         return []
     import patches.traps
     names = ("damage", "freeze", "invert", "ambush", "lock")
-    kinds = [names[kind] for kind in patches.traps.harmKinds(options) or [patches.traps.DAMAGE_KIND]]
+    kinds = [names[kind] for kind in patches.traps.harmKinds(options)]
     return kinds + (["rupoor"] if options.traprupoor != "off" else [])
 
 
@@ -784,7 +784,7 @@ LOZR_GOALS = [
     Goal("Have 5 or less Heart Containers", checkMemoryLessEqual("$DB5B", "5"), TileInfo(0xAA, flipH=True),
          group="Health", when=lambda options: options.hpmode == "inverted"),
     Goal("Set off 5 traps", checkMemoryEqualGreater(TRAP_COUNT, "5"), ArtTiles("traps"), group="traps",
-         when=lambda options: bool(options.traps)),
+         when=lambda options: bool(trapKinds(options)) or (options.traps and options.trapminus)),
     Goal("Break 5 walls with the {PEGASUS_BOOTS}", checkMemoryEqualGreater(WALL_COUNT, "5"), ArtTiles("wall"),
          group="walls", when=lambda options: options.bootsbreak),
     # for every seed

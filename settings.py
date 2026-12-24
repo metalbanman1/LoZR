@@ -172,6 +172,9 @@ Casual may need up to 100 farmed rupees."""),
             Setting('traplock', 'Items', '-l', 'Item lock traps', default=False,
                 visible_if=['traps', 'few', 'many'],
                 description="Link turns gray and can't use items for 15 seconds."),
+            Setting('trapminus', 'Items', '-m', 'Minus drops', default=False,
+                visible_if=['traps', 'few', 'many'],
+                description='Bombs, arrows and powder (1 to 60) or hearts (1 to 3) that you lose instead of get.'),
             Setting('wallets', 'Items', '0', 'Wallets', options=[('', '', 'Off'), ('on', 'o', 'On'), ('nowallet', 'n', 'Start without wallet')], default='',
                 description="""Changes how Link carries rupees. Adds the small, large and tycoon wallets to the game and to the logic, and new rupee counts as drops and chest rewards.
 [On] Start with the small wallet (99 rupees).

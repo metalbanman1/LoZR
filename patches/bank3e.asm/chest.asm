@@ -10,7 +10,7 @@ RenderChestItem:
     jr   nc, .mystery
     ldh  a, [$FFF1]
     cp   $67 ; TRAP_DAMAGE: a trap in his hands (a rupoor as it is: black)
-    jr   nz, DrawItem
+    jp   nz, DrawItem
 .mystery:
     ldh  a, [$FFF1]
     push af
@@ -29,17 +29,19 @@ RenderChestItem:
     ; Traps look like an item Link does not own yet, or a refill once he has them all (patches/traps.py TrapLooks picks
     ; them, one for each room & 7). A rupoor out of a chest shows as what it is: black
     ldh  a, [$FFF1]
+    cp   MINUS_FIRST
+    jr   nc, .minus
     cp   $67 ; TRAP_DAMAGE
     jr   z, .trap
     cp   $68 ; the rupoors: $68, $77-$7E
     jr   z, .rupoor
     sub  $77
     cp   $08
-    jr   nc, DrawItem
+    jp   nc, DrawItem
 .rupoor:
     ldh  a, [$FFEB] ; hActiveEntityType
     cp   $07 ; ENTITY_CHEST_WITH_ITEM
-    jr   z, DrawItem
+    jp   z, DrawItem
 .trap:
     ldh  a, [$FFF1]
     push af
@@ -55,8 +57,99 @@ RenderChestItem:
     pop  af
     ldh  [$FFF1], a
     ret
+.minus:
+    ; A minus drop looks like what it takes, until it is out of its chest or over Link's head
+    ldh  a, [$FFEB] ; hActiveEntityType
+    cp   $07 ; ENTITY_CHEST_WITH_ITEM
+    jr   z, DrawMinus
+    call HeldUp
+    jr   nc, MinusLook
+
+DrawMinus:
+    ; what it takes, and how many next to it: "-30" (TrapNumber, patches/traps.py, has the number's sprite tiles ready)
+    call TrapNumberFar
+    ld   hl, $C340 ; wEntitiesPhysicsFlagsTable: 2 sprites each time
+    add  hl, bc
+    ld   a, [hl]
+    push af
+    and  $F0
+    or   $02
+    ld   [hl], a
+    ldh  a, [$FFEE] ; hActiveEntityPosX
+    push af
+    sub  $08
+    ldh  [$FFEE], a
+    call MinusLook
+    pop  af
+    push af
+    add  a, $08
+    ldh  [$FFEE], a
+    ldh  a, [$FFF1]
+    push af
+    xor  a
+    ldh  [$FFF1], a
+    ld   de, MinusNumberSprites
+    push bc
+    call $3BC0 ; RenderActiveEntitySpritePair
+    pop  bc
+    pop  af
+    ldh  [$FFF1], a
+    pop  af
+    ldh  [$FFEE], a
+    pop  af
+    ld   hl, $C340
+    add  hl, bc
+    ld   [hl], a
+    ret
+
+MinusLook:
+    ldh  a, [$FFF1]
+    push af
+    sub  MINUS_FIRST
+    ld   e, $0A ; bombs
+    cp   9
+    jr   c, .item
+    ld   e, $82 ; arrows
+    cp   18
+    jr   c, .item
+    ld   e, $09 ; powder
+    cp   27
+    jr   c, .item
+    ; a heart: as bushes and enemies drop them, or out of a chest; elsewhere a heart piece
+    ld   e, $80
+    ldh  a, [$FFEB]
+    cp   $07 ; ENTITY_CHEST_WITH_ITEM
+    jr   z, .heart
+    cp   $30 ; ENTITY_KEY_DROP_POINT
+    jr   nz, .item
+.heart:
+    xor  a
+    ldh  [$FFF1], a
+    ld   de, MinusHeartSprite
+    push bc
+    call $3C77 ; RenderActiveEntitySprite
+    pop  bc
+    jr   .done
+.item:
+    ld   a, e
+    ldh  [$FFF1], a
+    call DrawItem
+.done:
+    pop  af
+    ldh  [$FFF1], a
+    ret
+
+MinusNumberSprites:
+    db   MINUS_TILE, $0A, MINUS_TILE + 2, $0A ; (VRAM bank 1, palette 2: red)
+MinusHeartSprite:
+    db   $A8, $14 ; (03:5D36)
 #ENDIF
 DrawItem: ; as it is
+#IF TRAPS
+    ldh  a, [$FFF1]
+    cp   MINUS_FIRST
+    jr   nc, DrawMinus
+#ENDIF
     ldh  a, [$FFF1] ; active sprite
     and  $80
     jr   nz, .renderLargeItem
@@ -95,7 +188,6 @@ DrawItem: ; as it is
     call $0AD2
     ret
 
-#IF MYSTERY_ITEMS
 HeldUp:
     ; carry: Link holds what entity bc draws over his head: it is there (6 to 31 pixels over him, 8 to a side), and it counts
     ; down (picked up from the ground), is a heart piece that is taken, or he is in the pose. Keeps bc
@@ -133,6 +225,7 @@ HeldUp:
     scf
     ret
 
+#IF MYSTERY_ITEMS
 MysterySprite:
     db   MYSTERY_TILE, MYSTERY_ATTR
 #ENDIF
@@ -141,6 +234,10 @@ GiveItemFromChest:
     call IncreaseCheckCounter
 GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     ldh  a, [$FFF1] ; Load active sprite variant
+#IF TRAPS
+    cp   MINUS_FIRST
+    jp   nc, TrapMinusFar       ; traps.asm: a minus drop
+#ENDIF
 
     rst  0 ; JUMP TABLE
     dw ChestPowerBracelet; CHEST_POWER_BRACELET
@@ -1034,6 +1131,9 @@ OpenEagleTower:
     ret
 
 ItemMessage:
+    ldh  a, [$FFF1]
+    cp   MINUS_FIRST
+    jr   nc, MinusMessage
     ; Fill the custom message slot with this item message.
     call BuildItemMessage
     ldh  a, [$FFF1]
@@ -1068,6 +1168,23 @@ ItemMessage:
     jp   z, $2385 ; Opendialog in $000-$0FF range
     ld   a, $ED
     jp   $2385 ; Opendialog in $000-$0FF range
+
+MinusMessage:
+    ; No message on a minus drop. Out of a chest: its number shows 40 frames more (the chest's item, 07:7C93, comes here as
+    ; its counter gets to $26: back by one)
+    ldh  a, [$FFEB] ; hActiveEntityType
+    cp   $07 ; ENTITY_CHEST_WITH_ITEM
+    ret  nz
+    ld   hl, $C2C0 ; wEntitiesPrivateState2
+    add  hl, bc
+    ld   a, [hl]
+    cp   40
+    ret  nc
+    inc  [hl]
+    ld   hl, $C3D0 ; wEntitiesInertiaTable
+    add  hl, bc
+    dec  [hl]
+    ret
 
 ItemSpriteTable:
     db $82, $15        ; CHEST_POWER_BRACELET
@@ -1257,8 +1374,11 @@ ItemMessageTable:
     db $C9, $C9, $C9, $C9, $9D
 
 SmallItem:
-    ; Item a, not given yet: carry: too small a thing for a text: rupees up to 100, rupoors up to 50, arrows, and bombs and
-    ; powder when he has some already. Keeps bc
+    ; Item a, not given yet: carry: too small a thing for a text: rupees up to 100, rupoors up to 50, arrows, minus drops,
+    ; and bombs and powder when he has some already. Keeps bc
+    cp   MINUS_FIRST
+    ccf
+    ret  c
     ld   e, $0C
     cp   $09 ; powder
     jr   z, .owned
@@ -1331,13 +1451,15 @@ GiveItemTakenUp:
 
 ItemPicked:
     ; Entity bc, an item of the ground, was picked up and is gone: with mystery items it shows what it was, and a rupoor
-    ; always does. Keeps bc
+    ; or a minus drop always does. Keeps bc
 #IF MYSTERY_ITEMS
     jr   MysteryReveal
 #ELSE
     ldh  a, [$FFF1]
     cp   $68
     jr   z, MysteryReveal
+    cp   MINUS_FIRST
+    jr   nc, MysteryReveal
     sub  $77
     cp   $08
     ret  nc
@@ -1373,9 +1495,15 @@ MysteryReveal:
     ld   hl, $C2C0
     add  hl, bc
     ld   [hl], $80
+    ldh  a, [$FFF1]
+    cp   MINUS_FIRST ; (a minus drop's number: longer)
+    ld   a, 45
+    jr   c, .time
+    ld   a, 75
+.time:
     ld   hl, $C2E0 ; its countdown
     add  hl, bc
-    ld   [hl], 45
+    ld   [hl], a
     ld   hl, $C2B0 ; (no check any more: patches/pots.py)
     add  hl, bc
     ld   [hl], b
@@ -1398,7 +1526,12 @@ MysteryShown:
 .shows:
     ; 12 pixels over Link, then up to 20
     ld   d, a
+    ldh  a, [$FFF1]
+    cp   MINUS_FIRST
     ld   a, 45
+    jr   c, .time
+    ld   a, 75
+.time:
     sub  d
     cp   $08
     jr   c, .rises
@@ -1565,7 +1698,9 @@ ItemMessageDungeonItem:
     cp   $77 ; the other rupoors
     ret  c
     cp   $7F
-    ret  nc
+    jr   c, .show
+    cp   MINUS_FIRST
+    ret  c
 .show:
     jp   ItemMessage
 

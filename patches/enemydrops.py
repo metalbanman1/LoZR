@@ -1118,6 +1118,8 @@ ItemSprite:
     ; E_TEMP + 2, 3: the sprite of item a, as RenderChestItem draws it; a large item's two: E_TEMP + 2, 3, 6, 7 and
     ; carry
 .item:
+    cp   MINUS_FIRST            ; (a minus drop: as what it takes)
+    jr   nc, .minus
     bit  7, a
     jr   nz, .large
     cp   $72                    ; the wallet: the one it gives
@@ -1151,6 +1153,26 @@ ItemSprite:
     ld   [E_TEMP + 3], a
     and  a                      ; (no carry)
     ret
+.minus:
+    sub  MINUS_FIRST
+    ld   l, $0A                 ; bombs
+    cp   9
+    jr   c, .looks
+    ld   l, $82                 ; arrows
+    cp   18
+    jr   c, .looks
+    ld   l, $09                 ; powder
+    cp   27
+    jr   c, .looks
+    ld   a, $A8                 ; a heart (03:5D36)
+    ld   [E_TEMP + 2], a
+    ld   a, $14
+    ld   [E_TEMP + 3], a
+    and  a
+    ret
+.looks:
+    ld   a, l
+    jr   .item
 .wallet:
     ld   a, [$DB59]             ; wWallet
     and  a

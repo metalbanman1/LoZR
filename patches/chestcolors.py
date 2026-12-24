@@ -48,6 +48,10 @@ def category(item):
         return None
     if item.startswith("KEY") or item.startswith("NIGHTMARE_KEY"):
         return CATEGORY_KEY
+    if item == MINUS_DROP:  # (patches/traps.py rollMinusDrops: one that looks like junk where it has to)
+        return None
+    if item in MINUS_ITEMS:  # (as what it looks like)
+        item = {"BOMBS": BOMB, "ARROWS": ARROWS_10, "POWDER": MAGIC_POWDER, "HEARTS": HEART_PIECE}[MINUS_ITEMS[item][0]]
     if item in JUNK or item.startswith(("MAP", "COMPASS", "STONE_BEAK")):
         return None
     return CATEGORY_MAJOR  # important items, and traps (they pretend to be important)

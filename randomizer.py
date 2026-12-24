@@ -16,6 +16,7 @@ import generator
 import spoilerLog
 import itempool
 import mapgen
+import patches.traps
 from plan import Plan
 import worldSetup
 from settings import Settings
@@ -93,6 +94,7 @@ class Randomizer:
             if count > 0:
                 item_placer.addItem(item, count)
         item_placer.run(self.rnd)
+        patches.traps.rollMinusDrops(self.__logic.iteminfo_list, settings, self.rnd)
 
         if args.input_filename != "SKIP_ROM_GENERATION":
             rom = generator.generateRom(args, settings, self.seed, self.__logic, rnd=self.rnd)

@@ -1,6 +1,6 @@
 import typing
 from checkMetadata import checkMetadataTable
-from .items import RUPOORS
+from .items import RUPOORS, MINUS_DROP
 
 
 class ItemInfo:
@@ -59,6 +59,8 @@ class ItemInfo:
         # Traps can go wherever junk can (not in shops)
         if "GEL" in self.OPTIONS and type(self).__name__ != "ShopItem":
             self.OPTIONS += ["TRAP_DAMAGE"] + list(RUPOORS)
+            if getattr(options, "trapminus", False):
+                self.OPTIONS += [MINUS_DROP]
             if getattr(options, "bosssouls", False):
                 self.OPTIONS += ["BOSS_SOUL%d" % (n + 1) for n in range(8)]
             if getattr(options, "goal", None) == "triforce" or (getattr(options, "goal", None) == "mix" and getattr(options, "mix_triforce", False)):
