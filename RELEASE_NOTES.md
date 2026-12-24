@@ -1,15 +1,6 @@
-**New in v0.17**
-- Free camera in every side-scrolling room
-- Carry pots, bushes, rocks and cuccos from room to room
-- Enemies, shots and dropped items no longer vanish at room lines
-- Rupees count up and down instantly
+**New in v0.17.1**
+- The view stays put when you open or close the menu, map or save screen
+- Blue and gold hearts fade with the rest of the screen
 
 **Fixed**
-- Checks lost when an item or enemy fell into a pit, water or lava
-- Checks on the ground vanishing after opening the menu or map
-- Crash when hitting sparks with the boomerang or powder
-- Enemy insanity seeds that couldn't be finished
-- Half speed without Layered hearts, and slowdown in Mabe Village
-- Opened chests showing up closed
-- Bushes with the wrong colors
-- Boots in side-scrolling rooms
+- Sword beams flying forever in Link's house, and in other houses and caves
