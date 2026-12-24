@@ -1,15 +1,15 @@
-**New in v0.16**
-- Free camera in Tail Cave, and smoother everywhere else
-- New rupee colors
-- Smarter trap disguises and a rupoor message
-- Cleaner pause screen
-- Warning when settings won't generate
-- Bingo on more overworlds
-- Faster Manbo's Mambo warp
+**New in v0.17**
+- Free camera in every side-scrolling room
+- Carry pots, bushes, rocks and cuccos from room to room
+- Enemies, shots and dropped items no longer vanish at room lines
+- Rupees count up and down instantly
 
 **Fixed**
-- Lots of camera, room transition and enemy bugs
-- Color and graphics glitches
-- Wrong trap messages and repeating sounds
-- Egg maze
-- Many settings combos that failed to generate
+- Checks lost when an item or enemy fell into a pit, water or lava
+- Checks on the ground vanishing after opening the menu or map
+- Crash when hitting sparks with the boomerang or powder
+- Enemy insanity seeds that couldn't be finished
+- Half speed without Layered hearts, and slowdown in Mabe Village
+- Opened chests showing up closed
+- Bushes with the wrong colors
+- Boots in side-scrolling rooms
