@@ -18,6 +18,11 @@ FarBank:
         ld   a, e
         jp   $3FF5
 
+NumberOfFar:                    ; chest.asm: does the item in $FFF1 count (l: 0 no, 1 it takes, 2 it gives)? patches/pickups.py
+        ld   hl, $4000
+        ld   a, PICKUP_BANK
+        jr   FarBank
+
 MazeSolved:
         ; 18:62D3, in place of its jingle: the jingle, and bit 7 of the bingo goals' event flags (patches/bingo.py)
         ld   a, $02             ; JINGLE_PUZZLE_SOLVED

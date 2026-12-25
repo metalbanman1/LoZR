@@ -9,14 +9,14 @@
 # them all: TrapLooks picks the items (TRAP_LOOKS, one for each room & 7) as he comes into a room, from the lists of
 # trapLooks. A rupoor out of a chest shows black (chest.asm RenderChestItem).
 # The minus drops (MINUS_*: locations/items.py) look like the bombs, arrows, powder or heart they take (TrapMinus); once Link
-# has one, it shows over his head with its number (chest.asm DrawMinus), instead of a text.
+# has one, it shows over his head with its number (chest.asm DrawCounted, patches/pickups.py), instead of a text.
 import binascii
 import random
 from assembler import ASM
 from patches import banks
 import assembler
 import patches.freecamera
-from locations.constants import CHEST_ITEMS, INVENTORY_MAP, MINUS_FIRST
+from locations.constants import CHEST_ITEMS, INVENTORY_MAP
 from locations.items import *
 
 TRAP_BANK = banks.TRAPS
@@ -27,10 +27,6 @@ LOOKS = 0x7E00           # 8 lists of 16: inventory ids (LOOK_FLIPPERS: the flip
 LOOK_ITEMS = 0x7E80      # the chest item of each inventory id
 TRAP_LOOKS = 0xB918      # SRAM: the chest items the traps look like now, by room & 7
 RUPOORS_AT = 0x7F40      # the rupoors' amounts (2 bytes each), as RUPEE_STEPS: chest item $68 is the 50, $77-$7E the others
-
-NUMBERS = 0x7A00         # the minus drops' numbers, "-1" to "-60": 16x16 each, 4 sprite tiles
-NUMBER_VALUES = (1, 3, 5, 10, 20, 30, 40, 50, 60, 2)
-MINUS_TILE = 0x4E        # the sprite tiles they show in (4E-51 in VRAM bank 1: free in every build, patches/bank3f.py)
 
 LEVELS = {"off": 0, "easy": 1, "medium": 2, "hard": 3, "insane": 4, "random": 5}
 DAMAGE_KIND, FREEZE_KIND, INVERT_KIND, AMBUSH_KIND, LOCK_KIND = range(5)
@@ -78,8 +74,6 @@ def setConstants(settings):
     assembler.const("TRAPS", 1 if settings.traps else 0)
     assembler.const("TRAP_BANK", TRAP_BANK)
     assembler.const("TRAP_LOOKS", TRAP_LOOKS)
-    assembler.const("MINUS_FIRST", MINUS_FIRST)
-    assembler.const("MINUS_TILE", MINUS_TILE)
 
 
 # What a trap can look like: the items to own, and what Link picks up all the time
@@ -108,32 +102,6 @@ def addTrapLooks(rom, item_list, seed):
         bank[LOOK_ITEMS - 0x4000 + index] = CHEST_ITEMS[item]
 
 
-DIGITS = {"-": ("   ", "   ", "   ", "111", "   ", "   ", "   "),
-          "0": (" 11 ", "1  1", "1  1", "1  1", "1  1", "1  1", " 11 "), "1": ("  1 ", " 11 ", "  1 ", "  1 ", "  1 ", "  1 ", " 111"),
-          "2": (" 11 ", "1  1", "   1", "  1 ", " 1  ", "1   ", "1111"), "3": ("111 ", "   1", "   1", " 11 ", "   1", "   1", "111 "),
-          "4": ("1  1", "1  1", "1  1", "1111", "   1", "   1", "   1"), "5": ("1111", "1   ", "111 ", "   1", "   1", "1  1", " 11 "),
-          "6": (" 11 ", "1   ", "1   ", "111 ", "1  1", "1  1", " 11 ")}
-
-
-def numberTiles(value):
-    """ "-30": red with a black outline (sprite palette 2), 16x16, as the tiles of its two sprites"""
-    from patches.enemydrops import _tileData
-    grid = [[" "] * 16 for _ in range(16)]
-    x = 1
-    for ch in "-%d" % value:
-        for y, row in enumerate(DIGITS[ch]):
-            for dx, c in enumerate(row):
-                if c != " ":
-                    grid[5 + y][x + dx] = "2"
-        x += len(DIGITS[ch][0]) + 1
-    for y in range(16):
-        for x in range(16):
-            if grid[y][x] == " " and any(0 <= y + dy < 16 and 0 <= x + dx < 16 and grid[y + dy][x + dx] == "2"
-                                         for dy in (-1, 0, 1) for dx in (-1, 0, 1)):
-                grid[y][x] = "1"
-    return b"".join(bytes(_tileData(["".join(row[left:left + 8]) for row in grid], " 123")) for left in (0, 8))
-
-
 def _color(r, g, b):
     v = r | g << 5 | b << 10
     return bytes([v & 0xFF, v >> 8])
@@ -150,7 +118,6 @@ def addTraps(rom, settings):
     jp   TrapFrame              ; $4009
     jp   RupoorMessage          ; $400C
     jp   TrapMinus              ; $400F
-    jp   TrapNumber             ; $4012
 
 T_FREEZE := $B900               ; SRAM: the freeze's time left (8 frames a tick)
 T_INVERT := $B901               ; the inverted controls'
@@ -159,7 +126,6 @@ T_SUB := $B903                  ; frames to the next tick
 T_RATE := $B904                 ; the freeze's drain (health units a tick)
 T_PAL := $B905                  ; the palette borrowed for Link's tint (0: none)
 T_TAKEN := $B906                ; (2 bytes) what the last rupoor took
-T_NUMBER := $B908               ; the minus drop's number in the sprite tiles (NUMBERS + 1; 0: none)
 T_PREV := $B910                 ; the buttons held last frame
 T_SIGN := $B911                 ; $A8 once these are set up
 T_LOOKROOM := $B912             ; the room T_LOOKS was picked in
@@ -423,64 +389,6 @@ TrapMinus:
 .amounts:
     db   $01, $03, $05, $10, $20, $30, $40, $50, $60
 
-TrapNumber:
-    ; the number of the minus drop that shows (hActiveEntitySpriteVariant), into its sprite tiles unless it is there already
-    push bc
-    call TrapInit
-    ldh  a, [$FFF1]
-    sub  MINUS_FIRST
-    ld   b, 3
-.kind:
-    cp   9
-    jr   c, .image
-    sub  9
-    dec  b
-    jr   nz, .kind
-    and  a                      ; hearts: 1, 2, 3
-    jr   z, .image
-    dec  a
-    ld   a, 9
-    jr   z, .image
-    ld   a, 1
-.image:
-    inc  a
-    ld   hl, T_NUMBER
-    cp   [hl]
-    jr   z, .done
-    ld   [hl], a
-    dec  a
-    ld   l, $00                 ; (64 bytes each)
-    srl  a
-    rr   l
-    srl  a
-    rr   l
-    add  a, HIGH(NUMBERS_)
-    ld   h, a
-    ld   de, $8000 + MINUS_TILE * 16
-    ld   b, 32
-.copy:
-    di
-    ld   a, $01
-    ldh  [$FF4F], a             ; rVBK
-.wait:
-    ldh  a, [$FF41]             ; rSTAT: not while the LCD reads the VRAM
-    and  $02
-    jr   nz, .wait
-    ld   a, [hl+]
-    ld   [de], a
-    inc  de
-    ld   a, [hl+]
-    ld   [de], a
-    inc  de
-    xor  a
-    ldh  [$FF4F], a
-    ei
-    dec  b
-    jr   nz, .copy
-.done:
-    pop  bc
-    ret
-
 RupoorMessage:
     ; the message of the rupoor just found (ItemMessage: an item's message comes after it is given), into wCustomMessage,
     ; in lines of 16: "You're now 1234", "rupees poorer!", "...yay?"
@@ -625,8 +533,6 @@ TrapJoypad:
     call TrapInit
     ld   a, $FF
     ld   [T_LOOKS], a
-    xor  a                      ; (the VRAM is new: patches/bank3f.py)
-    ld   [T_NUMBER], a
     ret
 .world:
     call TrapInit
@@ -1031,11 +937,9 @@ PalBit:
 .done:
     pop  bc
     ret
-    """.replace("NUMBERS_", "$%04X" % NUMBERS).replace("RUPOORS_", "$%04X" % RUPOORS_AT).replace("LOOK_ITEMS_", "$%04X" % LOOK_ITEMS).replace("LOOKS_", "$%04X" % LOOKS).replace("ICE_", "$%04X" % ICE).replace("GRAY_", "$%04X" % GRAY), 0x4000))
-    assert len(code) < NUMBERS - 0x4000, hex(len(code))
+    """.replace("RUPOORS_", "$%04X" % RUPOORS_AT).replace("LOOK_ITEMS_", "$%04X" % LOOK_ITEMS).replace("LOOKS_", "$%04X" % LOOKS).replace("ICE_", "$%04X" % ICE).replace("GRAY_", "$%04X" % GRAY), 0x4000))
+    assert len(code) < LOOKS - 0x4000, hex(len(code))
     bank[0:len(code)] = code
-    numbers = b"".join(numberTiles(value) for value in NUMBER_VALUES)
-    bank[NUMBERS - 0x4000:NUMBERS - 0x4000 + len(numbers)] = numbers
 
     linkpal = int(settings.linkspalette) if int(settings.linkspalette) >= 0 else 0xFF  # (aesthetics.forceLinksPalette)
     kinds = harmKinds(settings)

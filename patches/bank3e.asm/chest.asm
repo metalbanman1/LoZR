@@ -61,46 +61,9 @@ RenderChestItem:
     ; A minus drop looks like what it takes, until it is out of its chest or over Link's head
     ldh  a, [$FFEB] ; hActiveEntityType
     cp   $07 ; ENTITY_CHEST_WITH_ITEM
-    jr   z, DrawMinus
+    jp   z, DrawCounted
     call HeldUp
-    jr   nc, MinusLook
-
-DrawMinus:
-    ; what it takes, and how many next to it: "-30" (TrapNumber, patches/traps.py, has the number's sprite tiles ready)
-    call TrapNumberFar
-    ld   hl, $C340 ; wEntitiesPhysicsFlagsTable: 2 sprites each time
-    add  hl, bc
-    ld   a, [hl]
-    push af
-    and  $F0
-    or   $02
-    ld   [hl], a
-    ldh  a, [$FFEE] ; hActiveEntityPosX
-    push af
-    sub  $08
-    ldh  [$FFEE], a
-    call MinusLook
-    pop  af
-    push af
-    add  a, $08
-    ldh  [$FFEE], a
-    ldh  a, [$FFF1]
-    push af
-    xor  a
-    ldh  [$FFF1], a
-    ld   de, MinusNumberSprites
-    push bc
-    call $3BC0 ; RenderActiveEntitySpritePair
-    pop  bc
-    pop  af
-    ldh  [$FFF1], a
-    pop  af
-    ldh  [$FFEE], a
-    pop  af
-    ld   hl, $C340
-    add  hl, bc
-    ld   [hl], a
-    ret
+    jp   c, DrawCounted
 
 MinusLook:
     ldh  a, [$FFF1]
@@ -139,8 +102,6 @@ MinusLook:
     ldh  [$FFF1], a
     ret
 
-MinusNumberSprites:
-    db   MINUS_TILE, $0A, MINUS_TILE + 2, $0A ; (VRAM bank 1, palette 2: red)
 MinusHeartSprite:
     db   $A8, $14 ; (03:5D36)
 #ENDIF
@@ -148,8 +109,9 @@ DrawItem: ; as it is
 #IF TRAPS
     ldh  a, [$FFF1]
     cp   MINUS_FIRST
-    jr   nc, DrawMinus
+    jp   nc, DrawCounted
 #ENDIF
+DrawPlain:
     ldh  a, [$FFF1] ; active sprite
     and  $80
     jr   nz, .renderLargeItem
@@ -1450,16 +1412,16 @@ GiveItemTakenUp:
     ret
 
 ItemPicked:
-    ; Entity bc, an item of the ground, was picked up and is gone: with mystery items it shows what it was, and a rupoor
-    ; or a minus drop always does. Keeps bc
+    ; Entity bc, an item of the ground, was picked up and is gone: with mystery items it shows what it was; what counts
+    ; ("+20", "-30") and a rupoor always do. Keeps bc
 #IF MYSTERY_ITEMS
     jr   MysteryReveal
 #ELSE
-    ldh  a, [$FFF1]
-    cp   $68
-    jr   z, MysteryReveal
-    cp   MINUS_FIRST
-    jr   nc, MysteryReveal
+    call NumberOfFar
+    ld   a, l
+    and  a
+    jr   nz, MysteryReveal
+    ldh  a, [$FFF1] ; (a rupoor with a text)
     sub  $77
     cp   $08
     ret  nc
@@ -1495,19 +1457,16 @@ MysteryReveal:
     ld   hl, $C2C0
     add  hl, bc
     ld   [hl], $80
-    ldh  a, [$FFF1]
-    cp   MINUS_FIRST ; (a minus drop's number: longer)
-    ld   a, 45
-    jr   c, .time
-    ld   a, 75
-.time:
     ld   hl, $C2E0 ; its countdown
     add  hl, bc
-    ld   [hl], a
+    ld   [hl], 60
     ld   hl, $C2B0 ; (no check any more: patches/pots.py)
     add  hl, bc
     ld   [hl], b
     ld   hl, $C290 ; (patches/freecamera.py KeepItem)
+    add  hl, bc
+    ld   [hl], b
+    ld   hl, $C420 ; wEntitiesFlashCountdownTable
     add  hl, bc
     ld   [hl], b
     ret
@@ -1524,14 +1483,10 @@ MysteryShown:
     ld   l, $FF
     ret
 .shows:
-    ; 12 pixels over Link, then up to 20
+    ; 12 pixels over Link, then up to 20: it is where he is, that high (its Z), and changes room with him (patches/freecamera.py
+    ; Shows)
     ld   d, a
-    ldh  a, [$FFF1]
-    cp   MINUS_FIRST
-    ld   a, 45
-    jr   c, .time
-    ld   a, 75
-.time:
+    ld   a, 60
     sub  d
     cp   $08
     jr   c, .rises
@@ -1545,34 +1500,97 @@ MysteryShown:
     add  hl, bc
     ld   [hl], a
     ldh  a, [$FF99] ; hLinkPositionY
-    sub  d
     ldh  [$FFEF], a ; hActiveEntityPosY
     ld   hl, $C210
     add  hl, bc
     ld   [hl], a
-    ld   d, a
+    ld   e, a
     ldh  a, [$FFA2] ; hLinkPositionZ
+    add  a, d
     ld   hl, $C310
     add  hl, bc
     ld   [hl], a
-    ld   e, a
-    ld   a, d
-    sub  e
+    ld   d, a
+    ld   a, e
+    sub  d
     ldh  [$FFEC], a ; hActiveEntityVisualPosY
 #IF MYSTERY_ITEMS
-    call RenderChestItem
-#ELSE
-    call DrawItem
+    ldh  a, [$FFF1]
+    cp   $67 ; TRAP_DAMAGE: a "?" still
+    jr   z, .trap
 #ENDIF
+    call DrawCounted
     ld   l, $FF
     ret
+#IF MYSTERY_ITEMS
+.trap:
+    call RenderChestItem
+    ld   l, $FF
+    ret
+#ENDIF
+
+DrawCounted:
+    ; the item, and if it counts how many next to it: "+20" in green, "-30" in red (patches/pickups.py)
+    call NumberOfFar
+    ld   a, l
+    and  a
+    jr   z, .item
+    ld   e, a
+    push de
+    ld   hl, $C340 ; wEntitiesPhysicsFlagsTable: 2 sprites each time
+    add  hl, bc
+    ld   a, [hl]
+    push af
+    and  $F0
+    or   $02
+    ld   [hl], a
+    ldh  a, [$FFEE] ; hActiveEntityPosX
+    push af
+    sub  $08
+    ldh  [$FFEE], a
+    call .item
+    pop  af
+    push af
+    add  a, $08
+    ldh  [$FFEE], a
+    ldh  a, [$FFF1]
+    push af
+    db   $F8, $06 ; ld hl, sp+6: 1 takes, 2 gives
+    ld   a, [hl]
+    dec  a
+    ldh  [$FFF1], a
+    ld   de, NumberSprites
+    push bc
+    call $3BC0 ; RenderActiveEntitySpritePair
+    pop  bc
+    pop  af
+    ldh  [$FFF1], a
+    pop  af
+    ldh  [$FFEE], a
+    pop  af
+    ld   hl, $C340
+    add  hl, bc
+    ld   [hl], a
+    pop  de
+    ret
+.item:
+#IF TRAPS
+    ldh  a, [$FFF1]
+    cp   MINUS_FIRST
+    jp   nc, MinusLook
+#ENDIF
+    jp   DrawPlain
+
+NumberSprites:
+    db   NUMBER_TILE, $0A, NUMBER_TILE + 2, $0A ; (VRAM bank 1) palette 2: red
+    db   NUMBER_TILE, $18, NUMBER_TILE + 2, $18 ; palette 0: green (bit 4: the LoZR core has a brighter one, patches/rupees.py)
 
 RenderDroppedKey:
     ; out: l = $FF: that was all of it (patches/droppedKey.py)
     ld   hl, $C2C0
     add  hl, bc
     bit  7, [hl]
-    jr   nz, MysteryShown
+    jp   nz, MysteryShown
     call .key
     ld   l, $00
     ret

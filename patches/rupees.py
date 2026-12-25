@@ -4,6 +4,7 @@
 import assembler
 from assembler import ASM
 from patches import bank3e
+from patches.pickups import NUMBER_TILE
 
 # Sprite tiles in VRAM bank 1 (patches/bank3f.py loads $3F:6800 there at boot), free in every build. The game's rupee
 # ($2C:0A60) has its left half in color 1, its right half in 2 and the outline in 3
@@ -27,6 +28,10 @@ COLORS = {
 }
 # the color numbers of a tile's left half, right half and outline
 PARTS = {RUPEE_TILE: (2, 3, 1), BLACK_TILE: (3, 1, 2), GAME_TILE: (1, 2, 3), PALE_TILE: (3, 2, 1)}
+# "+20" over Link's head (patches/pickups.py): brighter than his green
+for _part in (NUMBER_TILE, NUMBER_TILE + 2):
+    COLORS[(_part, 0x18)] = ((14, 31, 10), BLACK, BLACK)
+    PARTS[_part] = (2, 3, 1)
 
 
 def setConstants():

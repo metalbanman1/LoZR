@@ -1578,7 +1578,7 @@ def _tileData(rows, colors):
     return out
 
 
-# Tiles there that are written to as the game runs (empty in the sheet): the minus drops' number (patches/traps.py), the button
+# Tiles there that are written to as the game runs (empty in the sheet): the number of what Link picks up (patches/pickups.py), the button
 # labels of the pause screen (patches/controls.asm MarkerTileIds), and F0-FF (map transitions, the wallet's digits...)
 WRITTEN_TILES = {0x4E, 0x4F, 0x50, 0x51, 0x88, 0x89, 0xE6, 0xE7} | set(range(0xF0, 0x100))
 

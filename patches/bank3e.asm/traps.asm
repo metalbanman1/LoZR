@@ -17,9 +17,6 @@ TrapRupoorFar:                  ; chest items $68 and $77-$7E (TrapRupees): a ru
 TrapMinusFar:                   ; chest items from MINUS_FIRST: a minus drop
     ld   a, $0F
     jr   TrapFar
-TrapNumberFar:                  ; DrawMinus (chest.asm): its number's tiles
-    ld   a, $12
-    jr   TrapFar
 RupoorMessageFar:               ; BuildItemMessage (message.asm), items $68 and $77-$7E
     ld   a, $0C
     jr   TrapFar

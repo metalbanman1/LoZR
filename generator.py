@@ -12,6 +12,7 @@ import patches.overworld
 import patches.chestcolors
 import patches.spotcolors
 import patches.enemydrops
+import patches.pickups
 import patches.traps
 import patches.mystery
 import patches.bootsbreak
@@ -114,6 +115,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.wallets.setConstants(settings)
     patches.rupees.setConstants()
     patches.traps.setConstants(settings)
+    patches.pickups.setConstants()
     patches.mystery.setConstants(settings)
     patches.hearts.setConstants(settings)
 
@@ -168,6 +170,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.enemies.fixArmosKnightAsMiniboss(rom)
     patches.enemies.enemyQoL(rom)
     patches.bank3e.addBank3E(rom, seed, settings)
+    patches.pickups.addPickups(rom)
     patches.bank3f.addBank3F(rom)
     patches.rupees.addRupeeColors(rom)
     patches.rupees.instantCount(rom)

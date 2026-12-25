@@ -7789,6 +7789,14 @@ Migrate:
     ret  z
     cp   $07                ; (what Link carries changes room with him: ConvertEntities)
     ret  z
+    push de
+    ld   hl, $C200
+    add  hl, bc
+    ld   d, h
+    ld   e, l
+    call Shows
+    pop  de
+    ret  z
     ld   hl, $C3E0
     add  hl, bc
     ld   a, [hl]
@@ -10187,12 +10195,31 @@ ConvertEntities:
     jp   RestoreRecords
 
 
-; What Link carries (status 7: lifted), in the slots or the pages, at a quick room change: it is the new room's, and
-; over his head where he is now (the game puts it there each frame after drawing it, from where he was then: it would
+; a = the status of the entity de (its place in the first row, X): z: what Link just picked up shows over his head (bank $3E
+; MysteryReveal). Keeps bc, de
+Shows:
+    and  a
+    jr   z, .no
+    ld   hl, $1A0           ; its type: ENTITY_KEY_DROP_POINT
+    add  hl, de
+    ld   a, [hl]
+    cp   $30
+    ret  nz
+    ld   hl, $C0            ; wEntitiesPrivateState2
+    add  hl, de
+    ld   a, [hl]
+    cp   $80
+    ret
+.no:
+    inc  a
+    ret
+
+; What Link carries (status 7: lifted; Shows: what he just picked up), in the slots or the pages, at a quick room change:
+; it is the new room's, and over his head where he is now (the game puts it there each frame after drawing it, from where he was then: it would
 ; trail by the room change's steps). Its sprite sheets stay its old room's (SHEET_ROOM, as Migrate), and it is on no
 ; room's list of killed entities.
 HeldFollow:
-    ld   de, $C200
+    ld   de, $C200          ; (Shows goes by de: the entity's X)
     ld   c, 16
     call .table
     ld   a, PAGE_BANK
@@ -10217,6 +10244,7 @@ HeldFollow:
     add  hl, de
     ld   a, [hl]
     cp   $07
+    call nz, Shows
     call z, .held
     inc  de
     dec  c
