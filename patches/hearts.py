@@ -9,6 +9,7 @@ Hooks: UpdateHealth's tick (02:6342) and LoadHeartsCount (02:6414) go to hearts.
 $32/$33 (bank $3E extra.asm) and FarCall37 (from its bank switch, for bank $36). The STAT interrupt (00:03FC, the world's case) goes to heartsstat.asm in
 WRAM bank 4 at $DC00 through 00:005B (no ROM bank switch: the game switches banks itself while it is on).
 """
+import binascii
 import os
 import assembler
 from assembler import ASM, Assembler
@@ -61,10 +62,17 @@ def addLayeredHearts(rom):
     stat = stat.replace("COPY10", copy(10)).replace("COPY6", copy(6))
     for name, color in (("BLUE_LIGHT", BLUE_LIGHT), ("BLUE_DARK", BLUE_DARK), ("GOLD_LIGHT", GOLD_LIGHT), ("GOLD_DARK", GOLD_DARK)):
         stat = stat.replace(name, _rgb(color))
+    bar = (0x47FF, int(_rgb(BLUE_LIGHT)[1:], 16), int(_rgb(BLUE_DARK)[1:], 16), 0, 0x47FF, int(_rgb(GOLD_LIGHT)[1:], 16), int(_rgb(GOLD_DARK)[1:], 16), 0)
+    stat = stat.replace("HEART_CHANNELS", ", ".join("%d" % (color >> shift & 31) for color in bar for shift in (0, 5, 10)))
     asm = Assembler()
     asm.process(stat, base_address=STAT_ADDR)
     asm.link()
-    image = list(asm.getSections())[0].data
+    image = bytearray(list(asm.getSections())[0].data)
+    # Its first two bytes tell HeartsTick that the code is there: this very code (a save state made with another version
+    # has that one's, whose SAVE is elsewhere: the rooms' colours came out wrong)
+    assert image[:2] == b"\x4C\x5A"
+    sign = binascii.crc32(bytes(image[2:])) & 0xFFFF
+    image[0], image[1] = sign & 0xFF | 0x01, sign >> 8 | 0x01  # (never 0)
     assert len(image) <= STAT_END - STAT_ADDR, "heartsstat.asm: %d bytes" % len(image)
     save = {name: addr for name, addr, _ in asm.getLabels()}["SAVE"]
     # CopyPalettesToVRAM (21:4000, in VBlank, WRAM bank 1 on): its two ends ("xor a / ld [wPaletteDataFlags], a / ret")
@@ -112,6 +120,7 @@ def addLayeredHearts(rom):
         rom.patch(0x21, at, "AFEAD1DDC9", ASM("jp $%04X" % PAL_SAVE), fill_nop=True)
     source = open(os.path.join(os.path.dirname(__file__), "hearts.asm")).read()
     source = source.replace("STAT_BANK", "$%02X" % STAT_BANK).replace("STAT_ADDR", "$%04X" % STAT_ADDR)
+    source = source.replace("STAT_SIGN_LO", "$%02X" % image[0]).replace("STAT_SIGN_HI", "$%02X" % image[1])
     source = source.replace("LINK_PAL_OWN\n", own).replace("PURPLE", _rgb(PURPLE))
     source = source.replace("STAT_IMAGE", "\n".join("    db   " + ", ".join("$%02X" % b for b in image[i:i + 16]) for i in range(0, len(image), 16)))
     asm = Assembler()

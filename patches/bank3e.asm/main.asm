@@ -65,12 +65,152 @@ MainJumpTable:
         dw   PauseLeaf                            ; 3A (patches/pausescreen.py: the golden leaves on the pause screen, 20:5AD1)
         dw   PaletteSnapshotFar                   ; 3B (patches/core.py paletteSnapshots: the menus' copy of the colours)
         dw   TilesToWait                          ; 3C (patches/freecamera.py: the main loop, 00:02F1)
+        dw   SideRun                              ; 3D (patches/core.py sideViewRunning: 02:4371)
+        dw   ShotInView                           ; 3E (patches/freecamera.py: things that fly off the screen)
+        dw   EntityGone                           ; 3F (patches/lostchecks.py: an entity's slot is empty after its turn)
+        dw   EnemyHeir                            ; 40 (an enemy that is a new entity)
+        dw   EnemyTurned                          ; 41 (an enemy that turns into a fairy)
+        dw   RupeesNow                            ; 42 (patches/rupees.py instantCount: 02:6212)
+        dw   RoomDrawn                            ; 43 (patches/freecamera.py: a room's picture was loaded, 00:30EC)
+        dw   MysteryReveal                        ; 44 (chest.asm: what Link picked up)
+        dw   GiveItemTakenUp                      ; 45 (chest.asm: the item and its text, if it is worth one)
 
 SolvedJingle:
         ; MarkTriggerAsResolved (00:0C71): the puzzle solved jingle, or not (solvedjingle.asm, in its own bank)
         ld   hl, $4000
         ld   a, SOLVED_JINGLE_BANK
         jp   FarBank
+
+SideRun:
+        ; patches/core.py sideViewRunning: Link in side view, before his physics. While he runs with the boots the game
+        ; leaves out all of its ground and air checks (02:6A24): in the air he could jump (running off an edge does not
+        ; count as being in the air), and a jump never landed (no other jump, and the run went on). As in top view: no
+        ; jump from the air (hell logic keeps that one: MIDAIR_JUMP, logic/dungeon5.py), and a jump's landing ends the
+        ; run. Off an edge without a jump he runs on, as in the game.
+        ld   a, [$C14A]     ; wIsRunningWithPegasusBoots
+        and  a
+        ret  z
+        ldh  a, [$FF9C]     ; hLinkPhysicsModifier: a ladder, water
+        ld   hl, $C13E      ; wIgnoreLinkCollisionsCountdown: thrown back
+        or   [hl]
+        ret  nz
+        ld   hl, $C147      ; on a platform
+        ld   a, [$C133]     ; wCollisionType: on the ground
+        and  $08
+        or   [hl]
+        dec  hl
+        ld   a, [hl]        ; wIsLinkInTheAir: 1 a jump, 3 (here only) off an edge
+        jr   z, .air
+        cp   $01
+        jr   nz, .ground
+        xor  a              ; a jump: the run is over, then the game lands him (02:6A94)
+        ld   [$C14A], a
+        ret
+.ground:
+        ld   [hl], $00
+        ret
+.air:
+#IF MIDAIR_JUMP
+#ELSE
+        and  a
+        ret  nz
+        ld   [hl], $03
+#ENDIF
+        ret
+
+ShotInView:
+        ; patches/freecamera.py: a thing that flies (entity c) is past the edge of the game's screen, where its code
+        ; deletes it? l = 0: yes. With the free camera's view (ACTIVE) that is where the view ends (16 pixels more),
+        ; not at its room's edge: it vanished in the middle of the picture. Keeps bc.
+        ld   a, [$DD46]     ; ACTIVE: 1 the view, 2 a room change
+        and  a
+        jr   z, .game
+        dec  a
+        jr   z, .view
+        ld   a, [$DD30]     ; SLOW: the game's own scroll
+        and  a
+        ld   l, $01
+        ret  z              ; (a quick change: a frame or two)
+.game:
+        ldh  a, [$FFEB]     ; hActiveEntityType: its code's own edges (X, Y - Z)
+        ld   hl, $A888      ; most: a zora's ball, a crow...
+        cp   $6C            ; cucco
+        jr   nz, .notCucco
+        ld   hl, $A991
+.notCucco:
+        cp   $E0            ; monkey
+        jr   nz, .notMonkey
+        ld   l, $80
+.notMonkey:
+        cp   $45            ; boulders
+        jr   z, .rocks
+        cp   $1E            ; stalfos' bone
+        jr   nz, .edges
+.rocks:
+        ld   l, $84
+.edges:
+        ldh  a, [$FFEE]     ; hActiveEntityPosX
+        cp   h
+        jr   nc, .gone
+        ldh  a, [$FFEC]     ; hActiveEntityVisualPosY
+        cp   l
+        ld   l, $01
+        ret  c
+.gone:
+        ld   l, $00
+        ret
+.view:
+        ldh  a, [$FFEB]
+        cp   $41            ; the owl: its event goes on once it is off the screen
+        jr   z, .game
+        push bc
+        ld   a, [$DD6E]     ; CTX_CODE: its room, 1 + (dx + 1) * 4 + dy + 1 (0: the current one)
+        and  a
+        jr   nz, .room
+        ld   a, 1 + 4 + 1
+.room:
+        dec  a
+        ld   b, a
+        srl  a
+        and  $06            ; (dx + 1) * 2
+        add  a, $98         ; BIAS_X: from the room's coordinates to the view's, 16 bits
+        ld   l, a
+        ldh  a, [$FFEE]
+        ld   c, 160 + 32
+        call .in
+        jr   nc, .done
+        ld   a, b
+        and  $03
+        add  a, a
+        add  a, $A0         ; BIAS_Y
+        ld   l, a
+        ldh  a, [$FFEC]
+        ld   c, 144 + 32
+        call .in
+.done:
+        pop  bc
+        ld   l, $00
+        ret  nc
+        inc  l
+        ret
+.in:                        ; carry: a + the bias at $DD00 + l is in the view, c - 32 long, or 16 pixels from it (a
+        ld   h, $DD         ; position under 0 is one past 255 too)
+        add  a, [hl]
+        inc  l
+        ld   e, a
+        ld   a, [hl]
+        adc  $00
+        ld   d, a
+        ld   a, e
+        add  a, 16
+        ld   e, a
+        ld   a, d
+        adc  $00
+        cp   $02
+        ret  nc
+        ld   a, e
+        cp   c
+        ret
 
 TilesToWait:
         ; 00:02F1 (patches/freecamera.py): l = the tiles the main loop waits for: the tileset, and the sprite sheets

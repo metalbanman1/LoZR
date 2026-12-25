@@ -526,7 +526,8 @@ class ItemPool:
                 raise RuntimeError("Not enough junk items for the silver arrows with these settings")
 
         # Traps: a share of the junk (few 10%, many 25%), as much of it as can go. TRAP_DAMAGE: a harmful trap of an
-        # enabled kind (patches/traps.py); a rupoor takes an amount of its level, rolled here (RUPOORS)
+        # enabled kind (patches/traps.py); a rupoor takes an amount of its level, rolled here (RUPOORS); what a minus drop
+        # takes is rolled once it has its spot (patches/traps.py rollMinusDrops)
         trap_junk = (MESSAGE, SINGLE_ARROW, ARROWS_10, GEL, RUPEES_20, RUPEES_50, SEASHELL)
         trap_share = {'few': 0.10, 'many': 0.25}.get(settings.traps, 0)
         trap_count = max(1, round(sum(self.get(junk) for junk in trap_junk) * trap_share)) if trap_share else 0
@@ -535,6 +536,8 @@ class ItemPool:
             kinds.append(TRAP_DAMAGE)
         if settings.traprupoor != 'off':
             kinds.append(TRAP_RUPEES)
+        if settings.trapminus:
+            kinds.append(MINUS_DROP)
         amount_names = {amount: name for name, amount in RUPOORS.items()}
         # (Casual: the rupoors take no more than the rupees over the floor, which then grows by them: __canTakeRupee)
         for n in range(trap_count if kinds else 0):

@@ -6,6 +6,8 @@ def fixDroppedKey(rom):
     rom.patch(0x03, 0x1C99, None, ASM("""
         ld   a, $04
         rst  8
+        inc  l     ; ($FF: it only shows what Link picked up, chest.asm MysteryShown)
+        ret  z
         jp $5CA6
     """))
 

@@ -14,6 +14,9 @@ TrapHarmFar:                    ; chest item $67 (TrapDamage): a harmful trap of
 TrapRupoorFar:                  ; chest items $68 and $77-$7E (TrapRupees): a rupoor
     ld   a, $03
     jr   TrapFar
+TrapMinusFar:                   ; chest items from MINUS_FIRST: a minus drop
+    ld   a, $0F
+    jr   TrapFar
 RupoorMessageFar:               ; BuildItemMessage (message.asm), items $68 and $77-$7E
     ld   a, $0C
     jr   TrapFar

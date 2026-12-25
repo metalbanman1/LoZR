@@ -103,9 +103,10 @@ def addBank3E(rom, seed, settings):
     RUPEE_COLOR_TABLE = asm.getLabel("RupeeColorTable")[0]
     # (every item has its message: dialogue 0 is Tarin's "Whoa, boy!", what an entry left out would say)
     from locations.constants import CHEST_ITEMS
+    from locations.items import MINUS_ITEMS  # (no message)
     messages = ITEM_SPRITE_TABLES["ItemMessageTable"] - 0x4000
     for item, index in CHEST_ITEMS.items():
-        if index is not None:
+        if index is not None and item not in MINUS_ITEMS:
             address = messages + index
             assert address < asm.getLabel("RenderDroppedKey")[0] - 0x4000 and rom.banks[0x3E][address], f"no message for {item}"
     addr, bank = asm.getLabel("NightmareMinibossHandler")

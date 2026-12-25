@@ -88,7 +88,12 @@ RUPOOR_999 = "RUPOOR_999"
 RUPOOR_ALL = "RUPOOR_ALL"
 RUPOORS = {RUPOOR_1: 1, RUPOOR_5: 5, RUPOOR_20: 20, TRAP_RUPEES: 50, RUPOOR_100: 100, RUPOOR_200: 200, RUPOOR_500: 500,
            RUPOOR_999: 999, RUPOOR_ALL: 9999}
-TRAP_ITEMS = (TRAP_DAMAGE,) + tuple(RUPOORS)
+# Minus drops: they look like bombs, arrows, magic powder or a heart, and take that many instead (MINUS_BOMBS_10...)
+MINUS_AMOUNTS = {"BOMBS": (1, 3, 5, 10, 20, 30, 40, 50, 60), "ARROWS": (1, 3, 5, 10, 20, 30, 40, 50, 60),
+                 "POWDER": (1, 3, 5, 10, 20, 30, 40, 50, 60), "HEARTS": (1, 2, 3)}
+MINUS_ITEMS = {"MINUS_%s_%d" % (kind, amount): (kind, amount) for kind, amounts in MINUS_AMOUNTS.items() for amount in amounts}
+MINUS_DROP = "MINUS_DROP"  # one of them, in the item pool: which one is rolled once it has its spot (patches/traps.py)
+TRAP_ITEMS = (TRAP_DAMAGE,) + tuple(RUPOORS) + tuple(MINUS_ITEMS)
 
 # Boss souls: a dungeon's boss door only opens with the soul of the boss inside (by boss: D1's Moldorm is 1).
 BOSS_SOUL1 = "BOSS_SOUL1"

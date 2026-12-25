@@ -10,6 +10,7 @@ from locations.items import *
 # On GBC each 8x8 background tile takes one of 8 background palettes. For each colored chest we pick a palette that
 # nothing else uses (in the whole dungeon, or around the room outside), give the chest's tiles that palette, and set
 # its colors when the chest is drawn. Opened chests are another object, so they get their normal colors back.
+# With the LoZR core the chest's tiles have colors of their own instead (patches/tilecolors.py), in every room.
 
 HOOK_ADDR = 0x7800  # bank 1A, free space
 # The background palettes the status bar's tiles use, everywhere (the window's attributes): a palette recolored for
@@ -38,16 +39,15 @@ JUNK = {
 }
 
 
-# Chest rooms where no palette is free: with this setting they only hold junk, so a
-# normal looking chest never hides something important (locations/itemInfo.py).
-UNCOLORED_CHEST_ROOMS = {0x136, 0x176, 0x179}
-
-
 def category(item):
     if item is None:
         return None
     if item.startswith("KEY") or item.startswith("NIGHTMARE_KEY"):
         return CATEGORY_KEY
+    if item == MINUS_DROP:  # (patches/traps.py rollMinusDrops: one that looks like junk where it has to)
+        return None
+    if item in MINUS_ITEMS:  # (as what it looks like)
+        item = {"BOMBS": BOMB, "ARROWS": ARROWS_10, "POWDER": MAGIC_POWDER, "HEARTS": HEART_PIECE}[MINUS_ITEMS[item][0]]
     if item in JUNK or item.startswith(("MAP", "COMPASS", "STONE_BEAK")):
         return None
     return CATEGORY_MAJOR  # important items, and traps (they pretend to be important)
@@ -164,11 +164,26 @@ def attributeTable(rom, room, map_id):
     return 0x24, pointer(0x2276 + offset)
 
 
+def displayObjects(rom, room):
+    """The objects a room shows, by tile. Outside the game keeps them apart from the ones Link walks on (the overlay:
+    grass where the others have plain ground)."""
+    re = RoomEditor(rom, room)
+    return list(re.overlay) if room < 0x100 else re.getTileArray()
+
+
 def _usedPalettes(rom, room, map_id):
     bank, addr = attributeTable(rom, room, map_id)
     attrs = rom.banks[bank][addr - 0x4000:addr - 0x4000 + 0x400]
+    tiles = set(displayObjects(rom, room))
+    if room < 0x100:
+        from patches.freecamera import roomVariant
+        variant = roomVariant(rom, room)  # its other layout (a gate open...)
+        if variant:
+            tiles |= set(variant[2])
+        if tiles & {0x20, 0x5C}:  # a rock or bush that was lifted leaves dirt or short grass (14:5630)
+            tiles.add(0x03 if room < 0x20 or room in (0xE0, 0xE1, 0xE3, 0xE4, 0x75, 0xFF) else 0x04)
     used = set()
-    for tile in RoomEditor(rom, room).getTileArray():
+    for tile in tiles:
         for a in attrs[tile * 4:tile * 4 + 4]:
             used.add(a & 7)
     return used, attrs
@@ -224,10 +239,10 @@ def chestColors(rom, item_list):
         own, attrs = used(room)
         free_around = [p for p in range(7, -1, -1) if p not in taken and p not in HUD_PALETTES]
         free_room = [p for p in range(7, -1, -1) if p not in own and p not in HUD_PALETTES]
-        if attrs is None or not free_room:
+        if attrs is None:
             continue
-        p = (free_around or free_room)[0]
-        keep = 0x80 if free_around else 0x00
+        p = (free_around + free_room + [0])[0]
+        keep = 0x80 if free_around else 0x00 if free_room else 0x40  # ($40: no palette for it: with the LoZR core only)
         chest_attrs = attrs[OBJECT_CHEST_CLOSED * 4:OBJECT_CHEST_CLOSED * 4 + 4]
         entries.append(bytes([key, room & 0xFF] + [(a & 0xF8) | p for a in chest_attrs] + [keep | (chest_attrs[0] & 7), cat]))
 
@@ -245,10 +260,10 @@ def chestColors(rom, item_list):
         call nz, CheckRoom
         ld   a, b
         cp   $%02X
-        jr   nz, normal
+        jp   nz, normal
         ld   a, c
         cp   $%02X
-        jr   nz, normal
+        jp   nz, normal
         push bc
         push hl
         push de
@@ -281,9 +296,40 @@ def chestColors(rom, item_list):
         pop  de
         pop  hl
         pop  bc
-        jr   normal
+        jp   normal
 
     found:
+        ldh  a, [$FF7E] ; the LoZR core, with command 15: colors of its own (patches/tilecolors.py)
+        cp   $5A
+        jr   nz, palette
+        ldh  a, [$FF7F]
+        cp   $0F
+        jr   nz, palette
+        push hl
+        ld   de, 5
+        add  hl, de
+        ld   a, [hl] ; color set: the palette bits
+        or   $10
+        ld   b, a
+        pop  hl
+        ld   de, BUFFER
+        ld   c, 4
+    copyMarked:
+        ldi  a, [hl]
+        and  $F8
+        or   b
+        ld   [de], a
+        inc  de
+        dec  c
+        jr   nz, copyMarked
+        jp   palettesKept
+    palette:
+        push hl
+        ld   bc, 4
+        add  hl, bc
+        bit  6, [hl] ; no palette is free here
+        pop  hl
+        jr   nz, notFound
         ld   a, d
         ld   [STATE+1], a
         ld   a, e

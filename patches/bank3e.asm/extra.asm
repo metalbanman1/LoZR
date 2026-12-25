@@ -18,6 +18,11 @@ FarBank:
         ld   a, e
         jp   $3FF5
 
+NumberOfFar:                    ; chest.asm: does the item in $FFF1 count (l: 0 no, 1 it takes, 2 it gives)? patches/pickups.py
+        ld   hl, $4000
+        ld   a, PICKUP_BANK
+        jr   FarBank
+
 MazeSolved:
         ; 18:62D3, in place of its jingle: the jingle, and bit 7 of the bingo goals' event flags (patches/bingo.py)
         ld   a, $02             ; JINGLE_PUZZLE_SOLVED
@@ -50,6 +55,12 @@ AirRoomChange:                  ; 36: a room change in the air (02:6D7C)
         jr   CameraFar
 VfxEnd:                         ; 37: another room's transient effect (bank 0 VfxRender)
         ld   hl, FREE_CAMERA_FA + 12
+        jr   CameraFar
+RoomDrawn:                      ; 43: a room's picture was loaded in one go (00:30EC): what the game does then, and KeptDraw
+        ld   hl, $6DEA          ; UpdateMinimapEntranceArrowAndReturn
+        ld   a, $01
+        call FarBank
+        ld   hl, FREE_CAMERA_FA + 18
         jr   CameraFar
 KeyDropOnce:                    ; 38: a room's key drop (02:5425)
         ld   hl, FREE_CAMERA_FA + 15

@@ -25,13 +25,7 @@ def upgradeHealthContainers(rom):
         ld   hl, $DB93
         ld   [hl], $FF
     """), ASM("""
-        ld   a, $06 ; giveItemMultiworld
-        rst  8
-#IF ITEM_DIALOGS
-        ld   a, $0A ; messageForItemMultiworld
-#ELSE
-        ld   a, $18 ; ItemMessageDungeonItem
-#ENDIF
+        ld   a, $45 ; GiveItemTakenUp
         rst  8
 skip:
     """), fill_nop=True)  # add heart->remove heart on heart container

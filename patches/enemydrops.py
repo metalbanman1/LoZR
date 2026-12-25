@@ -4,12 +4,13 @@
 #
 # An enemy is its room and its load order (wEntitiesLoadOrderTable: its place in the room's entity list); a miniboss
 # is its room and its type (some are spawned). Bank ENEMY_BANK: the code at $4000 (EnemyFind, EnemyMask, EnemyFrame,
-# EnemyPlace, EnemyDraw), the table at TABLE (group, room, load order ($FF: the room's miniboss), index lo, index hi;
-# group 0 ends it), the list for the spoiler log at READBACK, then the markers' tables, FLOORS, the colors.
+# EnemyDead, EnemyDraw...), the table at TABLE (group, room, load order ($FF: the room's miniboss), index lo, index hi;
+# group 0 ends it), the list for the spoiler log at READBACK, then the markers' tables, the colors.
 # The item and its taken bit are a pot's (patches/pots.py: the same numbering, POT_BANK's items and PotSpawnAt).
 #
 # The game: DidKillEnemy (00:3F50) calls EnemyKilled (rst 8 $2C, patches/bank3e.asm/enemies.asm) in place of the
-# drop handler: the item pops out where the enemy was (EnemyPlace: on a floor, else at Link). LoadRoomEntities
+# drop handler: the item pops out (patches/lostchecks.py: also when it is not killed but gone some other way; the free
+# camera's enemies keep their check when they walk into another room: Held). LoadRoomEntities
 # (00:37FE, for the free camera's neighbour rooms too) calls EnemyRoom ($2E): EnemyMask notes the room's enemies with
 # a check (E_RMASK: load orders 0-7, E_RMINI: its miniboss, by room). The sprite renderers' end (00:3C69, 00:3D47)
 # calls EnemyDraw ($2D, then EnemyDraw here): a marked enemy's sprites (by its room, wEntitiesRoomTable) take the
@@ -34,6 +35,7 @@ WALLET_SPRITES = 0x7910
 RAINBOW_SPRITES = 0x7918
 STAR_TILES = 0x7A80
 STAR_COLORS = 0x7BE0
+HOME_BASE = 0x7BFC  # (patches/freecamera.py addFreeCamera sets it)
 MARKER = 0x7BFE
 GLOW_ON = 0x7BFF
 GLOW = 0x7C00
@@ -114,10 +116,14 @@ def addEnemyDrops(rom, enemies, color, marker, traps=False):
     jp   EnemyFind              ; $4000
     jp   EnemyMask              ; $4003
     jp   EnemyFrame             ; $4006
-    jp   EnemyPlace             ; $4009
+    jp   EnemyDead              ; $4009
     jp   EnemyDraw              ; $400C
+    jp   EnemyGone              ; $400F
+    jp   EnemyOut               ; $4012
+    jp   EnemyHeld              ; $4015
 
 E_SEEN := $B530                 ; SRAM: a marked enemy was drawn (this frame)
+REST_PALS := $C5EA              ; (0 without the free camera)
 E_USED := $B531                 ; the palettes the other sprites used (a bit each)
 E_BASE := $B532                 ; the marked enemy's own palette
 E_LROOM := $B533                ; EnemyMask: the room it marks; E_LRING: its entry in E_RING
@@ -126,24 +132,27 @@ E_SPIN := $B536                 ; the star's frame (0-119)
 E_DRAWN := $B537                ; the entities whose marker was drawn this frame (2 bytes, a bit each)
 E_WHICH := $B542                ; the marked enemy being drawn: its load order ($FF: the miniboss)
 E_DROOM := $B535                ; and its room
-E_RINGPOS := $B539              ; the next entry of E_RING
+E_DPAGE := $B539                ; the page of those entities (the free camera's)
 E_TEMP := $B543                 ; its marker's sprites (2 x 4 bytes)
 E_TOP := $B54B                  ; the box of its sprites: the top, the left, the right (Box)
 E_LEFT := $B54C
 E_RIGHT := $B54D
 E_SIGN := $B54E                 ; $5A once these are set up (MarkFrame)
-E_RMASK := $B600                ; per room (of the map group Link is in): its enemies (load orders 0-7) whose check is
-                                ; not taken yet (EnemyMask, as the room's entities load; the free camera loads the
-                                ; rooms around Link's too)
+E_KROOM := $B570                ; the enemy whose check comes out (Held): its room,
+E_KNUM := $B571                 ; its number there ($FF: the room's miniboss)
+E_RMASK := $B600                ; per room (of the map group Link is in): its enemies (load orders 0-7) that hold a check: not
+                                ; taken yet (EnemyMask, as the room's entities load; the free camera loads the rooms
+                                ; around Link's too), not come out (EnemyOut)
 E_RMINI := $B700                ; per room: bit 7 its miniboss holds a check, bit 6 it dropped it this visit
-E_RING := $B800                 ; the items (the item marker) of the last 16 rooms loaded: group, room, the
-                                ; miniboss's, load orders 0-7 (11 bytes each)
+E_RING := $B800                 ; the items (the item marker) of 16 rooms, the ones around Link at least: group, room,
+                                ; the miniboss's, load orders 0-7 (11 bytes each)
 GLOWS := $B550                  ; the glow's palette (0: none)
 STARS := $B560                  ; the star's
 
 TABLE_ := TABLE__
 GLOW_ON := $7BFF
 TRAPS_ON := $7BFD
+HOME_BASE := $7BFC              ; (patches/freecamera.py SHEET_BASE)
 MARKER := $7BFE                 ; 0: none, 1: the star, 2: the item, 3: a question mark
 STAR_COLORS := $7BE0
 STAR_TILES := $7A80             ; the star's tile for each of its 120 frames
@@ -207,7 +216,6 @@ EnemyMask:
     jr   nz, .clear
     dec  b
     jr   nz, .clear
-    ld   [E_RINGPOS], a
     ld   a, $01
     ld   [$DBA8], a
 .ready:
@@ -222,11 +230,7 @@ EnemyMask:
     ld   a, [MARKER]
     cp   $02
     jr   nz, .noRing
-    ld   a, [E_RINGPOS]         ; a new E_RING entry
-    ld   c, a
-    inc  a
-    and  $0F
-    ld   [E_RINGPOS], a
+    call RingNew                ; its room's E_RING entry
     call RingEntry
     ld   a, l
     ld   [E_LRING], a
@@ -295,6 +299,52 @@ EnemyMask:
 .skip3:
     inc  hl
     jr   .skip2
+
+RingNew:
+    ; d, e: a room (RoomDE). c: the entry in E_RING for it: the one it has, else one of a room that is not around Link
+    call RingFind
+    ret  c
+    ld   c, $00
+.look:
+    call RingEntry
+    ld   a, [hl+]
+    cp   d
+    ret  nz                     ; (another group's, or none yet)
+    ld   a, [hl]
+    ld   hl, $DDC0              ; WINROOMS (patches/freecamera.py): 9 rooms, of 16 entries
+    ld   b, 9
+.near:
+    cp   [hl]
+    jr   z, .next
+    inc  hl
+    dec  b
+    jr   nz, .near
+    ret
+.next:
+    inc  c
+    bit  4, c
+    jr   z, .look
+    ld   c, $00
+    ret
+
+RingFind:
+    ; d, e: a room. Carry: c its entry in E_RING, hl the entry's second byte
+    ld   c, $00
+.look:
+    call RingEntry
+    ld   a, [hl+]
+    cp   d
+    jr   nz, .next
+    ld   a, [hl]
+    cp   e
+    scf
+    ret  z
+.next:
+    inc  c
+    bit  4, c
+    jr   z, .look
+    and  a
+    ret
 
 RingEntry:
     ; c: an entry of E_RING (0-15). hl: its address
@@ -472,7 +522,11 @@ MarkFrame:
     ld   b, a
     ld   a, [E_USED]
     ld   c, a
+    ld   hl, REST_PALS          ; (the free camera's resting items draw without the renderers: patches/freecamera.py RestItem)
+    or   [hl]
+    ld   c, a
     xor  a
+    ld   [hl], a
     ld   [E_SEEN], a
     ld   [E_USED], a
     ld   a, b
@@ -520,13 +574,24 @@ MarkFrame:
     ret  z
     call PalAddr
     ld   de, STAR_COLORS
-    ld   b, $08
+
+PalWrite:
+    ; de: 8 bytes of colors, hl: their palette in WRAM: written, and copied to the screen only when they differ
+    ld   bc, $0800
 .copy:
     ld   a, [de]
-    ld   [hl+], a
+    cp   [hl]
+    jr   z, .same
+    ld   [hl], a
+    inc  c
+.same:
+    inc  hl
     inc  de
     dec  b
     jr   nz, .copy
+    ld   a, c
+    and  a
+    ret  z
     ld   hl, $DDD1              ; wPaletteDataFlags: the sprite palettes
     set  1, [hl]
     ret
@@ -631,22 +696,11 @@ GlowColors:
     add  hl, hl
     ld   de, $7C00
     add  hl, de
-    push hl
-    ld   a, [GLOWS]
-    call PalAddr
     ld   d, h
     ld   e, l
-    pop  hl
-    ld   b, $08
-.write:
-    ld   a, [hl+]
-    ld   [de], a
-    inc  de
-    dec  b
-    jr   nz, .write
-    ld   hl, $DDD1
-    set  1, [hl]
-    ret
+    ld   a, [GLOWS]
+    call PalAddr
+    jp   PalWrite
 
 EnemyDraw:
     ; bc: an entity just drawn (patches/bank3e.asm/enemies.asm EnemyDraw), its sprites from wOAMNextAvailableSlot on.
@@ -685,7 +739,8 @@ EnemyDraw:
     add  hl, bc
     ld   a, [hl]
     cp   $08
-    jr   nc, .other
+    jr   nc, .roams
+.number:
     push af
     inc  a
 .bit:
@@ -739,6 +794,23 @@ EnemyDraw:
     and  a
     ret  z
     jp   Marker
+.roams:
+    sub  $80                    ; it walked out of its room (Held)
+    cp   $08
+    jr   nc, .other
+    ld   d, a
+    ld   hl, $C370
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    jr   z, .other
+    dec  a
+    ld   [E_DROOM], a
+    ld   l, a
+    ld   h, HIGH(E_RMASK)
+    ld   a, d
+    ld   d, [hl]
+    jr   .number
 .otherPop:
     pop  af
 .other:
@@ -774,6 +846,15 @@ Marker:
     inc  a
     ret  z
 .one:
+    ld   a, [$DDBC]             ; PAGE_NO (patches/freecamera.py): each of its pages has 16 entities of its own
+    ld   hl, E_DPAGE
+    cp   [hl]
+    jr   z, .page
+    ld   [hl], a
+    xor  a
+    ld   [E_DRAWN], a
+    ld   [E_DRAWN + 1], a
+.page:
     ld   a, d
     push af
     ld   hl, E_DRAWN
@@ -849,6 +930,8 @@ Marker:
     ld   d, $04
     jr   Place
 .item:
+    call RingItem
+    jr   nc, .question
     call ItemSprite
     push af
     ld   a, [E_USED]            ; (its palettes are used)
@@ -1032,10 +1115,11 @@ Mid16:
     ret
 
 ItemSprite:
-    ; E_TEMP + 2, 3: the sprite of the marked enemy's item, as RenderChestItem draws it; a large item's two: E_TEMP
-    ; + 2, 3, 6, 7 and carry
-    call RingItem
+    ; E_TEMP + 2, 3: the sprite of item a, as RenderChestItem draws it; a large item's two: E_TEMP + 2, 3, 6, 7 and
+    ; carry
 .item:
+    cp   MINUS_FIRST            ; (a minus drop: as what it takes)
+    jr   nc, .minus
     bit  7, a
     jr   nz, .large
     cp   $72                    ; the wallet: the one it gives
@@ -1069,6 +1153,26 @@ ItemSprite:
     ld   [E_TEMP + 3], a
     and  a                      ; (no carry)
     ret
+.minus:
+    sub  MINUS_FIRST
+    ld   l, $0A                 ; bombs
+    cp   9
+    jr   c, .looks
+    ld   l, $82                 ; arrows
+    cp   18
+    jr   c, .looks
+    ld   l, $09                 ; powder
+    cp   27
+    jr   c, .looks
+    ld   a, $A8                 ; a heart (03:5D36)
+    ld   [E_TEMP + 2], a
+    ld   a, $14
+    ld   [E_TEMP + 3], a
+    and  a
+    ret
+.looks:
+    ld   a, l
+    jr   .item
 .wallet:
     ld   a, [$DB59]             ; wWallet
     and  a
@@ -1098,38 +1202,22 @@ ItemSprite:
     ret
 
 RingItem:
-    ; a: the item of the marked enemy being drawn (E_DROOM, E_WHICH): from the newest E_RING entry of its room
-    ; (none: $00, nothing)
+    ; a: the item of the marked enemy being drawn (E_DROOM, E_WHICH), carry. No carry: its room's E_RING entry is
+    ; another's by now (an enemy that came along from afar)
     push bc
     push de
     call RoomDE
-    ld   a, [E_RINGPOS]
-    ld   c, a
-    ld   b, 16
-.loop:
-    ld   a, c
-    dec  a
-    and  $0F
-    ld   c, a
-    call RingEntry
-    ld   a, [hl+]
-    cp   d
-    jr   nz, .next
     ld   a, [E_DROOM]
-    cp   [hl]
-    jr   z, .found
-.next:
-    dec  b
-    jr   nz, .loop
-    xor  a
-    jr   .done
-.found:
+    ld   e, a
+    call RingFind
+    jr   nc, .done
     dec  hl
     ld   a, [E_WHICH]
     call RingSlot
     add  a, l
     ld   l, a
     ld   a, [hl]
+    scf
 .done:
     pop  de
     pop  bc
@@ -1196,85 +1284,184 @@ IsMiniboss:
 .types:
     db   $81, $89, $60, $8E, $5E, $92, $BC, $BE, $F4, $F8, $E4, $88, $00
 
-EnemyPlace:
-    ; de: an item that popped out of the enemy bc. It stays where the enemy was if that is a floor tile (FLOORS: a
-    ; bit for each object; in a side view room, always), else it goes where Link is (over deep water, a pit...)
-    ldh  a, [$FFF9]             ; hIsSideScrolling
-    and  a
-    jr   nz, .enemy
-    ld   hl, $C210              ; Y: its tile's row ((Y - 8) / 16)
+Held:
+    ; bc: an entity. Carry: an enemy that holds a check: E_KROOM, E_KNUM its room and its number there, hl E_RMASK of that room, d its
+    ; bit. (The free camera's enemies walk into the rooms around: their number has bit 7 set then, and SHEET_ROOM + HOME_BASE
+    ; is the room they are from: patches/freecamera.py Migrate.) Keeps bc
+    call $27D0                  ; EnableSRAM
+    ld   a, [$DBA8]             ; (E_RMASK set up)
+    and  $01
+    ret  z
+    ld   hl, $C3E0              ; wEntitiesRoomTable
     add  hl, bc
-    ld   a, [hl]
-    sub  $08
-    jr   c, .link
-    swap a
-    and  $0F
-    cp   $08
-    jr   nc, .link
-    swap a
-    push de
-    ld   d, a
-    ld   hl, $C200              ; X: its column
-    add  hl, bc
-    ld   a, [hl]
-    swap a
-    and  $0F
-    cp   $0A
-    jr   nc, .linkPop
-    or   d
-    add  $11
-    ld   l, a
-    ld   h, $D7                 ; wRoomObjects ($D711 + YX)
-    ld   a, [hl]                ; the object
-    ld   d, a
-    srl  a
-    srl  a
-    srl  a
-    ld   e, a
-    ld   hl, $7B80              ; FLOORS: the overworld's, the indoors' 32 bytes on
-    ld   a, [$DBA5]             ; wIsIndoor
-    and  a
-    jr   z, .table
-    ld   hl, $7BA0
-.table:
-    ld   a, l
-    add  e
-    ld   l, a
-    ld   a, d
-    and  $07
     ld   e, [hl]
-    inc  a
-.bit:
-    rr   e
+    ld   hl, $C460              ; wEntitiesLoadOrderTable
+    add  hl, bc
+    ld   a, [hl]
+    cp   $08
+    jr   c, .number
+    sub  $80
+    cp   $08
+    ret  nc
+    ld   hl, $C370              ; SHEET_ROOM (0: not known)
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    ret  z
+    ld   hl, HOME_BASE
+    add  a, [hl]
+    ld   e, a
+    ld   hl, $C460
+    add  hl, bc
+    ld   a, [hl]
+    and  $07
+.number:
+    ld   [E_KNUM], a
+    ld   d, $01
+    and  a
+    jr   z, .bit
+.shift:
+    sla  d
     dec  a
-    jr   nz, .bit
-    pop  de
-    jr   nc, .link
-.enemy:
-    ld   hl, $C200
-    add  hl, bc
+    jr   nz, .shift
+.bit:
+    ld   a, e
+    ld   [E_KROOM], a
+    ld   l, a
+    ld   h, HIGH(E_RMASK)
     ld   a, [hl]
-    ld   hl, $C200
-    add  hl, de
-    ld   [hl], a
-    ld   hl, $C210
-    add  hl, bc
-    ld   a, [hl]
-    ld   hl, $C210
-    add  hl, de
-    ld   [hl], a
+    and  d
+    ret  z
+    scf
     ret
-.linkPop:
+
+EnemyHeld:
+    ; Held, de kept
+    push de
+    call Held
     pop  de
-.link:
-    ldh  a, [$FF98]             ; hLinkPositionX
-    ld   hl, $C200
-    add  hl, de
+    ret
+
+EnemyDead:
+    ; bc: an enemy that dies (patches/lostchecks.py EnemyDrop). bc: the check it holds (b $FF: none), e: $80 for a miniboss's
+    call $27D0                  ; EnableSRAM
+    call IsMiniboss
+    jr   nc, .enemy
+    ld   hl, $C3E0
+    add  hl, bc
+    ld   a, [hl]
+    ld   [E_KROOM], a
+    ld   a, $FF
+    ld   [E_KNUM], a
+    jr   HeldCheck
+.enemy:
+    call Held
+    push af
+    ld   hl, $C460              ; the game notes the kill in the list of the room it dies in: not one from another room, nor a
+    add  hl, bc                 ; zombie (its number is its maker's)
+    bit  7, [hl]
+    jr   nz, .notNoted
+    ldh  a, [$FFEB]
+    cp   $BF
+    jr   nz, .noted
+.notNoted:
+    ld   [hl], $FF
+.noted:
+    pop  af
+    ld   b, $FF
+    ret  nc
+HeldCheck:
+    ; bc, e: the check of E_KROOM's enemy E_KNUM (as EnemyFind)
+    ld   a, [E_KROOM]
+    ld   b, a
+    ld   a, [E_KNUM]
+    ld   c, a
+    jp   EnemyFind
+
+EnemyGone:
+    ; bc: an entity whose slot is empty after its turn (patches/lostchecks.py EntityGone). bc: the check it still held, b $FF: none
+    ld   hl, $C3A0              ; wEntitiesTypeTable
+    add  hl, bc
+    ld   a, [hl]
+    cp   $7A                    ; a crow flew away, a zombie went back into the ground: not dead
+    jr   z, .none
+    cp   $BF
+    jr   z, .none
+    call Held
+    jr   nc, .none
+    ld   hl, $C460              ; another one with its number holds it now: a Zol's Gels, a Vire's bats
+    add  hl, bc
+    ld   d, [hl]
+    ld   hl, $C3E0
+    add  hl, bc
+    ld   e, [hl]
+    ld   hl, $C370              ; (and of the same room: SHEET_ROOM: two that came from different ones can have one number)
+    add  hl, bc
+    ld   a, [hl]
+    ld   [E_TEMP], a
+    ld   hl, $C28F              ; wEntitiesStatusTable
+.other:
+    ld   a, [hl]
+    and  a
+    jr   z, .next
+    push hl
+    ld   a, l
+    add  a, $60
+    ld   l, a
+    ld   h, $C3                 ; (its room)
+    ld   a, [hl]
+    cp   e
+    jr   nz, .not
+    ld   a, l
+    sub  $80
+    ld   l, a
+    inc  h                      ; (its number)
+    ld   a, [hl]
+    cp   d
+    jr   nz, .not
+    ld   a, l
+    add  a, $10
+    ld   l, a
+    dec  h
+    ld   a, [E_TEMP]
+    cp   [hl]
+.not:
+    pop  hl
+    jr   z, .none
+.next:
+    dec  l
+    bit  7, l
+    jr   nz, .other
+    jr   HeldCheck
+.none:
+    ld   b, $FF
+    ret
+
+EnemyOut:
+    ; the check of E_KROOM's enemy E_KNUM is out: it holds none any more (its glow and its marker go; of two Gels of a Zol, the other
+    ; one's too); a miniboss's: it came out this visit (EnemyFrame). Keeps bc, de
+    ld   a, [E_KROOM]
+    ld   l, a
+    ld   h, HIGH(E_RMASK)
+    ld   a, [E_KNUM]
+    inc  a
+    jr   nz, .number
+    inc  h                      ; (E_RMINI)
+    set  6, [hl]
+    ret
+.number:
+    push bc
+    ld   b, $FE
+.shift:
+    dec  a
+    jr   z, .bit
+    rlc  b
+    jr   .shift
+.bit:
+    ld   a, [hl]
+    and  b
     ld   [hl], a
-    ldh  a, [$FF99]             ; hLinkPositionY
-    ld   hl, $C210
-    add  hl, de
-    ld   [hl], a
+    pop  bc
     ret
 
 RoomDE:
@@ -1338,14 +1525,6 @@ PalBit:
     bank[TABLE - 0x4000:TABLE - 0x4000 + len(data)] = data
     bank[READBACK - 0x4000:READBACK - 0x4000 + len(readback)] = readback
 
-    # FLOORS ($7B80 the overworld's, $7BA0 the indoors'): the objects an item can lie on (a bit each), for EnemyPlace
-    for at, offset in ((0x7B80, 0x0AD4), (0x7BA0, 0x0BD4)):
-        physics = rom.banks[0x08][offset:offset + 0x100]
-        bits = bytearray(32)
-        for obj in range(256):
-            if physics[obj] in FLOOR_PHYSICS:
-                bits[obj >> 3] |= 1 << (obj & 7)
-        bank[at - 0x4000:at - 0x4000 + 32] = bits
     if color != "off":
         glow = glowTable(rom, color)
         bank[GLOW - 0x4000:GLOW - 0x4000 + len(glow)] = glow
@@ -1355,7 +1534,8 @@ PalBit:
     if marker == "star":
         addStar(rom, bank)
     elif marker == "question":
-        _putTiles(rom, QUESTION_TILE, questionTile())
+        if not any(rom.banks[0x3F][0x2800 + QUESTION_TILE * 0x10:0x2820 + QUESTION_TILE * 0x10]):  # (patches/mystery.py: its own)
+            _putTiles(rom, QUESTION_TILE, questionTile())
     elif marker == "item":
         from patches import bank3e
         labels = bank3e.ITEM_SPRITE_TABLES
@@ -1398,9 +1578,15 @@ def _tileData(rows, colors):
     return out
 
 
+# Tiles there that are written to as the game runs (empty in the sheet): the number of what Link picks up (patches/pickups.py), the button
+# labels of the pause screen (patches/controls.asm MarkerTileIds), and F0-FF (map transitions, the wallet's digits...)
+WRITTEN_TILES = {0x4E, 0x4F, 0x50, 0x51, 0x88, 0x89, 0xE6, 0xE7} | set(range(0xF0, 0x100))
+
+
 def _putTiles(rom, tile, data):
-    # tiles of the sprite sheet always in VRAM bank 1 (patches/bank3f.py: D8-E7 are free)
+    # tiles of the sprite sheet always in VRAM bank 1 (patches/bank3f.py: D8-E5 are free)
     at = 0x2800 + tile * 0x10
+    assert not WRITTEN_TILES & set(range(tile, tile + len(data) // 0x10)), "the game writes to sprite tiles %02X+" % tile
     assert not any(rom.banks[0x3F][at:at + len(data)]), "sprite tiles %02X+ in use" % tile
     rom.banks[0x3F][at:at + len(data)] = data
 

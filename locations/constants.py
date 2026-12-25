@@ -172,5 +172,7 @@ CHEST_ITEMS = {
     TRADING_ITEM_SCALE: 0xA3,
     TRADING_ITEM_MAGNIFYING_GLASS: 0xA4,
 }
+MINUS_FIRST = 0xA5  # to 0xC2: 9 of bombs, of arrows, of powder, 3 of hearts (patches/traps.py, bank3e.asm/chest.asm)
+CHEST_ITEMS.update({item: MINUS_FIRST + n for n, item in enumerate(MINUS_ITEMS)})
 GEL_DISGUISE_MIN = 0x51
 GEL_DISGUISE_MAX = 0x57

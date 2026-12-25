@@ -39,7 +39,7 @@ class SpoilerLog:
         if rom.banks[0][7] == 0x01:
             raise RaceRomException()
 
-        if args.dump or not settings:
+        if args.dump is not None or not settings:
             shortSettings = rom.readShortSettings()
             settings = Settings()
             settings.loadShortString(shortSettings)

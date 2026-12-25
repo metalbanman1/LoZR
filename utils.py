@@ -185,6 +185,9 @@ _NAMES = {
     CASTLE_GATE_OPENED: "Castle Gate open",
     EAGLE_TOWER_OPENED: "Eagle Tower open"
 }
+_MINUS_NAMES = {"BOMBS": "Bomb", "ARROWS": "Arrow", "POWDER": "Magic Powder", "HEARTS": "Heart"}
+_NAMES.update({item: "-%d %s%s" % (amount, _MINUS_NAMES[kind], "s" if amount > 1 and kind != "POWDER" else "")
+               for item, (kind, amount) in MINUS_ITEMS.items()})
 
 _CHARACTERS = {
     b"'":  b"^",

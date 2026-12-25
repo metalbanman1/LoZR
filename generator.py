@@ -11,8 +11,11 @@ import mapgen
 import patches.overworld
 import patches.chestcolors
 import patches.spotcolors
+import patches.tilecolors
 import patches.enemydrops
+import patches.pickups
 import patches.traps
+import patches.mystery
 import patches.bootsbreak
 import patches.pausescreen
 import patches.bosssouls
@@ -31,6 +34,7 @@ import patches.mapnotes
 import patches.eggpath
 import patches.signmaze
 import patches.freecamera
+import patches.lostchecks
 import patches.lostwoods
 import patches.seashellsensor
 import patches.enemizer
@@ -112,6 +116,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.wallets.setConstants(settings)
     patches.rupees.setConstants()
     patches.traps.setConstants(settings)
+    patches.pickups.setConstants()
+    patches.mystery.setConstants(settings)
     patches.hearts.setConstants(settings)
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
@@ -127,9 +133,12 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     assembler.const("ENEMY_NEXT_HI", 0x70 if bingo_kills else 0x55)
     assembler.const("ENEMY_NEXT_LO", 0x00 if bingo_kills else 0xCF)
     assembler.const("POT_BANK", locations.pot.POT_BANK)
+    assembler.const("LOST_BANK", patches.lostchecks.LOST_BANK)
     assembler.const("MEDICINE_REFUND", (logic.world_setup.medicine_price or 28) // 2)  # a spare medicine (chest.asm)
     spot_colored = any(c != "off" for c in (settings.potcolor, settings.bushcolor, settings.rockcolor))
     assembler.const("SPOT_COLORS", 1 if logic.world_setup.pots and spot_colored else 0)  # patches/spotcolors.py
+    tile_colors = bool(settings.chestcolors or logic.world_setup.pots and spot_colored)
+    patches.tilecolors.setConstants(tile_colors)
     assembler.const("GOAL_MIX", 1 if mix else 0)  # patches/bank3e.asm/goalmix.asm
     assembler.const("GOAL_MIX_INSTRUMENTS", int(settings.mix_instruments or 0) if mix else 0)
     assembler.const("GOAL_MIX_SEASHELLS", int(settings.mix_seashells or "0", 16) if mix else 0)  # (BCD)
@@ -164,8 +173,10 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.enemies.fixArmosKnightAsMiniboss(rom)
     patches.enemies.enemyQoL(rom)
     patches.bank3e.addBank3E(rom, seed, settings)
+    patches.pickups.addPickups(rom)
     patches.bank3f.addBank3F(rom)
     patches.rupees.addRupeeColors(rom)
+    patches.rupees.instantCount(rom)
     if settings.wallets:
         patches.wallets.addWallets(rom)
     patches.core.removeGhost(rom)
@@ -215,8 +226,9 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.tradeSequence.patchTradeSequence(rom, settings)
     else:
         patches.tradeSequence.unrequiredTradeSequence(rom)
-    patches.bowwow.fixBowwow(rom)
-    patches.follower.patchFollowerCreation(rom, bowwow_everywhere=settings.bowwow != 'normal', extra_spawn=settings.follower)
+    patches.bowwow.fixBowwow(rom, keep_moblins=bool(logic.world_setup.enemies))
+    patches.follower.patchFollowerCreation(rom, bowwow_everywhere=settings.bowwow != 'normal', extra_spawn=settings.follower,
+                                            keep_held=settings.freecamera)
     if settings.bowwow != 'normal':
         patches.bowwow.bowwowMapPatches(rom)
     patches.desert.desertAccess(rom)
@@ -273,6 +285,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.core.scrollInVBlank(rom)
     patches.core.fasterManboWarp(rom)
     patches.core.quietSolvedRooms(rom)
+    patches.core.sideViewRunning(rom)
     patches.core.safePaletteCopy(rom)
     patches.core.paletteSnapshots(rom)
     if settings.hardmode == "oracle":
@@ -371,8 +384,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.controls.fixShieldDisplay(rom)
     if settings.fastwalk:
         patches.controls.fasterWalking(rom)
-    if settings.itembuttons or settings.dashbutton or settings.quickdash != 'none' or settings.quicklift or settings.quickrestock or settings.pseudoboots \
-            or 'b' in patches.weapons.superWeaponItems(settings):
+    if patches.controls.used(settings):
         patches.controls.addControls(rom, settings)
     if settings.mapnotes:
         # with the bar on the map, notes show in the bar instead of a text box
@@ -443,15 +455,22 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     spot_plan = {}
     if logic.world_setup.pots and spot_colors:  # (after the chest colors: their palettes are taken)
         spot_plan = patches.spotcolors.spotColors(rom, logic.world_setup.pots, spot_colors, chest_entries)
+    if tile_colors:
+        patches.tilecolors.addTileColors(rom, logic.world_setup.pots or [], spot_colors, chest_entries)
     if settings.traps:
         patches.traps.addTraps(rom, settings)
         patches.traps.addTrapLooks(rom, item_list, seed)
+    if settings.mysteryitems:
+        patches.mystery.addMysteryItems(rom)
     if settings.bootsbreak:
         patches.bootsbreak.addBootsBreak(rom)
     if settings.layeredhearts:
         patches.hearts.addLayeredHearts(rom)
     if logic.world_setup.enemies:  # (after the enemizer: it finds each enemy by its tile)
-        patches.enemydrops.addEnemyDrops(rom, logic.world_setup.enemies, settings.enemycolor, settings.enemymarker, bool(settings.traps))
+        marker = "question" if settings.mysteryitems and settings.enemymarker == "item" else settings.enemymarker
+        patches.enemydrops.addEnemyDrops(rom, logic.world_setup.enemies, settings.enemycolor, marker, bool(settings.traps))
+    if logic.world_setup.pots or logic.world_setup.enemies:
+        patches.lostchecks.addLostChecks(rom, bool(logic.world_setup.enemies), settings.freecamera)
     if args.doubletrouble:
         patches.enemies.doubleTrouble(rom)
     if settings.music == 'msu':  # after the enemies are placed: the caves without enemies

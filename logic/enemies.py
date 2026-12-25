@@ -17,10 +17,17 @@ def minibossName(room, entity):
     return None
 
 
-def killRequirement(r, room, entity):
+# Rooms whose enemies do not stand on the floor of the room's check (SPLIT_ROOMS too): the safe rule
+SPLIT_ENEMIES = {0x138, 0x147, 0x14C, 0x150, 0x160, 0x168, 0x16A, 0x16E, 0x175, 0x179, 0x17B, 0x18F, 0x1A0, 0x1B0, 0x1B1, 0x1CF,
+                 0x1D1, 0x201, 0x204}
+
+
+def killRequirement(r, room, entity, x=0):
     name = minibossName(room, entity)
     if name is not None:
         return r.miniboss_requirements[name]
+    if entity == 0xBB and x & 1:  # under a rock, not a bush (07:4030): only the bracelet takes it away
+        return r.enemy_requirements["ROCK_CRAWLER"]
     return r.enemy_requirements[ENEMY_TYPES[entity]]
 
 
@@ -31,8 +38,9 @@ def addDungeonEnemies(dungeon_obj, dungeon, enemies, r):
         return
     locs, by_room = dungeonRooms(dungeon_obj, dungeon)
     for room, order, x, y, index, d, entity in enemies:
-        kill = killRequirement(r, room, entity)
-        source = by_room.get(room) if room not in SPLIT_ROOMS and minibossName(room, entity) is None else None
+        kill = killRequirement(r, room, entity, x)
+        apart = room in SPLIT_ROOMS or room in SPLIT_ENEMIES or minibossName(room, entity) is not None
+        source = by_room.get(room) if not apart else None
         if source is not None:
             req = kill
         else:
@@ -56,7 +64,7 @@ def addOverworldEnemies(world, r, enemies, options):
     for room, order, x, y, index, dungeon, entity in enemies:
         if dungeon is not None:
             continue
-        kill = killRequirement(r, room, entity)
+        kill = killRequirement(r, room, entity, x)
         if room in mini_entrance and minibossName(room, entity) is not None:
             entrance, way = mini_entrance[room]
             area_room = ENTRANCE_INFO[entrance.split(":")[0]].room

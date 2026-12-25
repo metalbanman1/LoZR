@@ -1,4 +1,4 @@
-# Traps (settings traps and trapdamage, trapfreeze, traprupoor, trapinvert, trapambush, traplock): the trap items
+# Traps (settings traps and trapdamage, trapfreeze, traprupoor, trapinvert, trapambush, traplock, trapminus): the trap items
 # (itempool.py) TRAP_DAMAGE, a harmful trap of one of the enabled kinds (picked when it is found), and the rupoors
 # (TRAP_RUPEES and RUPOOR_*: an amount each, rolled with the seed, locations/items.py RUPOORS). Their code is in
 # TRAP_BANK: TrapHarm and TrapRupoor (from the chest handlers, patches/bank3e.asm/chest.asm
@@ -8,6 +8,8 @@
 # A trap looks like an item Link does not own yet (of those the seed has), or like rupees, bombs or arrows once he owns
 # them all: TrapLooks picks the items (TRAP_LOOKS, one for each room & 7) as he comes into a room, from the lists of
 # trapLooks. A rupoor out of a chest shows black (chest.asm RenderChestItem).
+# The minus drops (MINUS_*: locations/items.py) look like the bombs, arrows, powder or heart they take (TrapMinus); once Link
+# has one, it shows over his head with its number (chest.asm DrawCounted, patches/pickups.py), instead of a text.
 import binascii
 import random
 from assembler import ASM
@@ -38,6 +40,15 @@ def rupoorAmounts(settings):
     if settings.traprupoor == "random":
         return RUPEE_STEPS if settings.logic != "casual" else RUPEE_STEPS[:-1]
     return RUPOOR_AMOUNTS[settings.traprupoor]
+
+
+def rollMinusDrops(spots, settings, rnd):
+    """What each minus drop takes, and how many. (They are placed as one kind of item: the placers pick from the kinds that
+    are left, and 30 more kinds of junk would push the items that matter to the end.)"""
+    for spot in spots:
+        if spot.item == MINUS_DROP:
+            kind = rnd.choice(list(MINUS_AMOUNTS))
+            spot.item = "MINUS_%s_%d" % (kind, rnd.choice(MINUS_AMOUNTS[kind]))
 
 
 def harmKinds(settings):
@@ -102,6 +113,7 @@ def addTraps(rom, settings):
     jp   TrapJoypad             ; $4006
     jp   TrapFrame              ; $4009
     jp   RupoorMessage          ; $400C
+    jp   TrapMinus              ; $400F
 
 T_FREEZE := $B900               ; SRAM: the freeze's time left (8 frames a tick)
 T_INVERT := $B901               ; the inverted controls'
@@ -280,7 +292,6 @@ Ambush:
 
 TrapRupoor:
     ; the rupoor's amount (by the item: $68 is 50, $77-$7E the others, as RUPEE_STEPS), at most what Link holds
-    ; (with rupees left to take once the counter is at 0, the game would take them from the next ones found)
     push bc
     call TrapInit
     call Jingle
@@ -315,13 +326,64 @@ TrapRupoor:
     ld   e, l
 .take:
     ld   a, e
-    ld   [$DB92], a             ; wSubstractRupeeBufferLow
     ld   [T_TAKEN], a
     ld   a, d
-    ld   [$DB91], a             ; wSubstractRupeeBufferHigh
     ld   [T_TAKEN + 1], a
+    ld   hl, $DB92              ; wSubstractRupeeBufferLow, High: to what waits already (RupeesNow takes it all)
+    ld   a, [hl]
+    add  a, e
+    ld   [hl-], a
+    ld   a, [hl]
+    adc  a, d
+    ld   [hl], a
     pop  bc
     ret
+
+TrapMinus:
+    ; a minus drop (by the item: 9 of bombs, 9 of arrows, 9 of powder, then 1 to 3 hearts): that many less, down to 0
+    push bc
+    call TrapInit
+    call Jingle
+    call CountTrap
+    ldh  a, [$FFF1]             ; (the item, GiveItemFromChest)
+    sub  MINUS_FIRST
+    ld   hl, $DB4D              ; wBombCount
+    cp   9
+    jr   c, .take
+    sub  9
+    ld   l, $45                 ; wArrowCount
+    cp   9
+    jr   c, .take
+    sub  9
+    ld   l, $4C                 ; wMagicPowderCount
+    cp   9
+    jr   c, .take
+    sub  9 - 1                  ; 1 to 3 hearts
+    add  a, a
+    add  a, a
+    add  a, a
+    call Hurt
+    pop  bc
+    ret
+.take:
+    push hl
+    ld   e, a
+    ld   d, $00
+    ld   hl, .amounts
+    add  hl, de
+    ld   e, [hl]
+    pop  hl
+    ld   a, [hl]                ; (BCD)
+    sub  e
+    daa
+    jr   nc, .set
+    xor  a
+.set:
+    ld   [hl], a
+    pop  bc
+    ret
+.amounts:
+    db   $01, $03, $05, $10, $20, $30, $40, $50, $60
 
 RupoorMessage:
     ; the message of the rupoor just found (ItemMessage: an item's message comes after it is given), into wCustomMessage,
@@ -509,6 +571,9 @@ TrapJoypad:
     jr   z, .buttons
     dec  [hl]
 .buttons:
+    ld   a, [$C124]             ; wRoomTransitionState: the screen scrolls, the joypad is not read: the buttons are as they
+    and  a                      ; were changed before it (swapped again, they went back and forth)
+    ret  nz
     ldh  a, [$FFCB]             ; b: the buttons held, c: those pressed this frame
     ld   b, a
     ld   a, [T_PREV]
@@ -548,6 +613,9 @@ TrapJoypad:
     and  $CF
     ld   c, a
 .invert:
+#IF CONTROLS_READ
+    ; (inverted controls: patches/controls.asm InvertDirs swaps the directions as it reads the joypad)
+#ELSE
     ld   a, [T_INVERT]
     and  a
     jr   z, .store
@@ -557,6 +625,7 @@ TrapJoypad:
     ld   a, c
     call SwapDirs
     ld   c, a
+#ENDIF
 .store:
     ld   a, [T_INVERT]
     and  a
@@ -572,7 +641,11 @@ TrapJoypad:
 .free:
     ld   a, e
     ld   [TRAP_HOLD], a
+#IF CONTROLS_READ
+    and  $01                    ; (only what a freeze or a lock takes away)
+#ELSE
     and  a
+#ENDIF
     ret  z
     ld   a, b
     ldh  [$FFCB], a

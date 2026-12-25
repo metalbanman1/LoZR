@@ -22,9 +22,17 @@ def fixShieldDisplay(rom):
     rom.patch(0x00, 0x1A9A, ASM("ld a, [$C15A]"), ASM("ld a, [$DB44]"))
 
 
+def used(settings):
+    """Is controls.asm in the ROM? (addControls)"""
+    from patches.weapons import superWeaponItems
+    return bool(settings.itembuttons or settings.dashbutton or settings.quickdash != 'none' or settings.quicklift or settings.quickrestock
+                or settings.pseudoboots or 'b' in superWeaponItems(settings))
+
+
 def setConstants(settings):
     """Assembler constants for controls.asm, and for the bank $3E main loop hook (multiworld.asm)."""
     assembler.const("ITEM_BUTTONS", 1 if settings.itembuttons or settings.dashbutton else 0)
+    assembler.const("CONTROLS_READ", 1 if used(settings) else 0)  # (it reads the joypad: ControlsReadJoypad)
     assembler.const("CONTROLS_AFTER_FRAME", CONTROLS_ADDR + 3)  # ControlsAfterFrame (controls.asm's 2nd jump)
     # Dash button: an extra button (bit in the controller 2 layout, see wP2Raw) that runs while held
     dash_mask = {'x': 0x10, 'y': 0x20, 'l1': 0x02, 'r1': 0x01, 'l2': 0x04, 'r2': 0x08}.get(settings.dashbutton, 0)
@@ -64,7 +72,9 @@ def setConstants(settings):
     assembler.const("START_ITEM_2", CHEST_ITEMS[settings.startitem2] if settings.startitem2 else 0xFF)
     from itempool import startsWithGoldenLeaves
     assembler.const("START_GOLDEN_LEAVES", 4 if startsWithGoldenLeaves(settings) else 0)
-    assembler.const("ENEMY_STATS_RAMP", 1 if settings.enemyhealth == 'ramp' or settings.enemydamage == 'ramp' else 0)
+    # Hell logic uses the boots' jump in midair in side view (logic/dungeon5.py): it stays in the game there (SideRun)
+    assembler.const("MIDAIR_JUMP", 1 if settings.logic == 'hell' else 0)
+    assembler.const("ENEMY_STATS_RAMP", 1 if settings.enemydamage == 'ramp' else 0)
 
 
 def addFarCall37(rom):

@@ -20,7 +20,7 @@ wRupeeDigits    := $DEF6    ; 4 bytes: digit * 8 (thousands first)
 RUPEE_TILE      := $F4
 RUPEE_HUD       := $9C2A
 
-; from UpdateRupeesCount (02:625C): the count went up, keep it in the wallet
+; from RupeesNow (patches/bank3e.asm/chest.asm): the count went up, keep it in the wallet
 RupeeCap:
     call WalletCap          ; de = cap (BCD)
     ld   a, [wRupeeHigh]

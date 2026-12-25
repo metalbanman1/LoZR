@@ -1,4 +1,9 @@
-**New in v0.15**
-- Layered hearts (setting): blue mail adds a row of blue hearts instead of halving damage. The acorn adds gold hearts until they're used up.
-- Both mails combine into purple mail: red's attack, blue's hearts.
-- LoZR core: purple Link, and half hearts show the layer behind.
+**New in v0.20**
+- Pots, bushes, rocks and chests that still hold a check are now colored in every room
+
+**Fixed**
+- Ground turning grey and rocks turning red near another area, like the swamp and Tal Tal Heights
+- The same seed giving different junk in some pots
+- Pop-ups over Link's head cut short at the edge of a room
+
+Install the new core and make a new seed to get the colors right.
