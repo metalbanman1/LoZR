@@ -1534,7 +1534,8 @@ PalBit:
     if marker == "star":
         addStar(rom, bank)
     elif marker == "question":
-        _putTiles(rom, QUESTION_TILE, questionTile())
+        if not any(rom.banks[0x3F][0x2800 + QUESTION_TILE * 0x10:0x2820 + QUESTION_TILE * 0x10]):  # (patches/mystery.py: its own)
+            _putTiles(rom, QUESTION_TILE, questionTile())
     elif marker == "item":
         from patches import bank3e
         labels = bank3e.ITEM_SPRITE_TABLES
@@ -1577,9 +1578,15 @@ def _tileData(rows, colors):
     return out
 
 
+# Tiles there that are written to as the game runs (empty in the sheet): the minus drops' number (patches/traps.py), the button
+# labels of the pause screen (patches/controls.asm MarkerTileIds), and F0-FF (map transitions, the wallet's digits...)
+WRITTEN_TILES = {0x4E, 0x4F, 0x50, 0x51, 0x88, 0x89, 0xE6, 0xE7} | set(range(0xF0, 0x100))
+
+
 def _putTiles(rom, tile, data):
-    # tiles of the sprite sheet always in VRAM bank 1 (patches/bank3f.py: D8-E7 are free)
+    # tiles of the sprite sheet always in VRAM bank 1 (patches/bank3f.py: D8-E5 are free)
     at = 0x2800 + tile * 0x10
+    assert not WRITTEN_TILES & set(range(tile, tile + len(data) // 0x10)), "the game writes to sprite tiles %02X+" % tile
     assert not any(rom.banks[0x3F][at:at + len(data)]), "sprite tiles %02X+ in use" % tile
     rom.banks[0x3F][at:at + len(data)] = data
 

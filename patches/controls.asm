@@ -1562,7 +1562,8 @@ ControlsAfterFrame:
     ret
 
 ; The labels' 8x16 sprite pairs in VRAM bank 1: tiles nothing else uses, so they stay after the pause screen (the
-; wallet's digits have $F4-$F6, patches/wallets.asm; the enemy star $D8-$E3; the follower $E8-$EF)
+; wallet's digits have $F4-$F6, patches/wallets.asm; the enemy star $D8-$E3, the question mark $E4; the follower $E8-$EF).
+; Listed in patches/enemydrops.py WRITTEN_TILES too
 MarkerTileIds:
     db   $88, $E6, $F8, $FA, $FC, $FE
 
