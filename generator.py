@@ -11,6 +11,7 @@ import mapgen
 import patches.overworld
 import patches.chestcolors
 import patches.spotcolors
+import patches.tilecolors
 import patches.enemydrops
 import patches.pickups
 import patches.traps
@@ -136,6 +137,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     assembler.const("MEDICINE_REFUND", (logic.world_setup.medicine_price or 28) // 2)  # a spare medicine (chest.asm)
     spot_colored = any(c != "off" for c in (settings.potcolor, settings.bushcolor, settings.rockcolor))
     assembler.const("SPOT_COLORS", 1 if logic.world_setup.pots and spot_colored else 0)  # patches/spotcolors.py
+    tile_colors = bool(settings.chestcolors or logic.world_setup.pots and spot_colored)
+    patches.tilecolors.setConstants(tile_colors)
     assembler.const("GOAL_MIX", 1 if mix else 0)  # patches/bank3e.asm/goalmix.asm
     assembler.const("GOAL_MIX_INSTRUMENTS", int(settings.mix_instruments or 0) if mix else 0)
     assembler.const("GOAL_MIX_SEASHELLS", int(settings.mix_seashells or "0", 16) if mix else 0)  # (BCD)
@@ -452,6 +455,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     spot_plan = {}
     if logic.world_setup.pots and spot_colors:  # (after the chest colors: their palettes are taken)
         spot_plan = patches.spotcolors.spotColors(rom, logic.world_setup.pots, spot_colors, chest_entries)
+    if tile_colors:
+        patches.tilecolors.addTileColors(rom, logic.world_setup.pots or [], spot_colors, chest_entries)
     if settings.traps:
         patches.traps.addTraps(rom, settings)
         patches.traps.addTrapLooks(rom, item_list, seed)

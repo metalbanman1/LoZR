@@ -1427,27 +1427,24 @@ ItemPicked:
     ret  nc
 #ENDIF
 MysteryReveal:
-    ; rst 8 $44: what entity bc was shows over Link's head for a moment (MysteryShown, he goes on); an earlier one that still
-    ; does goes. Keeps bc
-    ld   e, $0F
-    ld   d, b
-.other:
-    ld   hl, $C2C0 ; wEntitiesPrivateState2: $80 one that shows (else 1: its item is set)
-    add  hl, de
-    bit  7, [hl]
-    jr   z, .next
-    ld   hl, $C3A0
-    add  hl, de
+    ; rst 8 $44: what entity bc was shows over Link's head for a moment (MysteryShown, he goes on). Only the last one does: each
+    ; has its number (an earlier one can be out of the entities' slots just now: the free camera's pages). Keeps bc
+    ld   hl, $CE71 ; (patches/pickups.py NUMBER_IN + 1)
+    inc  [hl]
     ld   a, [hl]
-    cp   $30 ; ENTITY_KEY_DROP_POINT
-    jr   nz, .next
-    ld   hl, $C280
-    add  hl, de
-    ld   [hl], b
-.next:
-    dec  e
-    bit  7, e
-    jr   z, .other
+    ld   hl, $C2D0 ; wEntitiesPrivateState3
+    add  hl, bc
+    ld   [hl], a
+#IF FREE_CAMERA
+    ld   a, [$DD46] ; (patches/freecamera.py ACTIVE, HOME_ROOM)
+    and  a
+    jr   z, .itsRoom
+    ld   a, [$DDA8] ; one from over the room line: Link's room's now, as he is where it shows
+    ld   hl, $C3E0 ; wEntitiesRoomTable
+    add  hl, bc
+    ld   [hl], a
+.itsRoom:
+#ENDIF
     ld   hl, $C280
     add  hl, bc
     ld   [hl], $05 ; active again
@@ -1472,11 +1469,17 @@ MysteryReveal:
     ret
 
 MysteryShown:
+    ld   hl, $C2D0 ; another one came after it
+    add  hl, bc
+    ld   a, [$CE71]
+    cp   [hl]
+    jr   nz, .done
     ld   hl, $C2E0
     add  hl, bc
     ld   a, [hl]
     and  a
     jr   nz, .shows
+.done:
     ld   hl, $C280
     add  hl, bc
     ld   [hl], b

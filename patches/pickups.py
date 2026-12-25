@@ -12,6 +12,7 @@ PICKUP_BANK = banks.PICKUPS
 NUMBERS = 0x4200    # 16x16 each, 4 sprite tiles
 NUMBER_TILE = 0x4E  # the sprite tiles they show in (4E-51 in VRAM bank 1: free in every build, patches/bank3f.py)
 NUMBER_IN = 0xCE70  # which one is in them, + 1 (0: none. The game uses none of $C5E0-$CE7F, and wipes it as it loads a room)
+                    # ($CE71: the number of the last pop-up, chest.asm MysteryReveal)
 LOST = (1, 3, 5, 10, 20, 30, 40, 50, 60, 2)
 GAINED = (1, 5, 10, 20, 50, 100)
 COUNTS = {

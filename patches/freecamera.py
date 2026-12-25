@@ -11,7 +11,7 @@ How it works:
   the BG map with the game's draw commands (the current room's own tiles are left alone: the game draws them).
 """
 from assembler import ASM
-from patches import banks
+from patches import banks, tilecolors
 import binascii
 
 ROOM_W, ROOM_H = 20, 16  # in tiles
@@ -840,12 +840,39 @@ def exitMask(rom, room, variants):
 
 ROOM_BG_BANK = banks.CAMERA_ROOM_BG  # roomBgTable at $4000, then a table a world ($800 each)
 ROOM_BG_BANK2 = banks.CAMERA_ROOM_BG2  # those of WORLD 7 on (roomBgPlace)
+BLENDS_BANK = banks.CAMERA_BLENDS  # blendSlots, $200 a WORLD
 INDOOR_SHEETS_BANK = banks.CAMERA_SHEETS  # IndoorSheets: per world (INDOOR_MAPS), its rooms' sprite sheets (4 a room, $FF: kept), 1 KB
 
 
 def roomBgPlace(world):
-    """(bank, address in it, address of its OWN_SLOTS in it) of a WORLD's per-room BG table: 7 worlds a bank (RoomBg)."""
-    return (ROOM_BG_BANK, ROOM_BG_BANK2)[world // 7], world % 7 * 0x800, OWN_SLOTS - 0x4000 + world % 7 * 0x100
+    """(bank, address in it) of a WORLD's per-room BG table: 7 worlds a bank (RoomBg)."""
+    return (ROOM_BG_BANK, ROOM_BG_BANK2)[world // 7], world % 7 * 0x800
+
+
+def blendSlots(bg, cells):
+    """For the colour blend of the view (RoomBg): per row of a WORLD's per-room BG table (bg) the palette slots its room and the
+    one on its right use for the same things (bit p: slot p), then those with the one below. Only they blend: another area's
+    slot for something else would change this one's colours (the swamp's ground by the colour of the mountain's rocks).
+    cells: {row: [(tiles, attributes)]} (each map of the room)."""
+    def uses(row):
+        slots = [set() for _ in range(8)]
+        entry = bytes(bg[row * 8:row * 8 + 8])
+        for tiles, attrs in cells[row]:
+            for t, a in zip(tiles, attrs):
+                own = b""  # a tile the room has from its tileset or its animated tiles: the same number is another one there
+                if not a & 8 and t < (0x10 if entry[7] == 1 else 0x20):
+                    own = entry[3:5]
+                elif not a & 8 and 0x6C <= t < 0x70:
+                    own = entry[5:7]
+                slots[a & 7].add((t, a & 8, own))
+        return slots
+    used = {row: uses(row) for row in cells}
+    def shared(row, other):
+        if row not in used or other not in used:
+            return 0xFF
+        return sum(1 << p for p in range(8) if used[row][p] & used[other][p])
+    return bytes(shared(row, row + 1) if row % 16 < 15 else 0xFF for row in range(256)) + \
+        bytes(shared(row, row + 16) if row < 240 else 0xFF for row in range(256))
 
 
 def roomBgTable(rom, ts_base, ts_keep):
@@ -1233,7 +1260,7 @@ BIAS_Y    := $DDA0          ; 3 x 2 bytes: dy * 128 - CAM_Y
 BANK_SELF := $%(bank)02X
 ROOM_BG_BANK := $%(room_bg_bank)02X  ; roomBgTable (at $4000)
 ROOM_BG_BANK2 := $%(room_bg_bank2)02X
-OWN_SLOTS := $%(own_slots)04X  ; in ROOM_BG_BANK: per WORLD the rooms' own palette slots (checkMarks)
+BLENDS_BANK := $%(blends_bank)02X  ; blendSlots
 ADVANCE   := $%(advance)04X  ; bank 2 AdvanceTransition (HOOK_CODE)
 MAP_W     := %(map_w)d     ; the window: the 3x3 rooms around the current one, in tiles
 MAP_H     := %(map_h)d
@@ -1386,11 +1413,21 @@ RoomBg:
     ld   [PARAMS + 4], a
     ld   a, $02             ; the colours of the whole view blend by how much of each room it shows
     ld   [PARAMS + 5], a
-    xor  a                  ; the rooms' own palette slots (check colours): OWN_SLOTS, $100 a world
+    xor  a                  ; (no room has palette slots of its own)
     ld   [PARAMS + 6], a
-    ld   a, c
-    add  a, HIGH(OWN_SLOTS)
     ld   [PARAMS + 7], a
+    ldh  a, [$FF7F]         ; a core that can blend only the slots two rooms use for the same things (blendSlots)
+    cp   $0F
+    jr   nz, .blend
+    ld   a, $06
+    ld   [PARAMS + 5], a
+    ld   a, [WORLD]
+    add  a, a
+    add  a, $40
+    ld   [PARAMS + 7], a
+    ld   a, BLENDS_BANK
+    ld   [PARAMS + 8], a
+.blend:
     ld   a, $08
     ldh  [$FF7F], a
     ret
@@ -11624,10 +11661,7 @@ ACTOR_BANK = banks.CAMERA_ACTORS  # ACTOR_SRC at $4000
 MARK_INDEX = 0x4000  # MARK_BANK: per WORLD ($200 each, 16) a pointer per room (by its number's low byte) to its marks, 0: none
 MARK_CODE = 0x6000   # MARK_BANK: MarkSetup, MarkPart (+3)
 MARK_LISTS = 0x6500  # MARK_BANK: a room's marks: their number, then each: its cell, a spot's index (patches/pots.py)
-                     # or a chest's room status address, 8 | its palette
-OWN_SLOTS = 0x7800   # ROOM_BG_BANK: per WORLD ($100 each) a byte per row of its per-room BG table: the palette slots the
-                     # room's check colours take (the emulator does not blend them across the view)
-PALETTES_BANK = banks.CAMERA_PALETTES  # the BG palettes of the rooms with check colours (64 bytes each)
+                     # or a chest's room status address, its nibble (MARK_GRID)
 
 ACTOR_SRC = r"""
 PAGES     := $D000          ; (as CODE's: PageHigh)
@@ -12672,7 +12706,8 @@ ApplyForeignSprite:
 """
 
 MARK_SRC = r"""
-MARK_GRID := $D200          ; WRAM bank 7: per window room 40 bytes, a nibble a cell (even cells low): 8 | palette
+MARK_GRID := $D200          ; WRAM bank 7: per window room 40 bytes, a nibble a cell (even cells low): 15 a spot, 8 | a chest's
+                            ; colours (its palette bits), for the core (patches/tilecolors.py)
 PART_WIN  := $DF16          ; (bank 1, under the stack) EmitCommands: the window index of the part drawn
 MARK_ANY  := $DF17          ; 9 bytes: non-zero: the window room has marks
 MARK_SRAM := $DF20          ; the spots' taken bits: their page ($B3, $B4), 0: none taken
@@ -12705,6 +12740,17 @@ REC_BANK  := $06
 ; After SetCenter: the window's rooms -> MARK_GRID, MARK_ANY: their cells
 ; whose check is still there (a spot: its bit in SRAM, as SpotCheck; a chest: closed, its room status bit 4 clear)
 MarkSetup:
+    call HasCore            ; (patches/tilecolors.py: other emulators only colour the checks of the room Link is in)
+    jr   z, .on
+    ld   hl, MARK_ANY
+    ld   b, 9
+    xor  a
+.none:
+    ld   [hl+], a
+    dec  b
+    jr   nz, .none
+    ret
+.on:
     call $27D0              ; EnableSRAM
     ld   a, [$B501]         ; POT_SIGN: no bits yet: none taken
     cp   $A5
@@ -12768,7 +12814,7 @@ MarkSetup:
     ld   d, [hl]
     inc  hl
     ld   a, [hl+]
-    ld   [MARK_TMP + 1], a  ; 8 | the palette
+    ld   [MARK_TMP + 1], a  ; 8 | its nibble (MARK_GRID)
     push hl
     call Untaken
     call c, SetMark
@@ -12783,6 +12829,9 @@ MarkSetup:
     cp   9
     jr   nz, .room
     ret
+
+HasCore:
+%(has_core)s
 
 ; de: a spot's index (below $D800) or a chest's room status address -> carry: its check is still there
 Untaken:
@@ -12826,7 +12875,7 @@ Untaken:
     scf
     ret
 
-; MARK_TMP: a cell, 8 | a palette -> its nibble in MARK_GRID for window room MARK_Q
+; MARK_TMP: a cell, its nibble -> into MARK_GRID for window room MARK_Q
 SetMark:
     ld   a, [MARK_Q]
     ld   c, a
@@ -12874,7 +12923,7 @@ GridAddr:
 
 ; A part of window room PART_WIN was drawn: from its map (c = 0: its attributes at ATTR_PTR, its first tile at
 ; (TX, TY)), its record (c = 1, LIVE_REC: ATTR_PTR and TX or TY are past it, EmitLive) or the live objects of the room Link is
-; in (c = 2, the same). Its cells whose check is still there (MARK_GRID) get the check's palette; in a record and in the
+; in (c = 2, the same). Its cells whose check is still there (MARK_GRID) get the check's colours; in a record and in the
 ; current room, while the object there is still a check's.
 MarkPart:
     ld   a, [PART_WIN]
@@ -12966,11 +13015,14 @@ MarkPart:
 .put:
     pop  hl
     push hl
-    ld   a, [hl]            ; (the draw buffer, WRAM bank 1)
-    and  $F8
-    ld   e, a
+    set  4, [hl]            ; (the draw buffer, WRAM bank 1; tilecolors.MARK)
     ld   a, d
     and  $07
+    cp   $07
+    jr   z, .nextTile       ; a spot
+    ld   e, a
+    ld   a, [hl]
+    and  $F8
     or   e
     ld   [hl], a
 .nextTile:
@@ -13390,19 +13442,16 @@ EdgePass:                   ; a bit per object (overworld, then indoors): its ph
 
 
 def checkMarks(rom, check_colors, overworld_maps, worlds, indoor_maps):
-    """Check colours (patches/spotcolors.py, chestcolors.py) in the rooms around the current one. Per room with
-    marked spots or a coloured chest: its BG palettes with the check colours (a copy in PALETTES_BANK, its row of the
-    per-room BG table points there), the palette slots they take (OWN_SLOTS) and its marks (MARK_INDEX: MarkSetup
+    """Check colours (patches/tilecolors.py) in the rooms around the current one: per room its marks (MARK_INDEX: MarkSetup
     draws them while their check is still there). Returns the number of rooms with marks."""
-    from patches import spotcolors, chestcolors
+    from patches import chestcolors
     spot_plan, pots, chest_entries = check_colors
     tables = rom.banks[MARK_BANK]
-    where = {room: (0, room, 0xFE, room * 8) for room in range(256)}  # WORLD, its table row, chest key, row address (in its bank)
+    where = {room: (0, 0xFE) for room in range(256)}  # WORLD, chest key
     maps = dict(enumerate(overworld_maps))
     for w, (m, rooms, masks, groups, bg_rows, vtab) in enumerate(worlds):
         for r in rooms:
-            row = vtab[r & 0xFF] if vtab is not None else r & 0xFF
-            where[r] = (w + 1, row, m, roomBgPlace(w + 1)[1] + row * 8)
+            where[r] = (w + 1, m)
             maps[r] = indoor_maps[r]
     chests = {(e[0], e[1]): e for e in chest_entries}
     by_room = {}
@@ -13412,69 +13461,31 @@ def checkMarks(rom, check_colors, overworld_maps, worlds, indoor_maps):
     def shows(room, cell, obj, chest=False):  # every map of the room has obj there (a chest: while closed)
         return all(objs[cell] == obj for status, objs in maps[room] if not (chest and status & 0x10))
 
-    def colour(rgb):
-        r, g, b = rgb
-        return r | g << 5 | b << 10
-
-    copies = {}
-    palettes = rom.banks[PALETTES_BANK]
-    assert not any(palettes), "bank $%02X in use" % PALETTES_BANK
-    assert not any(any(rom.banks[bank][OWN_SLOTS - 0x4000:]) for bank in (ROOM_BG_BANK, ROOM_BG_BANK2)), "OWN_SLOTS in use"
-    assert len(worlds) + 1 <= 14 and OWN_SLOTS - 0x4000 >= 7 * 0x800
     assert not any(tables[MARK_INDEX - 0x4000:0x4000]), "MARK_BANK in use from MARK_INDEX"
     assert MARK_INDEX + (len(worlds) + 1) * 0x200 <= MARK_CODE
     lists = bytearray()
     marked_rooms = 0
     for room in sorted(where):
-        world, row, key, at = where[room]
-        bg_nr, _, own_at = roomBgPlace(world)
-        bg_bank = rom.banks[bg_nr]
+        world, key = where[room]
         plan = spot_plan.get(room)
         chest = chests.get((key, room & 0xFF))
-        if (plan is None or plan[2]) and chest is None:
-            continue  # (a merged palette: the game's own, in the current room only)
-        if plan is not None and plan[2]:
-            plan = None
-        bank, lo, hi = bg_bank[at:at + 3]
-        addr = lo | hi << 8
-        base = rom.banks[bank][addr - 0x4000:addr - 0x4000 + 64]
-        pal = [base[i * 2] | base[i * 2 + 1] << 8 for i in range(32)]
-        new = list(pal)
-        own = 0
         marks = []
         objs = maps[room][0][1]
         if plan is not None:
-            marked, quads, remaps = plan
-            for normal, p, c in marked:
-                sets = spotcolors.COLOR_SETS[spotcolors.COLOR_NAMES[c]]
-                new[p * 4:p * 4 + 4] = [pal[normal * 4], colour(sets[0]), colour(sets[1]), pal[normal * 4 + 3]]
-                own |= 1 << p
             for cell, index in by_room.get(room, ()):
                 obj = objs[cell]
-                if obj in quads and shows(room, cell, obj):
-                    marks.append((cell, index, quads[obj][0] & 7))
+                if obj in plan[3] and shows(room, cell, obj):
+                    marks.append((cell, index, 15))
         if chest is not None and room < 0x300:
-            p, normal, cat = chest[2] & 7, chest[6] & 7, chest[7]
-            sets = chestcolors.CATEGORY_COLORS[cat]
-            new[p * 4:p * 4 + 4] = [colour(sets[0]), colour(sets[1]), colour(sets[2]), pal[normal * 4 + 3]]
-            own |= 1 << p
             status = (0xD800, 0xD900, 0xDA00)[room >> 8] + (room & 0xFF)
             cells = [cell for cell in range(80) if objs[cell] == chestcolors.OBJECT_CHEST_CLOSED]
             if len(cells) == 1 and shows(room, cells[0], chestcolors.OBJECT_CHEST_CLOSED, chest=True):
-                marks.append((cells[0], status, p))
-        data = b"".join(bytes([v & 0xFF, v >> 8]) for v in new)
-        if data not in copies:
-            copies[data] = len(copies) * 64
-            assert len(copies) * 64 <= 0x4000, "too many rooms with check colours"
-            palettes[copies[data]:copies[data] + 64] = data
-        copy = 0x4000 + copies[data]
-        bg_bank[at:at + 3] = bytes([PALETTES_BANK, copy & 0xFF, copy >> 8])
-        bg_bank[own_at + row] = own
+                marks.append((cells[0], status, 8 | chest[7]))
         if marks:
             pointer = MARK_LISTS + len(lists)
             at_index = MARK_INDEX - 0x4000 + world * 0x200 + (room & 0xFF) * 2
             tables[at_index:at_index + 2] = bytes([pointer & 0xFF, pointer >> 8])
-            lists += bytes([len(marks)]) + b"".join(bytes([cell, index & 0xFF, index >> 8, 8 | p]) for cell, index, p in marks)
+            lists += bytes([len(marks)]) + b"".join(bytes([cell, index & 0xFF, index >> 8, nibble]) for cell, index, nibble in marks)
             marked_rooms += 1
     assert MARK_LISTS + len(lists) <= 0x8000, "the marks do not fit"
     tables[MARK_LISTS - 0x4000:MARK_LISTS - 0x4000 + len(lists)] = lists
@@ -13574,7 +13585,7 @@ def addFreeCamera(rom, check_colors=None):
         bg = bytearray(0x800)
         for r, row in bg_rows.items():
             bg[(r & 0xFF) * 8:(r & 0xFF) * 8 + 8] = row
-        bg_nr, at, _ = roomBgPlace(w + 1)
+        bg_nr, at = roomBgPlace(w + 1)
         assert not any(rom.banks[bg_nr][at:at + 0x800]), "bank $%02X in use at $%04X" % (bg_nr, 0x4000 + at)
         rom.banks[bg_nr][at:at + 0x800] = bg
         # the sprite sheets each room loads (as the game, 00:0DFD): the emulator draws a neighbour's entities with
@@ -13621,8 +13632,21 @@ def addFreeCamera(rom, check_colors=None):
             tileset[room] = ts_base[room]
     area_anim = [0xFF if g is None else g for g in area_group]
     assert not any(rom.banks[ROOM_BG_BANK][:0x800])
-    rom.banks[ROOM_BG_BANK][:0x800] = roomBgTable(rom, ts_base, ts_keep)
-    # check colours in the rooms around (spots, chests): their palettes, own slots and marks (MarkSetup)
+    bg = roomBgTable(rom, ts_base, ts_keep)
+    rom.banks[ROOM_BG_BANK][:0x800] = bg
+    blends = rom.banks[BLENDS_BANK]
+    assert not any(blends), "bank $%02X in use" % BLENDS_BANK
+    def stored(bank, low, high):  # a room's map: store
+        data = rom.banks[bank][(low | high << 8) - 0x4000:][:2 * ROOM_W * ROOM_H]
+        return data[:ROOM_W * ROOM_H], data[ROOM_W * ROOM_H:]
+    blends[:0x200] = blendSlots(bg, {room: [stored(banks[room], lows[room], highs[room])] +
+                                     ([stored(var_bank[room], var_lo[room], var_hi[room])] if variants[room] else []) for room in range(256)})
+    for w, (m, rooms, masks, groups, bg_rows, vtab) in enumerate(worlds):
+        bg_nr, at = roomBgPlace(w + 1)
+        assert (w + 2) * 0x200 <= 0x4000
+        blends[(w + 1) * 0x200:(w + 2) * 0x200] = blendSlots(rom.banks[bg_nr][at:at + 0x800], {
+            vtab[r & 0xFF] if vtab is not None else r & 0xFF: [(tiles, attrs)] for r, (objs, tiles, attrs) in rooms.items()})
+    # check colours in the rooms around (spots, chests): their marks (MarkSetup)
     if check_colors:
         checkMarks(rom, check_colors, overworld_maps, worlds, indoor_maps)
     def table(label, values):
@@ -13723,7 +13747,7 @@ def addFreeCamera(rom, check_colors=None):
     mark = binascii.unhexlify(ASM(MARK_SRC % {
         "types": ", ".join("$%02X" % v for v in [len(types)] + types) if types else "$01, $00",
         "grid_lo": "$%02X" % (0xD200 // 8 & 0xFF), "grid_hi": "$%02X" % (0xD200 // 8 >> 8),
-        "index_hi": "$%02X" % (MARK_INDEX >> 8), "rec_shown": "$%04X" % (0xD000 + 0x50),
+        "has_core": tilecolors.HAS_CORE, "index_hi": "$%02X" % (MARK_INDEX >> 8), "rec_shown": "$%04X" % (0xD000 + 0x50),
         "kill_rooms": ", ".join("$%02X" % v for v in kill_rooms + [0]),
         "edge_pass": ", ".join("$%02X" % v for v in edgePass(rom, OVERWORLD_PHYSICS[1] - 0x4000) + edgePass(rom, INDOOR_PHYSICS[1] - 0x4000))},
         MARK_CODE))
@@ -13746,8 +13770,8 @@ def addFreeCamera(rom, check_colors=None):
         assert ("\n%s:\n" % label) in src, label
         src = src.replace("\n%s:\n" % label, "\n%s:\n    ret\n" % label)
     code_labels = {}
-    code = binascii.unhexlify(ASM(addr_consts + src % {"sheet_base": sheet_base, "map_w": MAP_W, "map_h": MAP_H, "room_data": ROOM_DATA, "bank": BANK, "indoor_bank": indoor_bank, "zone_bank": ZONE_BANK, "zones": int(ZONES), "edges_bank": EDGES_BANK, "sprite_need": SPRITE_NEED, "sprites_bank": SPRITES_BANK, "slot_sprites": SLOT_SPRITES, "type_slots": TYPE_SLOTS, "room_bg_bank": ROOM_BG_BANK, "room_bg_bank2": ROOM_BG_BANK2, "slot_table": SLOT_TABLE, "tables_bank": TABLES_BANK,
-                                         "cell_hooks": int(cell_hooks), "cell_shim": CELL_SHIM, "mark_code": MARK_CODE, "mark_bank": MARK_BANK, "actor_bank": ACTOR_BANK, "own_slots": OWN_SLOTS,
+    code = binascii.unhexlify(ASM(addr_consts + src % {"sheet_base": sheet_base, "map_w": MAP_W, "map_h": MAP_H, "room_data": ROOM_DATA, "bank": BANK, "indoor_bank": indoor_bank, "zone_bank": ZONE_BANK, "zones": int(ZONES), "edges_bank": EDGES_BANK, "sprite_need": SPRITE_NEED, "sprites_bank": SPRITES_BANK, "slot_sprites": SLOT_SPRITES, "type_slots": TYPE_SLOTS, "room_bg_bank": ROOM_BG_BANK, "room_bg_bank2": ROOM_BG_BANK2, "blends_bank": BLENDS_BANK, "slot_table": SLOT_TABLE, "tables_bank": TABLES_BANK,
+                                         "cell_hooks": int(cell_hooks), "cell_shim": CELL_SHIM, "mark_code": MARK_CODE, "mark_bank": MARK_BANK, "actor_bank": ACTOR_BANK,
                                          "cell_types": cell_types, "cell_state": "$%04X" % spotcolors.STATE if spots else "NoState", "chest_state": "$%04X" % chestcolors.STATE_ADDR if chests else "NoState", "hostile": hostileTypes(), "shots": typeBits(SHOTS),
                                          "maps_bank": MAPS_BANK, "rooms_per_bank": ROOMS_PER_BANK,
                                          "ow_tiles": OVERWORLD_TILEMAP[1], "ow_tiles_bank": OVERWORLD_TILEMAP[0],

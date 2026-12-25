@@ -45,13 +45,9 @@ def rupoorAmounts(settings):
 def rollMinusDrops(spots, settings, rnd):
     """What each minus drop takes, and how many. (They are placed as one kind of item: the placers pick from the kinds that
     are left, and 30 more kinds of junk would push the items that matter to the end.)"""
-    from patches.chestcolors import UNCOLORED_CHEST_ROOMS, category
     for spot in spots:
         if spot.item == MINUS_DROP:
-            kinds = list(MINUS_AMOUNTS)
-            if settings.chestcolors and type(spot).__name__ in ("Chest", "DungeonChest") and spot.room in UNCOLORED_CHEST_ROOMS:
-                kinds = [kind for kind in kinds if category("MINUS_%s_1" % kind) is None]
-            kind = rnd.choice(kinds)
+            kind = rnd.choice(list(MINUS_AMOUNTS))
             spot.item = "MINUS_%s_%d" % (kind, rnd.choice(MINUS_AMOUNTS[kind]))
 
 

@@ -1,6 +1,8 @@
 # Pot, bush and rock sanity: a spot that still holds a check is drawn in a color of its own (settings potcolor,
 # bushcolor, rockcolor), until its item is taken.
 #
+# With the LoZR core those tiles just have colors of their own (attribute bit 4: patches/tilecolors.py). Other emulators:
+#
 # On GBC each 8x8 background tile takes one of 8 background palettes. Per room we pick a palette nothing there uses
 # (nor the chest colors, patches/chestcolors.py), and give the spot's tiles that palette: colors 0 and 3 (the ground
 # and the outline) from the spot's normal palette, 1 and 2 from the color picked. Like the chest colors:
@@ -13,9 +15,9 @@
 # The plan and the code are in POT_BANK (patches/pots.py), next to the spot table.
 import binascii
 from assembler import ASM
-from roomEditor import RoomEditor
 from locations.pot import POT_BANK
 import patches.chestcolors as cc
+from patches import tilecolors
 
 COLOR_NAMES = ["purple", "red", "gold", "blue", "white"]
 # Colors 1 and 2 (5 bits per channel) of a marked spot, by color
@@ -33,19 +35,21 @@ POINTERS = 0x7000  # the plans' addresses (2 bytes each)
 PLANS = 0x7200     # up to $7FFF
 HOOK = 0x747A      # bank 1A, free space (before the chest colors at $7800)
 SPOT_TYPES = (0x20, 0x5C, 0xD3, 0xDD)  # the objects SpotHook looks at (pots and rocks, bushes, crystals): patches/freecamera.py CellSync
-# WRAM (unused by the game): $DB9F: $80 | group << 4 | 4 (a merged palette, MERGES) | number of marked palettes (0-2);
+# WRAM (unused by the game): $DB9F: $80 | group << 4 | 4 (a merged palette, MERGES) | number of marked palettes (0-2; 3: the
+# LoZR core colors them);
 # $DBA0: room;
 # $DBA1, $DBA2: a marked palette each (normal palette | marked palette << 3); $DBA4: their colors (3 bits each).
 # SRAM: $B502-$B511 the game's colors of the marked palettes, $B520-$B52D SpotFrame's work (next to pots.asm's)
 STATE = 0xDB9F
 
 
-# Rooms where every palette is taken: one palette's few tiles (a lamp, a chest's lower half, a block) move to the
-# palette closest in color, which frees it for the marked spots. (room: (palette freed, palette its tiles take,
-# objects that take another palette instead))
-MERGES = {0x136: (3, 2), 0x152: (3, 6, {0xAC: 2}), 0x172: (1, 2), 0x2A2: (7, 0), 0x2B0: (3, 6), 0x2D6: (3, 2)}
-# Room $176 (D4): its one palette 1 object, a block at the edge of the shallow water that no way uses, goes
-REMOVED_BLOCK = (0x176, 8, 4, 0xA6, 0x1B)
+# Rooms where every palette is taken (or only the status bar's are left): one palette's few tiles (a lamp, a chest's
+# lower half, the corner of a tree) move to the palette closest in color, which frees it for the marked spots.
+# room: (palette freed, palette its tiles take, objects that take another palette instead).
+# $172, $176, $1B6: only the pots have palette 0: the ones without a check move. (Not needed with the LoZR core.)
+MERGES = {0x007: (5, 0), 0x00E: (5, 3), 0x024: (5, 0), 0x034: (5, 0), 0x058: (5, 0), 0x0C5: (5, 0), 0x0D4: (5, 0), 0x0D5: (5, 0),
+          0x136: (3, 2), 0x152: (3, 6, {0xAC: 2}), 0x172: (0, 3), 0x176: (0, 3), 0x1B6: (0, 3), 0x2A2: (7, 0),
+          0x2A3: (3, 7), 0x2A8: (3, 7), 0x2B0: (3, 6), 0x2D6: (3, 2), 0x2D7: (3, 7), 0x2FE: (3, 7)}
 
 
 def _group(room):
@@ -63,12 +67,16 @@ def _neighbours(room, positions, at_position):
 
 
 def plans(rom, pots, colors, chest_entries):
-    """Per room with spots: (marked palettes [(normal, marked, color)], {object: marked attributes})."""
+    """Per room with spots: (marked palettes [(normal, marked, color)], {object: marked attributes}, {object: its attributes
+    with a merged palette}, {object: its attributes for the LoZR core})."""
+    from patches.freecamera import roomVariant
     maps, positions = cc._roomMaps(rom)
     at_position = {pos: room for room, pos in positions.items()}
     chest_palette = {}
     chest_kept = {}  # chests whose colors stay on while scrolling to the rooms around (chestcolors.py: keep)
     for e in chest_entries:
+        if e[6] & 0x40:  # (colored by the LoZR core only)
+            continue
         chest_palette[(e[0], e[1])] = e[2] & 7
         if e[6] & 0x80:
             chest_kept[(e[0], e[1])] = e[2] & 7
@@ -98,11 +106,15 @@ def plans(rom, pots, colors, chest_entries):
         remaps = {}  # object -> its attributes, with the merged palette (always)
         if room in MERGES:
             freed, to, *own_to = MERGES[room]
-            for obj in set(tiles):
+            variant = roomVariant(rom, room) if room < 0x100 else None  # (its other layout: a gate open...)
+            for obj in set(tiles) | set(variant[2] if variant else ()):
                 quad = attrs[obj * 4:obj * 4 + 4]
                 if any(a & 7 == freed for a in quad):
                     t = own_to[0].get(obj, to) if own_to else to
                     remaps[obj] = bytes((a & 0xF8) | t if a & 7 == freed else a for a in quad)
+            attrs = bytearray(attrs)
+            for obj, quad in remaps.items():
+                attrs[obj * 4:obj * 4 + 4] = quad
             taken.discard(freed)
         key = cc.KEY_OVERWORLD if room < 0x100 else maps[room]
         if (key, room & 0xFF) in chest_palette:
@@ -117,8 +129,10 @@ def plans(rom, pots, colors, chest_entries):
         free = [p for p in range(7, -1, -1) if p not in around] + [p for p in range(7, -1, -1) if p not in taken and p in around]
         free = [p for p in free if p not in cc.HUD_PALETTES]  # (the status bar's)
         groups = {}  # (normal palette, color) -> [objects]
+        core = {}
         for x, y, kind in spots:
             obj = tiles[x + y * 10]
+            core[obj] = bytes(a | tilecolors.MARK for a in used(room)[1][obj * 4:obj * 4 + 4])
             quad = attrs[obj * 4:obj * 4 + 4]
             normal = {a & 7 for a in quad}
             if len(normal) != 1:
@@ -132,19 +146,11 @@ def plans(rom, pots, colors, chest_entries):
             marked.append((normal, p, COLOR_NAMES.index(color)))
             for obj in objects:
                 quads[obj] = bytes((a & 0xF8) | p for a in attrs[obj * 4:obj * 4 + 4])
-        if marked:
-            result[room] = (marked, quads, remaps)
+        result[room] = (marked, quads, remaps, core)
     return result
 
 
 def spotColors(rom, pots, colors, chest_entries):
-    room, x, y, block, water = REMOVED_BLOCK
-    if colors.get("pot") and any(p[0] == room for p in pots):
-        re = RoomEditor(rom, room)
-        objs = [o for o in re.objects if o.x == x and o.y == y and o.type_id == block]
-        assert len(objs) == 1, "the block of room %03X moved" % room
-        objs[0].type_id = water
-        re.store(rom)
     plan = plans(rom, pots, colors, chest_entries)
     bank = rom.banks[POT_BANK]
 
@@ -164,7 +170,7 @@ def spotColors(rom, pots, colors, chest_entries):
     index = bytearray(0x400)
     pointers = bytearray()
     data = bytearray()
-    for room, (marked, quads, remaps) in sorted(plan.items()):
+    for room, (marked, quads, remaps, core) in sorted(plan.items()):
         g, low = _group(room), room & 0xFF
         if (g, low) not in first:
             continue
@@ -175,11 +181,16 @@ def spotColors(rom, pots, colors, chest_entries):
         index[(g - 1) * 0x100 + low] = len(pointers) // 2
         data += bytes([start & 0xFF, start >> 8, count, len(marked) | (4 if remaps else 0)])
         data += bytes(normal | (p << 3) for normal, p, color in marked) + bytes(2 - len(marked))
-        data += bytes([marked[0][2] | ((marked[1][2] if len(marked) > 1 else 0) << 3)])
-        objects = [(obj, 0, quad) for obj, quad in quads.items()] + [(obj, 1, quad) for obj, quad in remaps.items() if obj not in quads]
+        data += bytes([sum(color << 3 * n for n, (normal, p, color) in enumerate(marked))])
+        objects = {obj: (1, quad) for obj, quad in remaps.items()}  # 1: a merged palette's object, always
+        for obj, with_core in core.items():
+            # a spot's, while it holds a check: its attributes, those for the LoZR core. 2: a merged palette's too: then the
+            # ones it has without a check. 3: only colored with the LoZR core
+            kind = 3 if obj not in quads else 2 if obj in remaps else 0
+            objects[obj] = (kind, quads.get(obj, bytes(4)) + with_core + (remaps[obj] if kind == 2 else b""))
         data += bytes([len(objects)])
-        for obj, always, quad in sorted(objects):
-            data += bytes([obj, always]) + quad  # (always: a merged palette's object; else a spot's, while it holds a check)
+        for obj, (kind, quad) in sorted(objects.items()):
+            data += bytes([obj, kind]) + quad
     assert len(pointers) // 2 <= 255 and len(data) <= 0x8000 - PLANS, (len(pointers), len(data))
     for addr, blob in ((INDEX, index), (POINTERS, pointers), (PLANS, data)):
         assert not any(bank[addr - 0x4000:addr - 0x4000 + len(blob)]), "POT_BANK space in use at %04X" % addr
@@ -246,6 +257,8 @@ SpotPlanLoad:
     jr   z, .load
     and  $03
     jr   z, .load
+    cp   $03                    ; (the LoZR core's: nothing to put back)
+    jr   z, .load
     ld   b, a
     ld   hl, STATE + 2
     ld   de, BACKUP
@@ -300,7 +313,11 @@ SpotPlanLoad:
     inc  hl
     inc  hl
     inc  hl
+    call HasCore
     ld   a, [hl+]               ; number of marked palettes
+    jr   nz, .number
+    ld   a, $03                 ; (the LoZR core needs none)
+.number:
     or   b
     ld   [STATE], a
     ld   a, [hl+]
@@ -376,6 +393,8 @@ SpotFrame:
     ret  nz
     ld   a, [STATE]
     and  $03
+    ret  z
+    cp   $03
     ret  z
     call $27D0                  ; EnableSRAM
     ld   [WANT + 8], a          ; entries left
@@ -536,26 +555,66 @@ SpotCheck:
     ld   a, [hl+]
     cp   c
     jr   z, .object
+    ld   a, [hl+]
+    push de                     ; the next one: past its 4, 8 or 12 bytes
+    ld   de, 4
+    cp   $01
+    jr   z, .skip
+    ld   e, 8
+    cp   $02
+    jr   nz, .skip
+    ld   e, 12
+.skip:
+    add  hl, de
+    pop  de
     pop  af
-    inc  hl
-    inc  hl
-    inc  hl
-    inc  hl
-    inc  hl
     jr   .findObject
 .object:
     pop  af
-    ld   a, [hl+]               ; always (an object of a merged palette)?
-    and  a
-    jr   z, .spotObject
+    call HasCore
+    ld   a, [hl+]
+    jr   nz, .other
+    cp   $01                    ; the LoZR core: a spot's object only
+    jr   z, .notSpot
+    pop  af
+    ld   c, a
+    call FindSpot
+    ret  nc
+    ld   de, 4
+    jr   .further
+.other:
+    cp   $03
+    jr   z, .notSpot
+    cp   $01                    ; an object of a merged palette: always
+    jr   nz, .spotObject
     pop  af
     scf
     ret
 .spotObject:
-    ; hl: its marked attributes. Is there a spot on this tile, its check not taken?
     pop  af
     ld   c, a
-.findSpot:
+    call FindSpot
+    ret  c
+    ; hl: its marked attributes, but no check: its own after them (2), or the game's
+    dec  hl
+    ld   a, [hl+]
+    and  a                      ; (no carry)
+    ret  z
+    ld   de, 8
+.further:
+    add  hl, de
+    scf
+    ret
+.notSpot:
+    pop  af
+    and  a
+    ret
+
+HasCore:
+HAS_CORE
+
+FindSpot:
+    ; is there a spot on tile b, its check not taken: carry. de: the room's first spot, c: their number. Keeps hl
     inc  de
     inc  de
     ld   a, [de]
@@ -565,12 +624,8 @@ SpotCheck:
     inc  de
     inc  de
     dec  c
-    jr   nz, .findSpot
+    jr   nz, FindSpot
     and  a                      ; (no carry)
-    ret
-.notSpot:
-    pop  af
-    and  a
     ret
 .spot:
     push hl
@@ -622,7 +677,7 @@ SpotCheck:
     and  a
     ret
     SETS_DATA
-    """.replace("SETS_DATA", "SpotSets:\n    db   " + ", ".join("$%02X" % v for v in sets)).replace("LOW(SETS)", "LOW(SpotSets)").replace("HIGH(SETS)", "HIGH(SpotSets)")
+    """.replace("HAS_CORE", tilecolors.HAS_CORE).replace("SETS_DATA", "SpotSets:\n    db   " + ", ".join("$%02X" % v for v in sets)).replace("LOW(SETS)", "LOW(SpotSets)").replace("HIGH(SETS)", "HIGH(SpotSets)")
        .replace("WANT + ", "$B520 + ").replace("WANT", "$B520").replace("BACKUP", "$B502")
        .replace("HIGH(INDEX)", "$%02X" % (INDEX >> 8)).replace("HIGH(POINTERS)", "$%02X" % (POINTERS >> 8))
        .replace("STATE + 5", "$%04X" % (STATE + 5)).replace("STATE + 3", "$%04X" % (STATE + 3))

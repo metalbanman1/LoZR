@@ -23,6 +23,12 @@ MainLoop:
     ld   a, [$DB95]
     cp   $0B
     ret  nz
+#IF TILE_COLORS
+    ; The colors of checks with the LoZR core (patches/tilecolors.py)
+    ld   hl, $4000
+    ld   a, TILE_COLORS_BANK
+    call FarBank                ; extra.asm
+#ENDIF
 #IF SPOT_COLORS
     ; Spots that still hold a check: their colors (patches/spotcolors.py SpotFrame, in POT_BANK)
     ld   hl, $6C06

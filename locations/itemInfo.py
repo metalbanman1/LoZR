@@ -66,12 +66,6 @@ class ItemInfo:
             if getattr(options, "goal", None) == "triforce" or (getattr(options, "goal", None) == "mix" and getattr(options, "mix_triforce", False)):
                 self.OPTIONS += ["TRIFORCE_PIECE"]
 
-        # Chests match contents: chests that can't be colored only hold junk
-        if getattr(options, "chestcolors", False) and type(self).__name__ in ("Chest", "DungeonChest"):
-            from patches.chestcolors import UNCOLORED_CHEST_ROOMS, category
-            if self.room in UNCOLORED_CHEST_ROOMS:
-                self.OPTIONS = [item for item in self.OPTIONS if category(item) is None]
-
     def read(self, rom):
         raise NotImplementedError()
 

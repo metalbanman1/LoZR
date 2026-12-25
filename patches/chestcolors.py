@@ -10,6 +10,7 @@ from locations.items import *
 # On GBC each 8x8 background tile takes one of 8 background palettes. For each colored chest we pick a palette that
 # nothing else uses (in the whole dungeon, or around the room outside), give the chest's tiles that palette, and set
 # its colors when the chest is drawn. Opened chests are another object, so they get their normal colors back.
+# With the LoZR core the chest's tiles have colors of their own instead (patches/tilecolors.py), in every room.
 
 HOOK_ADDR = 0x7800  # bank 1A, free space
 # The background palettes the status bar's tiles use, everywhere (the window's attributes): a palette recolored for
@@ -36,11 +37,6 @@ JUNK = {
     HEART_PIECE, HEART_CONTAINER, BAD_HEART_CONTAINER, MEDICINE, RED_TUNIC, BLUE_TUNIC,
     ARROWS_10, SINGLE_ARROW, MAX_ARROWS_UPGRADE, MAX_BOMBS_UPGRADE, MAX_POWDER_UPGRADE,
 }
-
-
-# Chest rooms where no palette is free: with this setting they only hold junk, so a
-# normal looking chest never hides something important (locations/itemInfo.py).
-UNCOLORED_CHEST_ROOMS = {0x034, 0x136, 0x176, 0x179, 0x1B6}
 
 
 def category(item):
@@ -243,10 +239,10 @@ def chestColors(rom, item_list):
         own, attrs = used(room)
         free_around = [p for p in range(7, -1, -1) if p not in taken and p not in HUD_PALETTES]
         free_room = [p for p in range(7, -1, -1) if p not in own and p not in HUD_PALETTES]
-        if attrs is None or not free_room:
+        if attrs is None:
             continue
-        p = (free_around or free_room)[0]
-        keep = 0x80 if free_around else 0x00
+        p = (free_around + free_room + [0])[0]
+        keep = 0x80 if free_around else 0x00 if free_room else 0x40  # ($40: no palette for it: with the LoZR core only)
         chest_attrs = attrs[OBJECT_CHEST_CLOSED * 4:OBJECT_CHEST_CLOSED * 4 + 4]
         entries.append(bytes([key, room & 0xFF] + [(a & 0xF8) | p for a in chest_attrs] + [keep | (chest_attrs[0] & 7), cat]))
 
@@ -264,10 +260,10 @@ def chestColors(rom, item_list):
         call nz, CheckRoom
         ld   a, b
         cp   $%02X
-        jr   nz, normal
+        jp   nz, normal
         ld   a, c
         cp   $%02X
-        jr   nz, normal
+        jp   nz, normal
         push bc
         push hl
         push de
@@ -300,9 +296,40 @@ def chestColors(rom, item_list):
         pop  de
         pop  hl
         pop  bc
-        jr   normal
+        jp   normal
 
     found:
+        ldh  a, [$FF7E] ; the LoZR core, with command 15: colors of its own (patches/tilecolors.py)
+        cp   $5A
+        jr   nz, palette
+        ldh  a, [$FF7F]
+        cp   $0F
+        jr   nz, palette
+        push hl
+        ld   de, 5
+        add  hl, de
+        ld   a, [hl] ; color set: the palette bits
+        or   $10
+        ld   b, a
+        pop  hl
+        ld   de, BUFFER
+        ld   c, 4
+    copyMarked:
+        ldi  a, [hl]
+        and  $F8
+        or   b
+        ld   [de], a
+        inc  de
+        dec  c
+        jr   nz, copyMarked
+        jp   palettesKept
+    palette:
+        push hl
+        ld   bc, 4
+        add  hl, bc
+        bit  6, [hl] ; no palette is free here
+        pop  hl
+        jr   nz, notFound
         ld   a, d
         ld   [STATE+1], a
         ld   a, e
