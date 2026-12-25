@@ -158,7 +158,7 @@ STAR_COLORS := $7BE0
 STAR_TILES := $7A80             ; the star's tile for each of its 120 frames
 ITEM_SPRITES := $7700           ; patches/bank3e.asm/chest.asm ItemSpriteTable (2 bytes an item)
 LARGE_SPRITES := $7800          ; LargeItemSpriteTable (4 bytes an item, from $80)
-TRAP_LOOKS := $B918             ; SRAM: the items the traps look like, by room & 7 (patches/traps.py)
+TRAP_LOOKS := $B920             ; SRAM: the items the traps look like: 16, by the room's number (patches/traps.py)
 WALLET_SPRITES := $7910         ; patches/bank3e.asm/wallet.asm WalletSprites
 
 EnemyFind:
@@ -1135,7 +1135,10 @@ ItemSprite:
 .trap:
     call $27D0                  ; EnableSRAM
     ldh  a, [$FFF6]
-    and  $07
+    ld   l, a
+    swap a
+    xor  l
+    and  $0F
     or   LOW(TRAP_LOOKS)
     ld   l, a
     ld   h, HIGH(TRAP_LOOKS)

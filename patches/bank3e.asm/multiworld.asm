@@ -23,6 +23,16 @@ MainLoop:
     ld   a, [$DB95]
     cp   $0B
     ret  nz
+#IF FREE_CAMERA
+    ; What was cut in a room next to Link's: its picture (patches/freecamera.py CutDraw)
+    ld   a, [$CD80]             ; CUT_COUNT
+    and  a
+    jr   z, .noCuts
+    ld   hl, $4003
+    ld   a, CUTS_BANK
+    call FarBank                ; extra.asm
+.noCuts:
+#ENDIF
 #IF TILE_COLORS
     ; The colors of checks with the LoZR core (patches/tilecolors.py)
     ld   hl, $4000

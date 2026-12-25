@@ -9,6 +9,7 @@ import assembler
 import utils
 import mapgen
 import patches.overworld
+import patches.checksleft
 import patches.chestcolors
 import patches.spotcolors
 import patches.tilecolors
@@ -303,6 +304,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     if (settings.checksonmap or settings.warpmenu) and settings.overworld in ("normal", "nodungeons"):
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, warps=settings.warpmenu or None,
                                   notes=bool(settings.mapnotes))
+    if settings.checksleft:
+        patches.checksleft.addChecksLeft(rom, logic.iteminfo_list, bool(settings.freecamera), bool(settings.skipfishing))
     if settings.textmode == 'instant':
         patches.aesthetics.fastText(rom)
         patches.instanttext.instantText(rom)
@@ -442,7 +445,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.seashellsensor.addSeashellSensor(rom, item_list)
 
     if not args.romdebugmode:
-        patches.core.addFrameCounter(rom, len([spot for spot in item_list if type(spot) != locations.keyLocation.KeyLocation]))
+        patches.core.addFrameCounter(rom, len([spot for spot in item_list if type(spot) != locations.keyLocation.KeyLocation]) + (4 if settings.skipfishing else 0))
 
     patches.core.warpHome(rom, settings.overworld == "dungeonchain" or settings.entranceshuffle in ("chaos", "insane", "madness"))  # Needs to be done after setting the start location.
     patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings)
@@ -459,9 +462,11 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.tilecolors.addTileColors(rom, logic.world_setup.pots or [], spot_colors, chest_entries)
     if settings.traps:
         patches.traps.addTraps(rom, settings)
-        patches.traps.addTrapLooks(rom, item_list, seed)
+        patches.traps.addTrapLooks(rom, item_list, seed, settings)
     if settings.mysteryitems:
         patches.mystery.addMysteryItems(rom)
+    if settings.skipfishing:
+        patches.fishingMinigame.skipFishing(rom, seed, settings.textmode != 'notextbox')
     if settings.bootsbreak:
         patches.bootsbreak.addBootsBreak(rom)
     if settings.layeredhearts:

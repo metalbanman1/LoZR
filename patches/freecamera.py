@@ -1247,7 +1247,7 @@ LINK_DY   := $CE5F
 ROOM_KEPT := $CE6D          ; 1 while the camera runs, 2: a menu or the map was closed (CameraOff), 3: and the rooms around are drawn
                             ; again (KeptDraw). (The game wipes it as it loads a room by a door: 0), 4: the view was put on Link in
                             ; that room, and the rooms around are drawn (KeptDraw)
-LOOP_KIND := $CE6C          ; 0: the current room's pass, 1: LOOP_ROOM's, $FF: all of them as the game runs them
+LOOP_KIND := $CE6C          ; 0: the current room's pass, 1: LOOP_ROOM's, $FF: all of them as the game runs them, $FE: none runs (NewEntity)
 EXT_PALS  := $DEFA          ; the palettes (a bit each) of what went to the extra sprites in this entity pass (FlushRange);
                             ; $DEFB: in the last one (patches/traps.py borrows a palette none of the sprites uses)
 VFX_CODE  := $DF00          ; 16 bytes: the room of each transient effect, as CTX_CODE (AddTranscientVfx). Under the
@@ -6995,6 +6995,8 @@ EntityLoop:
     call LinkBorders
     xor  a
     ld   [FLUSH_ON], a
+    ld   a, $FE
+    ld   [LOOP_KIND], a
     ret
 .leaves:
     call DropNeighbours     ; (it would run the rooms' around the one Link left as the new one's)
@@ -10755,6 +10757,20 @@ StatusHi:
     ld   a, $D9
     ret
 
+; For CUT_SRC: the map of the room whose entities run: de, its bank in CUT_BANK ($CC52). And bc bytes from CUT_FROM there to de
+CutMap:
+    ldh  a, [$FFF6]
+    call RoomMap
+    ld   [$CC52], a
+    ret
+CutCopy:
+    ld   hl, $CC50
+    ld   a, [hl+]
+    ld   h, [hl]
+    ld   l, a
+    ld   a, [$CC52]
+    jp   FARCOPY
+
 ; a = a room -> a = the ROM bank of its map (tiles, attributes, objects), de = its address. The map of its other
 ; layout once its status says so (wOverworldRoomStatus, WRAM bank 1: a bombed cave entrance, Eagle's Tower open...;
 ; VarList from the build). Changes bc, hl.
@@ -11663,6 +11679,600 @@ MARK_CODE = 0x6000   # MARK_BANK: MarkSetup, MarkPart (+3)
 MARK_LISTS = 0x6500  # MARK_BANK: a room's marks: their number, then each: its cell, a spot's index (patches/pots.py)
                      # or a chest's room status address, its nibble (MARK_GRID)
 
+CUTS_BANK = banks.CAMERA_CUTS
+IMAGES_BANK = banks.CAMERA_IMAGES
+IMAGE_SIZE = 0x1E0  # REC_SIZE
+
+
+def roomImage(objects, shown, attrs):
+    """A room's map as RecordRoom would keep it: its objects, the ones shown, the attributes of each one's 4 tiles"""
+    cells = bytearray()
+    for n in range(80):
+        at = n // 10 * 2 * ROOM_W + n % 10 * 2
+        cells += bytes([attrs[at], attrs[at + 1], attrs[at + ROOM_W], attrs[at + ROOM_W + 1]])
+    image = bytes(objects) + bytes(shown) + bytes(cells)
+    assert len(image) == IMAGE_SIZE
+    return image
+
+
+# What a shot or a bomb takes away in a room next to Link's (a bush cut, burnt or blown up, a frozen block...): the game does
+# it to that room's objects, which are only there while its entities run (EnsureObjects). A record of the room (as RecordRoom
+# keeps of one Link left) holds it from then on: all that reads the rooms around looks there first, and it is the room Link
+# finds when he walks in. The records start as the room's image (roomImage).
+CUT_SRC = r"""
+CUT_BUF   := $CC00          ; 80 bytes, and the next ones: only used within a call (the game uses none of $C5E0-$CE7F)
+CUT_FROM  := $CC50          ; 2 bytes (CutCopy: from CUT_FROM in CUT_BANK)
+CUT_BANK  := $CC52
+CUT_SIZE  := $CC53          ; the draw commands' sizes before
+CUT_ASIZE := $CC54
+CUT_NEW   := $CC55          ; the object shown there now ($FF: the same as the logic one)
+CUT_REC   := $CC56
+CUT_CELL  := $CC57
+CUT_HOME  := $CC58
+CUT_COUNT := $CD80          ; pictures that wait for CutDraw (the game wipes it as it loads a room: it draws that anyway)
+CUT_LIST  := $CD81          ; up to 6: the draw commands of the tiles (10 bytes), of the attributes (10)
+CTX_CODE  := $DD6E
+REC0      := $D000          ; (as CODE's)
+REC_SIZE  := $01E0
+REC_SHOWN := $50
+REC_ATTRS := $A0
+REC_BANK  := $06
+REC_ROOM  := $DC80
+REC_USED  := $DC88
+REC_DOOR  := $DC90
+REC_NEXT  := $DDC9
+DRAWN_L   := $DD42
+DRAWN_R   := $DD43
+DRAWN_T   := $DD44
+DRAWN_B   := $DD45
+ROOM_X0   := $DD47
+ROOM_Y0   := $DD48
+
+    jp   CutAway                ; $4000 (PotLift, patches/bank3e.asm/pots.asm)
+    jp   CutDraw                ; $4003 (each frame there is a picture: patches/bank3e.asm/multiworld.asm)
+
+; RevealObjectUnderObject (14:5526) for the object at wC11A of the room whose entities run (CTX_CODE not 0)
+CutAway:
+    push bc
+    ldh  a, [$FFD7]
+    ld   b, a
+    ldh  a, [$FFD8]
+    ld   c, a
+    push bc
+    ldh  a, [$FFD9]
+    ld   b, a
+    push bc
+    ldh  a, [$FFCD]             ; hIntersectedObjectTop, Left
+    ld   b, a
+    ldh  a, [$FFCE]
+    ld   c, a
+    push bc
+    call Place
+    ld   a, [$D600]             ; wDrawCommandsSize
+    ld   [CUT_SIZE], a
+    ld   a, [$DC90]             ; wDrawCommandsVRAM1Size
+    ld   [CUT_ASIZE], a
+    ; the game writes the object shown over the current room's (WRAM bank 2): that one is put back
+    call ObjectAt
+    ld   a, $02
+    ldh  [$FF70], a
+    ld   b, [hl]
+    ld   [hl], $FF
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   a, b
+    ld   [CUT_HOME], a
+    ld   a, $14
+    ld   [$DE01], a
+    ld   a, $55
+    ld   [$DE02], a
+    ld   a, $26
+    ld   [$DE03], a
+    ld   a, %(bank)s
+    ld   [$DE04], a
+    ld   a, [$C11A]
+    ld   e, a
+    ld   d, $00
+    call $0BD7                  ; Farcall
+    call ObjectAt
+    ld   a, [CUT_HOME]
+    ld   b, a
+    ld   a, $02
+    ldh  [$FF70], a
+    ld   c, [hl]
+    ld   [hl], b
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   a, c
+    ld   [CUT_NEW], a
+    call Keep
+    call Picture
+    pop  bc
+    ld   a, b
+    ldh  [$FFCD], a
+    ld   a, c
+    ldh  [$FFCE], a
+    pop  bc
+    ld   a, b
+    ldh  [$FFD9], a
+    pop  bc
+    ld   a, b
+    ldh  [$FFD7], a
+    ld   a, c
+    ldh  [$FFD8], a
+    pop  bc
+    ret
+
+; The object's place (hIntersectedObjectTop, Left) from the current room's origin: the game takes its BG address from there
+Place:
+    ld   a, [CTX_CODE]          ; 1 + (dx + 1) * 4 + dy + 1
+    dec  a
+    ld   c, a
+    bit  0, c
+    jr   nz, .column            ; the same row of rooms
+    ldh  a, [$FFCD]
+    add  a, $80                 ; 128 up or down
+    ldh  [$FFCD], a
+.column:
+    ld   a, c
+    and  $0C
+    cp   $04
+    ret  z
+    ld   b, $60                 ; 160 to the left
+    and  a
+    jr   z, .add
+    ld   b, $A0                 ; to the right
+.add:
+    ldh  a, [$FFCE]
+    add  a, b
+    ldh  [$FFCE], a
+    ret
+
+; hl = the object (wRoomObjects + wC11A)
+ObjectAt:
+    ld   a, [$C11A]
+    ld   hl, $D711
+    add  a, l
+    ld   l, a
+    ret  nc
+    inc  h
+    ret
+
+; What the object is now -> the room's record
+Keep:
+    call FindRec
+    call nc, NewRec
+    ld   [CUT_REC], a
+    ld   a, [$C11A]             ; its cell: Y * 10 + X
+    ld   b, a
+    swap a
+    and  $0F
+    ld   c, a
+    add  a, a
+    add  a, a
+    add  a, c
+    add  a, a
+    ld   c, a
+    ld   a, b
+    and  $0F
+    add  a, c
+    ld   [CUT_CELL], a
+    call ObjectAt
+    ld   b, [hl]
+    ld   a, [CUT_NEW]
+    cp   $FF
+    jr   nz, .shown
+    ld   a, b
+.shown:
+    ld   c, a
+    ld   a, [CUT_REC]
+    call RecAddr
+    ld   a, [CUT_CELL]
+    ld   l, a
+    ld   h, $00
+    add  hl, de
+    ld   a, REC_BANK
+    ldh  [$FF70], a
+    ld   [hl], b
+    ld   de, REC_SHOWN
+    add  hl, de
+    ld   [hl], c
+    ld   a, $01
+    ldh  [$FF70], a
+    ; its attributes, from the draw commands: address, $81, the upper and the lower tile, for each column
+    ld   a, [CUT_ASIZE]
+    ld   e, a
+    ld   a, [$DC90]
+    sub  e
+    cp   $0A
+    ret  nz
+    ld   a, [CUT_REC]
+    push de
+    call RecAddr
+    ld   hl, REC_ATTRS
+    add  hl, de
+    ld   a, [CUT_CELL]
+    ld   e, a
+    ld   d, $00
+    add  hl, de
+    add  hl, de
+    add  hl, de
+    add  hl, de
+    pop  de
+    push hl
+    ld   d, $00
+    ld   hl, $DC91 + 3
+    add  hl, de
+    ld   a, [hl+]
+    ld   b, a
+    ld   a, [hl+]
+    ld   c, a
+    inc  hl
+    inc  hl
+    inc  hl
+    ld   a, [hl+]
+    ld   d, a
+    ld   e, [hl]
+    pop  hl
+    ld   a, REC_BANK
+    ldh  [$FF70], a
+    ld   [hl], b                ; upper left, upper right, lower left, lower right
+    inc  hl
+    ld   [hl], d
+    inc  hl
+    ld   [hl], c
+    inc  hl
+    ld   [hl], e
+    ld   a, $01
+    ldh  [$FF70], a
+    ret
+
+; -> carry, a = the record of the room whose entities run
+FindRec:
+    ldh  a, [$FFF6]
+    ld   c, a
+    ld   b, $00
+    ld   a, $07
+    ldh  [$FF70], a
+    ld   hl, REC_USED
+.loop:
+    ld   a, [hl]
+    and  a
+    jr   z, .next
+    ld   a, l
+    sub  REC_USED - REC_ROOM
+    ld   e, a
+    ld   d, h
+    ld   a, [de]
+    cp   c
+    jr   z, .found
+.next:
+    inc  l
+    inc  b
+    ld   a, b
+    cp   8
+    jr   nz, .loop
+    ld   a, $01
+    ldh  [$FF70], a
+    and  a
+    ret
+.found:
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   a, b
+    scf
+    ret
+
+; a = a record -> de = its address
+RecAddr:
+    ld   de, REC0
+.loop:
+    and  a
+    ret  z
+    push af
+    ld   a, e
+    add  a, LOW(REC_SIZE)
+    ld   e, a
+    ld   a, d
+    adc  a, HIGH(REC_SIZE)
+    ld   d, a
+    pop  af
+    dec  a
+    jr   .loop
+
+; A new record of the room whose entities run, as its map -> a = the record
+NewRec:
+    ld   a, $07
+    ldh  [$FF70], a
+    ld   hl, REC_USED
+    ld   c, $00
+.free:
+    ld   a, [hl+]
+    and  a
+    jr   z, .found
+    inc  c
+    ld   a, c
+    cp   8
+    jr   nz, .free
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   a, [REC_NEXT]          ; none: the next one in turn
+    inc  a
+    and  $07
+    ld   [REC_NEXT], a
+    ld   c, a
+.found:
+    ld   b, $00
+    ld   hl, REC_USED
+    add  hl, bc
+    ld   a, $07
+    ldh  [$FF70], a
+    ld   [hl], b                ; in use once complete
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   a, c
+    ld   [CUT_REC], a
+    ld   a, %(map_lo)s          ; CutMap: de = the room's map (for its status), in CUT_BANK
+    call Camera
+    ld   hl, $4000              ; its image: the same number in the images' bank
+.number:
+    ld   a, d
+    cp   $40
+    jr   nz, .more
+    ld   a, e
+    and  a
+    jr   z, .image
+.more:
+    ld   a, e
+    sub  LOW(%(room_data)d)
+    ld   e, a
+    ld   a, d
+    sbc  HIGH(%(room_data)d)
+    ld   d, a
+    ld   bc, REC_SIZE
+    add  hl, bc
+    jr   .number
+.image:
+    ld   a, l
+    ld   [CUT_FROM], a
+    ld   a, h
+    ld   [CUT_FROM + 1], a
+    ld   a, [CUT_BANK]
+    add  a, %(images)d
+    ld   [CUT_BANK], a
+    ld   a, [CUT_REC]
+    call RecAddr
+    ld   b, 6
+.part:
+    push bc
+    push de
+    xor  a
+    ldh  [$FFD7], a
+    ldh  [$FFD8], a
+    ld   de, CUT_BUF
+    ld   bc, $5001              ; 80 bytes, a row
+    ld   a, %(copy_lo)s         ; CutCopy
+    call CameraCopy
+    pop  de
+    ld   hl, CUT_BUF
+    ld   b, 80
+    ld   a, REC_BANK
+    ldh  [$FF70], a
+.byte:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  de
+    dec  b
+    jr   nz, .byte
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   hl, CUT_FROM
+    ld   a, [hl]
+    add  a, 80
+    ld   [hl+], a
+    jr   nc, .next
+    inc  [hl]
+.next:
+    pop  bc
+    dec  b
+    jr   nz, .part
+    ldh  a, [$FFF6]
+    ld   b, a
+    ld   a, [CUT_REC]
+    ld   e, a
+    ld   d, $00
+    ld   a, $07
+    ldh  [$FF70], a
+    ld   hl, REC_ROOM
+    add  hl, de
+    ld   [hl], b
+    ld   hl, REC_DOOR           ; (its shutters: as the game loads them)
+    add  hl, de
+    ld   [hl], d
+    ld   hl, REC_USED
+    add  hl, de
+    ld   [hl], $01
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   a, e
+    ret
+
+; A routine of the camera's bank: CutMap, CutCopy
+Camera:
+    ld   [$DE03], a
+    ld   a, %(map_hi)s
+    jr   CameraGo
+CameraCopy:
+    ld   [$DE03], a
+    ld   a, %(copy_hi)s
+CameraGo:
+    ld   [$DE02], a
+    ld   a, %(camera)s
+    ld   [$DE01], a
+    ld   a, %(bank)s
+    ld   [$DE04], a
+    jp   $0BD7                  ; Farcall
+
+; The draw commands the game made for it (their addresses are right: Place): kept for CutDraw, the camera drops what the
+; entities of the rooms around draw (ForeignAnimate). Not out of the part of the map that is drawn: it comes in from the record
+Picture:
+    ld   a, [CUT_COUNT]
+    cp   6
+    ret  nc
+    ld   a, [CUT_SIZE]
+    add  a, $0A
+    ld   hl, $D600
+    cp   [hl]
+    ret  nz
+    ld   a, [CUT_ASIZE]
+    add  a, $0A
+    ld   hl, $DC90
+    cp   [hl]
+    ret  nz
+    call Drawn
+    ret  nc
+    ld   a, [CUT_COUNT]
+    call ListAt
+    ld   d, h
+    ld   e, l
+    ld   hl, CUT_COUNT
+    inc  [hl]
+    ld   a, [CUT_SIZE]
+    ld   hl, $D601
+    call .ten
+    ld   a, [CUT_ASIZE]
+    ld   hl, $DC91
+.ten:
+    add  a, l
+    ld   l, a
+    jr   nc, Ten
+    inc  h
+Ten:
+    ld   b, 10
+.byte:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  de
+    dec  b
+    jr   nz, .byte
+    ret
+
+; a = a number -> hl = its place in CUT_LIST
+ListAt:
+    add  a, a
+    add  a, a
+    ld   l, a
+    add  a, a
+    add  a, a
+    add  a, l
+    add  a, LOW(CUT_LIST)
+    ld   l, a
+    ld   h, HIGH(CUT_LIST)
+    ret
+
+; Carry: the object is in the part of the map that is drawn (a tile of it at least)
+Drawn:
+    ld   a, [CTX_CODE]
+    dec  a
+    ld   c, a
+    and  $0C
+    ld   b, 256 - 20
+    jr   z, .column
+    ld   b, $00
+    cp   $04
+    jr   z, .column
+    ld   b, 20
+.column:
+    ld   a, [$C11A]
+    and  $0F
+    add  a, a
+    add  a, b
+    ld   hl, ROOM_X0
+    add  a, [hl]
+    ld   hl, DRAWN_L
+    call .between
+    ret  nc
+    ld   a, c
+    and  $03
+    ld   b, 256 - 16
+    jr   z, .row
+    ld   b, $00
+    dec  a
+    jr   z, .row
+    ld   b, 16
+.row:
+    ld   a, [$C11A]
+    swap a
+    and  $0F
+    add  a, a
+    add  a, b
+    ld   hl, ROOM_Y0
+    add  a, [hl]
+    ld   hl, DRAWN_T
+.between:                       ; a or a + 1 from [hl] to [hl + 1]: carry
+    inc  a
+    ld   b, a
+    sub  [hl]
+    add  a, a
+    ccf
+    ret  nc
+    inc  hl
+    dec  b
+    ld   a, [hl]
+    sub  b
+    add  a, a
+    ccf
+    ret
+
+; Each frame: the pictures that wait go to the draw commands, as far as they fit. Not while a text box is up
+CutDraw:
+    ld   a, [$C124]             ; wRoomTransitionState: the game scrolls to another room, and draws it
+    and  a
+    jr   nz, .none
+    ld   a, [$C19F]
+    and  $7F
+    ret  nz
+.next:
+    ld   a, [CUT_COUNT]
+    and  a
+    ret  z
+    ld   a, [$DC90]
+    cp   $2C - 10
+    ret  nc
+    ld   a, [$D600]
+    cp   $F4 - 10
+    ret  nc
+    ld   hl, CUT_COUNT
+    dec  [hl]
+    ld   a, [hl]
+    call ListAt
+    ld   de, $D600
+    call .add
+    ld   de, $DC90
+    call .add
+    jr   .next
+.add:                           ; 10 bytes from hl to the commands of size [de]
+    ld   a, [de]
+    ld   c, a
+    add  a, $0A
+    ld   [de], a
+    inc  de
+    ld   a, e
+    add  a, c
+    ld   e, a
+    jr   nc, .to
+    inc  d
+.to:
+    call Ten
+    xor  a
+    ld   [de], a
+    ret
+.none:
+    xor  a
+    ld   [CUT_COUNT], a
+    ret
+"""
+
 ACTOR_SRC = r"""
 PAGES     := $D000          ; (as CODE's: PageHigh)
 PAGES0    := $C600
@@ -12294,6 +12904,34 @@ KeepSprites:
     ld   hl, $C3B0          ; an instrument's colours change in its turns (patches/bank3e.asm/chest.asm): it takes them all
     add  hl, bc
     ld   a, [hl]
+    cp   $67                ; a trap that looks like one too ($67, the rupoors $68 and $77-$7E: chest.asm RenderChestItem)
+    jr   z, .trap
+    cp   $68
+    jr   z, .trap
+    sub  $77
+    cp   8
+    ld   a, [hl]
+    jr   nc, .item
+.trap:
+    call $27D0              ; EnableSRAM
+    ldh  a, [$FFF6]
+    ld   l, a
+    swap a
+    xor  l
+    ld   hl, $C2B0          ; (as there: a spot's own)
+    add  hl, bc
+    bit  7, [hl]
+    jr   z, .look
+    ld   hl, $C440
+    add  hl, bc
+    xor  [hl]
+.look:
+    and  $0F
+    or   $20
+    ld   l, a
+    ld   h, $B9             ; TRAP_LOOKS ($B920, patches/traps.py)
+    ld   a, [hl]
+.item:
     sub  $8E
     cp   8
     ret  c
@@ -13537,6 +14175,8 @@ def addFreeCamera(rom, check_colors=None):
         data = bytes(tiles) + bytes(attrs) + bytes(objects)
         assert all(b == 0 for b in rom.banks[bank][index * ROOM_DATA:(index + 1) * ROOM_DATA])
         rom.banks[bank][index * ROOM_DATA:(index + 1) * ROOM_DATA] = data
+        rom.banks[bank - MAPS_BANK + IMAGES_BANK][index * IMAGE_SIZE:(index + 1) * IMAGE_SIZE] = \
+            roomImage(objects, display if display is not None else roomObjects(rom, room), attrs)
         address = 0x4000 + index * ROOM_DATA
         return bank, address & 0xFF, address >> 8
     banks, lows, highs = [], [], []
@@ -13617,6 +14257,7 @@ def addFreeCamera(rom, check_colors=None):
                 data = bytes(tiles) + bytes(attrs) + bytes(shown)
                 assert all(b == 0 for b in rom.banks[bank][index * ROOM_DATA:(index + 1) * ROOM_DATA])
                 rom.banks[bank][index * ROOM_DATA:(index + 1) * ROOM_DATA] = data
+                rom.banks[bank - MAPS_BANK + IMAGES_BANK][index * IMAGE_SIZE:(index + 1) * IMAGE_SIZE] = roomImage(shown, shown, attrs)
                 slot_sprites += sprites
                 slot_mask.append(mask if v == 0 else 0)
                 slot_open.append(masks[r] if v == 0 else 0)
@@ -13788,19 +14429,53 @@ def addFreeCamera(rom, check_colors=None):
     assert end <= 0x4000, "free camera: %d bytes too many for bank $%02X" % (end - 0x4000, BANK)
     assert all(b == 0 for b in bank[:end]), "free camera: bank $%02X space in use" % BANK
     bank[CODE_ADDR - 0x4000:end] = code
+    at = {name: code_labels[label] for name, label in (("map", "CUTMAP"), ("copy", "CUTCOPY"))}
+    cuts = binascii.unhexlify(ASM(CUT_SRC % {
+        "bank": "$%02X" % CUTS_BANK, "camera": "$%02X" % BANK, "images": IMAGES_BANK - MAPS_BANK, "room_data": ROOM_DATA,
+        "map_lo": "$%02X" % (at["map"] & 0xFF), "map_hi": "$%02X" % (at["map"] >> 8),
+        "copy_lo": "$%02X" % (at["copy"] & 0xFF), "copy_hi": "$%02X" % (at["copy"] >> 8)}, 0x4000))
+    assert not any(rom.banks[CUTS_BANK])
+    rom.banks[CUTS_BANK][:len(cuts)] = cuts
 
     bounds = binascii.unhexlify(ASM(BOUNDS_CODE, BOUNDS_ADDR))
     assert all(b == 0 for b in rom.banks[2][BOUNDS_ADDR - 0x4000:BOUNDS_ADDR - 0x4000 + len(bounds)])
     rom.banks[2][BOUNDS_ADDR - 0x4000:BOUNDS_ADDR - 0x4000 + len(bounds)] = bounds
     # SpawnNewEntityInRange's end (03:6521 scf; ccf; ret): the new entity (de) takes the SHEET_ROOM of the one that
-    # spawned it (bc): a rock keeps its octorok's sprite sheets wherever that one went. In bank 3's last 11 bytes.
-    spawn = rom.banks[3]
-    assert spawn[0x2521:0x2524] == b"\x37\x3F\xC9" and all(b == 0 for b in spawn[0x3FF5:0x4000])
-    spawn[0x2521:0x2524] = b"\xC3\xF5\x7F"      # jp $7FF5
-    spawn[0x3FF5:0x4000] = bytes([0x21, 0x70, 0xC3,  # ld hl, SHEET_ROOM
-                                  0x09, 0x7E,        # add hl, bc; ld a, [hl]
-                                  0x2E, 0x70, 0x19,  # ld l, LOW(SHEET_ROOM); add hl, de
-                                  0x77, 0xA7, 0xC9])  # ld [hl], a; and a (no carry: a slot was free); ret
+    # spawned it (bc): a rock keeps its octorok's sprite sheets wherever that one went. What Link's own code makes (his shots,
+    # LOOP_KIND $FE) starts in his room: bc is no entity there, and the signs the game takes from "it" (whatever is in memory)
+    # sent some shots to the next room, where they were gone (Migrate)
+    rom.patch(0x03, 0x2521, "373FC9", ASM("jp $50D6"))
+    rom.patch(0x03, 0x10D6, "00" * 48, ASM("""
+    NewEntity:
+        ld   hl, $C370          ; SHEET_ROOM
+        ld   a, [$CE6C]         ; LOOP_KIND
+        cp   $FE
+        jr   z, .link
+        ld   a, b
+        and  a
+        jr   nz, .link
+        ld   a, c
+        cp   $10
+        jr   nc, .link
+        add  hl, bc
+        ld   a, [hl]
+        ld   l, $70
+        add  hl, de
+        ld   [hl], a
+        and  a                  ; (no carry: a slot was free)
+        ret
+    .link:
+        add  hl, de
+        ld   [hl], d            ; 0: the room Link is in
+        ld   hl, $C220          ; the signs of X and Y
+        add  hl, de
+        ld   [hl], d
+        ld   l, $30
+        add  hl, de
+        ld   [hl], d
+        and  a
+        ret
+    """, 0x50D6), fill_nop=True)
     hook = binascii.unhexlify(ASM(HOOK_CODE, HOOK_ADDR))
     assert BOUNDS_ADDR == 0x7D28 and BOUNDS_ADDR + len(bounds) <= HOOK_ADDR  # (LedgeRoomChange calls BoundsEdges)
     assert HOOK_ADDR + len(hook) <= 0x7E00  # (the egg path)
@@ -13844,19 +14519,10 @@ def addFreeCamera(rom, check_colors=None):
         rla
         jr   c, $0A
     """))
-    # the magic rod's fire on a bush or a frozen block (03:6A05) of another room: that room has it back in the next frame, it would
-    # burn it for good: one is enough for it there
-    rom.patch(0x03, 0x10C8, "00" * 14, ASM("""
-        call $2178              ; RevealObjectUnderObject_trampoline
-        ld   a, [$DD6E]
-        and  a
-        ret  z
-        ld   hl, $C280
-        add  hl, bc
-        ld   [hl], b
-        ret
-    """), fill_nop=True)
-    rom.patch(0x03, 0x2A05, "CD7821", ASM("call $50C8"))
+    # RevealObjectUnderObject_trampoline: PotLift (CutAway), if patches/pots.py has not put it there
+    if bytes(rom.banks[0][0x2178:0x2183]) == binascii.unhexlify(ASM("ld a, $14\nld [$2100], a\ncall $5526\njp $081D")):
+        rom.patch(0x00, 0x2178, ASM("ld a, $14\nld [$2100], a\ncall $5526\njp $081D"),
+                  ASM("ld a, e\nld [$C11A], a\nld a, $28\nrst 8\njp $081D"), fill_nop=True)
     rom.patch(0x00, 0x0FC4, "CDE878", ASM("call $%04X" % transition))  # RoomTransitionHook
     # 00:0D5B: the tileset of an overworld room from TilesetPick (the game's 8x8 table, or the 16x16 one of
     # patches.overworld.patchOverworldTilesets, is in TsBase, with the camera shop exception)

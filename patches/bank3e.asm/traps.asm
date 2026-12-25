@@ -36,4 +36,15 @@ TrapFar:
     ld   a, $3E
     ld   [$DE04], a             ; wFarcallReturnBank
     jp   $0BD7
+
+KeyFound:                       ; chest.asm: one more small key found in dungeon a (patches/traps.py). Keeps bc, de
+    push bc
+    push de
+    ld   b, a
+    ld   hl, $4012
+    ld   a, TRAP_BANK
+    call FarBank                ; extra.asm
+    pop  de
+    pop  bc
+    ret
 #ENDIF

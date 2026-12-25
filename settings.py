@@ -191,6 +191,8 @@ Casual may need up to 100 farmed rupees."""),
                 description='Trade quest items are randomized, each NPC takes its normal trade quest item, but gives a random item.'),
             Setting('witch', 'Items', 'W', 'Randomize item given by the witch', default=True,
                 description='Adds both the Toadstool and the reward for giving the Toadstool to the witch to the item pool.'),
+            Setting('skipfishing', 'Items', '_j', 'Skip fishing', default=False,
+                description='Pay the fisherman 10 rupees for one of his 5 fish, no fishing needed. One holds his check, the others junk (no traps).'),
             Setting('rooster', 'Items', 'R', 'Add the rooster', default=True,
                 description='Adds the rooster to the item pool. Without this option, the rooster spot is still a check giving an item. But you will never find the rooster. In that case, any rooster spot is accessible without rooster by other means.'),
             Setting('boomerang', 'Items', 'Z', 'Boomerang trade', options=[('default', 'd', 'Normal'), ('trade', 't', 'Trade'), ('gift', 'g', 'Gift')], default='gift',
@@ -443,6 +445,9 @@ Turns all the phone booths into extra shops, and lowers the prices, and allows b
                 description="Manbo's Mambo opens the map: pick a warp hole or dungeon you've found."),
             Setting('checksonmap', 'Map', '_C', 'Checks on map', default=False,
                 description='The map shows how many checks are left in the area under the cursor.'),
+            Setting('checksleft', 'Map', '_i', 'Checks left in room', default=False,
+                description="The status bar shows how many checks are left in the room you're in, then a green check.",
+                needs_core=True),
             Setting('mapnotes', 'Map', '_N', 'Map notes', default=True,
                 description='''Write notes on the overworld map, e.g. to keep track of where entrances lead (Game Boy Color only).
 Rest the map cursor on a cell to see its note; Select writes or changes it (B closes the map).

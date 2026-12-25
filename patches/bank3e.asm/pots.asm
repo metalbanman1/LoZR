@@ -12,6 +12,18 @@ POT_SESSION := $D9DE            ; the room status of room $1DE (an unused D6 roo
 ; a check there gives its item
 PotLift:
     push bc
+#IF FREE_CAMERA
+    ld   a, [$DD6E]             ; (CTX_CODE) in the room next to Link's: it stays taken away (patches/freecamera.py CutAway)
+    and  a
+    jr   z, .here
+    ld   hl, $4000
+    ld   a, CUTS_BANK
+    call FarBank                ; extra.asm
+    ld   a, $3E
+    ld   [$DE04], a             ; wFarcallReturnBank (its own farcalls came back to its bank)
+    jr   .away
+.here:
+#ENDIF
     ld   a, $14
     ld   [$DE01], a             ; wFarcallBank
     ld   a, $55
@@ -24,6 +36,7 @@ PotLift:
     ld   e, a
     ld   d, $00
     call $0BD7                  ; Farcall
+.away:
 #IF POT_CHECKS
     ldh  a, [$FFAF]
     cp   $0A                    ; (not grass)

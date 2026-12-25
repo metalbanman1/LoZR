@@ -11,3 +11,5 @@ class FishingMinigame(DroppedKey):
             super().configure(options)
         else:
             self.OPTIONS = [HEART_PIECE]
+        if getattr(options, "skipfishing", False):  # (patches/fishingMinigame.py skipFishing: no traps among his fish)
+            self.OPTIONS = [item for item in self.OPTIONS if item not in TRAP_ITEMS + (GEL, MINUS_DROP)]

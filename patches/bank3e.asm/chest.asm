@@ -27,7 +27,7 @@ RenderChestItem:
 #ENDIF
 #IF TRAPS
     ; Traps look like an item Link does not own yet, or a refill once he has them all (patches/traps.py TrapLooks picks
-    ; them, one for each room & 7). A rupoor out of a chest shows as what it is: black
+    ; them: 16, by the room's number and the spot's). A rupoor out of a chest shows as what it is: black
     ldh  a, [$FFF1]
     cp   MINUS_FIRST
     jr   nc, .minus
@@ -47,7 +47,25 @@ RenderChestItem:
     push af
     call $27D0 ; EnableSRAM
     ldh  a, [$FFF6] ; room
-    and  $07
+    ld   l, a
+    swap a
+    xor  l
+    ld   e, a
+    ldh  a, [$FFEB] ; hActiveEntityType
+    cp   $30 ; ENTITY_KEY_DROP_POINT
+    jr   nz, .look
+    ld   hl, $C2B0 ; a pot's, bush's or enemy's (bit 7): each its own, by its index
+    add  hl, bc
+    bit  7, [hl]
+    jr   z, .look
+    ld   hl, $C440
+    add  hl, bc
+    ld   a, [hl]
+    xor  e
+    ld   e, a
+.look:
+    ld   a, e
+    and  $0F
     or   LOW(TRAP_LOOKS)
     ld   l, a
     ld   h, HIGH(TRAP_LOOKS)
@@ -558,6 +576,12 @@ ChestWithCurrentDungeonItem:
     ld   hl, $DBCC ; hasDungeonMap
     add  hl, de
     inc  [hl]
+#IF TRAPS
+    ld   a, e
+    cp   $04 ; a small key
+    ldh  a, [$FFF7]
+    call z, KeyFound
+#ENDIF
     call $2802  ; Sync current dungeon items with dungeon specific table
     ret
 
@@ -667,6 +691,12 @@ AddNightmareKey:
     jr   AddDungeonItem
 
 AddDungeonItem:
+#IF TRAPS
+    push af
+    bit  2, e ; a small key ($0004)
+    call nz, KeyFound
+    pop  af
+#ENDIF
     cp   $08
     jr   z, .colorDungeon
     ; hl = dungeonitems + type_type + dungeon * 8
