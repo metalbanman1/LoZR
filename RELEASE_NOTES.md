@@ -1,6 +1,5 @@
-**New in v0.19**
-- Minus drops (new setting): items that take bombs, arrows, magic powder or hearts away
-- Free camera: the view starts on Link when he comes out of a door, no more glide
+**New in v0.19.1**
+- Small rupees, arrows, bombs and magic powder show how many you got over Link's head, like the minus drops
 
 **Fixed**
-- Mystery items turning from a "?" into a "Y" after opening the menu
+- The pop-up over Link's head freezing near the edge of a room
