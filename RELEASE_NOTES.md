@@ -1,7 +1,6 @@
-**New in v0.18**
-- Mystery items (new setting): items on the ground show as a "?" until you pick them up
-- No more text box for small rupees and rupoors, arrows, bombs and magic powder
+**New in v0.19**
+- Minus drops (new setting): items that take bombs, arrows, magic powder or hearts away
+- Free camera: the view starts on Link when he comes out of a door, no more glide
 
 **Fixed**
-- Quick dash and quick lift with inverted controls
-- Quick lift while standing in tall grass
+- Mystery items turning from a "?" into a "Y" after opening the menu
