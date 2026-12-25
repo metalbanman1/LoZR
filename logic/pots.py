@@ -8,15 +8,16 @@ from locations.keyLocation import KeyLocation
 
 
 def dungeonLocations(entrance, dungeon):
-    seen = {entrance}
+    # (in the order they are found, not a set: a set's order is another one on each device, and so would the seed be)
+    seen = {entrance: True}
     todo = [entrance]
     while todo:
         loc = todo.pop()
         for other, req in loc.connections:
             if other not in seen and other.dungeon == dungeon:
-                seen.add(other)
+                seen[other] = True
                 todo.append(other)
-    return seen
+    return list(seen)
 
 
 # Rooms whose pots are cut off from the room's check (switch blocks, pits, deep water or walls between): the safe rule
@@ -28,7 +29,7 @@ def dungeonRooms(dungeon_obj, dungeon):
     # The dungeon's Locations, and per room the Location of a check there
     locs = dungeonLocations(dungeon_obj.entrance, dungeon)
     by_room = {}
-    for loc in sorted(locs, key=lambda l: repr(l.items)):  # (not in the set's order: it is another one each time)
+    for loc in sorted(locs, key=lambda l: repr(l.items)):
         for ii in loc.items:
             if ii.room is not None and not isinstance(ii, KeyLocation):
                 by_room.setdefault(ii.room, loc)
