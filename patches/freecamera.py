@@ -7004,9 +7004,11 @@ EntityLoop:
     xor  a
     ld   [FLUSH_ON], a
     call PassStart
+    call SpritesStart       ; (the game's own 24 sprites: room for every entity's, patches/sprites.py)
     ld   a, $FF
     ld   [LOOP_KIND], a
-    jp   LoopPass
+    call LoopPass
+    jp   SpritesAway
 
 ; The emulator learns the frame's entity pass starts (helper 13): the extra sprites start over (a frame the game did
 ; no OAM DMA for leaves its own), and with the camera off (FLUSH_ON 0) no dialog box hides sprites any more
@@ -7196,7 +7198,10 @@ ExchangePage:
 PageAnimate:
     ld   a, [FLUSH_ON]
     and  a
-    jp   z, AnimateSlot
+    jr   nz, .flush
+    call SpritesAway        ; (the camera is off)
+    jp   AnimateSlot
+.flush:
     call FlushLast
     call SheetTag
 .run:
@@ -7206,6 +7211,8 @@ PageAnimate:
     ld   a, [$C3C1]
     ld   [PAGE_USED], a
     jp   AnimateSlot
+
+;SPRITES_SOURCE
 
 ; SHEET_TAG = entity c's sprite sheet tag: 1 + the window index of the room whose sheets it uses (SHEET_ROOM: the
 ; one it came from, else its room), in the high nibble (ROOMCODE's); 0: not in the window
@@ -14438,7 +14445,9 @@ def addFreeCamera(rom, check_colors=None):
     assert not any(rom.banks[MARK_BANK][MARK_CODE - 0x4000:MARK_LISTS - 0x4000])
     rom.banks[MARK_BANK][MARK_CODE - 0x4000:MARK_CODE - 0x4000 + len(mark)] = mark
     import os
-    src = CODE
+    from patches import sprites
+    assert CODE.count("\n;SPRITES_SOURCE\n") == 1
+    src = CODE.replace("\n;SPRITES_SOURCE\n", sprites.SOURCE)
     for label in os.environ.get("FC_ABLATE", "").split():
         assert ("\n%s:\n" % label) in src, label
         src = src.replace("\n%s:\n" % label, "\n%s:\n    ret\n" % label)

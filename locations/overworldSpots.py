@@ -466,8 +466,10 @@ OVERWORLD_SPOTS = [
 
 
 def overworldSpots(lostwoods):
-    # The list for the Lost Woods setting: its screens are other (locations/overworldSpotsLostWoods.py)
+    # The list for the Lost Woods setting: its screens are other (locations/overworldSpotsLostWoods.py). And the rocks of
+    # locations/moreSpots.py
+    from .moreSpots import MORE_OVERWORLD
     if lostwoods:
         from .overworldSpotsLostWoods import OVERWORLD_SPOTS as spots
-        return spots
-    return OVERWORLD_SPOTS
+        return spots + MORE_OVERWORLD
+    return OVERWORLD_SPOTS + MORE_OVERWORLD

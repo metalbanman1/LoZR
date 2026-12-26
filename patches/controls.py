@@ -26,7 +26,7 @@ def used(settings):
     """Is controls.asm in the ROM? (addControls)"""
     from patches.weapons import superWeaponItems
     return bool(settings.itembuttons or settings.dashbutton or settings.quickdash != 'none' or settings.quicklift or settings.quickrestock
-                or settings.pseudoboots or 'b' in superWeaponItems(settings))
+                or settings.pseudoboots or settings.steerdash or 'b' in superWeaponItems(settings))
 
 
 def setConstants(settings):
@@ -48,6 +48,7 @@ def setConstants(settings):
     assembler.const("QUICK_DASH", 1 if settings.quickdash in ('dash', 'both') or settings.pseudoboots else 0)
     assembler.const("QUICK_JUMP", 1 if settings.quickdash in ('jump', 'both') else 0)
     assembler.const("QUICK_DOUBLE_TAP", 1 if settings.quickdash != 'none' or settings.pseudoboots else 0)
+    assembler.const("STEER_DASH", 1 if settings.steerdash else 0)
     assembler.const("QUICK_LIFT", 1 if settings.quicklift else 0)
     assembler.const("QUICK_RESTOCK", 1 if settings.quickrestock else 0)
     assembler.const("SEASHELL_SENSOR", 1 if settings.seashellsensor else 0)
@@ -153,6 +154,23 @@ def addControls(rom, settings):
             inc  sp
             jp   $72FA
         """ % ("jr skip" if skip_message else "ret"), LIFT_STUB_ADDR), fill_nop=True)
+
+    if settings.steerdash:
+        # A running Link crashes when the whole side of him hits something: only the side he runs to (02:74B8; he could only
+        # touch that one). wCollisionType: bits 0-1 up or down, 2-3 left or right
+        rom.patch(0x02, 0x34B8, "FA33C1E603FE032808FA33C1E60CFE0CC0", ASM("""
+            ld   hl, $C133
+            ldh  a, [$FF9E]     ; hLinkDirection
+            bit  1, a
+            ld   a, $0C
+            jr   z, side
+            ld   a, $03
+        side:
+            ld   e, a
+            and  [hl]
+            cp   e
+            ret  nz
+        """, 0x74B8))
 
     if not (settings.itembuttons or settings.dashbutton):
         return

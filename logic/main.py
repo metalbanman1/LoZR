@@ -83,6 +83,7 @@ class Logic:
                 else:
                     world_setup.entrance_mapping[k] = f"{k}:inside"
         if configuration_options.overworld not in {"dungeonchain", "random"}:
+            pots.addHouses(world, world_setup.pots)
             for k in world.entrances.keys():
                 assert k in world_setup.entrance_mapping, k
             for k in world_setup.entrance_mapping.keys():

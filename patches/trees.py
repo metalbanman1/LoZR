@@ -20,7 +20,7 @@ FADE_N = 3          # y), frames since the ram (0: free), its spot's index (2 by
 STUB = 0x7FD8       # bank 2, free
 CELL_ROOM, CELL_I = 0xDF10, 0xDF11  # patches/freecamera.py's
 PICKED = 0xCE72     # WRAM (the game uses none of $C5E0-$CE7F): not 0: a check was picked up; the index of its spot (2 bytes)
-FALL = 0xCE75       # frames left for a check's item to get to Link (0: none), its spot's index (2 bytes); then the same for what the
+FALL = 0xCE75       # frames left for a check's item to get to Link (0: none; patches/pots.py too), its spot's index (2 bytes); then the same for what the
                     # game hid there: frames, its entity type; and TreeFall's: the type it looks for
 
 def seashellTrees(item_list):
@@ -252,7 +252,7 @@ def addTrees(rom, pots, camera):
         ld   a, [$C19F]
         or   b
         ret  nz
-#IF TREE_CHECKS
+#IF POT_CHECKS
         ld   hl, $%(fall)04X
         ld   a, [hl]
         and  a

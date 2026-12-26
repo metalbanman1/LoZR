@@ -101,3 +101,6 @@ INDOOR_SPOTS = [
     (0x2FE, 8, 1, 'pot', [('banana_seller:inside', 2)]),
     (0x2FE, 8, 2, 'pot', [('banana_seller:inside', 0)]),
 ]
+
+from .moreSpots import MORE_INDOOR  # (skulls and houses' pots the flooding leaves out)
+INDOOR_SPOTS += MORE_INDOOR

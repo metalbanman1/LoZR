@@ -22,6 +22,16 @@ NumberOfFar:                    ; chest.asm: does the item in $FFF1 count (l: 0 
         ld   a, PICKUP_BANK
         jr   FarBank
 
+StalfosJump:                    ; rst 8 $47 (patches/stalfos.py). Keeps bc
+        ld   hl, $4000
+        ld   a, STALFOS_BANK
+        jp   FarBank
+
+BeachMonkey:                    ; rst 8 $4A (patches/monkey.py). Keeps bc
+        ld   hl, $4000
+        ld   a, MONKEY_BANK
+        jp   FarBank
+
 MazeSolved:
         ; 18:62D3, in place of its jingle: the jingle, and bit 7 of the bingo goals' event flags (patches/bingo.py)
         ld   a, $02             ; JINGLE_PUZZLE_SOLVED
