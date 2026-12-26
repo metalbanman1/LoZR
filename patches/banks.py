@@ -33,13 +33,14 @@ PICKUPS = 0x86          # patches/pickups.py: the numbers over Link's head as he
 CAMERA_BLENDS = 0x87    # patches/freecamera.py blendSlots: the palette slots neighbouring rooms use for the same things
 CAMERA_CUTS = 0x88      # patches/freecamera.py CUT_SRC: what is cut, burnt or blown up in a room next to Link's
 CHECKS_LEFT = 0x89      # patches/checksleft.py: each room's checks, which the LoZR core counts for the status bar
+TREES = 0x8A            # patches/trees.py: the trees that hold a check
 CAMERA_IMAGES = 0x90    # to CAMERA_IMAGES_END - 1: each room as the camera remembers it (roomImage), a bank per bank of CAMERA_MAPS
 CAMERA_IMAGES_END = CAMERA_IMAGES + CAMERA_MAPS_END - CAMERA_MAPS
-# ($8A-$8F and $BF-$FF are free: a new feature takes the next one)
+# ($8B-$8F and $BF-$FF are free: a new feature takes the next one)
 
 _owned = [CAMERA, *range(CAMERA_MAPS, CAMERA_MAPS_END), CAMERA_ZONES, CAMERA_ROOM_BG, CAMERA_SHEETS, CAMERA_TABLES, TILE_COLORS, CAMERA_EDGES, WARP_LOG, ITEM_NAMES,
           GOAL_MIX, BOSS_SOULS, SOLVED_JINGLE,
           BOOTS, TRAPS, ENEMY_DROPS, POTS, PAUSE_SCREEN, CAMERA_SPRITES, CAMERA_ROOM_BG2, CAMERA_WORLDS,
-          CAMERA_MARKS, CAMERA_ACTORS, LOST_CHECKS, PICKUPS, CAMERA_BLENDS, CAMERA_CUTS, CHECKS_LEFT,
+          CAMERA_MARKS, CAMERA_ACTORS, LOST_CHECKS, PICKUPS, CAMERA_BLENDS, CAMERA_CUTS, CHECKS_LEFT, TREES,
           *range(CAMERA_IMAGES, CAMERA_IMAGES_END)]
 assert len(_owned) == len(set(_owned)) and all(0x40 <= b <= 0xFF for b in _owned), "two features share a bank"

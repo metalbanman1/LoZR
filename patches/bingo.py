@@ -875,7 +875,7 @@ def checkSpots(first, end, count):
 def SpotGoal(pots):
     """Collect items from the seed's pots, bushes and rocks"""
     count = spotTarget(len(pots))
-    kinds = [name for kind, name in (("pot", "pots"), ("bush", "bushes"), ("rock", "rocks"))
+    kinds = [name for kind, name in (("pot", "pots"), ("bush", "bushes"), ("rock", "rocks"), ("tree", "trees"))
              if any(pot[5] == kind for pot in pots)]
     where = kinds[0] if len(kinds) == 1 else ", ".join(kinds[:-1]) + " or " + kinds[-1]
     return Goal("Collect %d items from %s" % (count, where), checkSpots(0, len(pots), count), ArtTiles("pot"),

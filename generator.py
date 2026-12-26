@@ -16,6 +16,7 @@ import patches.tilecolors
 import patches.enemydrops
 import patches.pickups
 import patches.traps
+import patches.trees
 import patches.mystery
 import patches.bootsbreak
 import patches.pausescreen
@@ -136,7 +137,11 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     assembler.const("POT_BANK", locations.pot.POT_BANK)
     assembler.const("LOST_BANK", patches.lostchecks.LOST_BANK)
     assembler.const("MEDICINE_REFUND", (logic.world_setup.medicine_price or 28) // 2)  # a spare medicine (chest.asm)
-    spot_colored = any(c != "off" for c in (settings.potcolor, settings.bushcolor, settings.rockcolor))
+    trees = any(pot[5] == "tree" for pot in logic.world_setup.pots or ())
+    assembler.const("TREE_CHECKS", 1 if trees else 0)  # patches/trees.py
+    assembler.const("TREE_REDRAW", 1 if trees and settings.treecolor != "off" else 0)
+    assembler.const("TREE_BANK", patches.trees.TREE_BANK)
+    spot_colored = any(c != "off" for c in (settings.potcolor, settings.bushcolor, settings.rockcolor, settings.treecolor))
     assembler.const("SPOT_COLORS", 1 if logic.world_setup.pots and spot_colored else 0)  # patches/spotcolors.py
     tile_colors = bool(settings.chestcolors or logic.world_setup.pots and spot_colored)
     patches.tilecolors.setConstants(tile_colors)
@@ -419,8 +424,11 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     else:
         patches.goal.setRequiredInstrumentCount(rom, world_setup.goal_count)
 
+    spots = list(world_setup.pots or [])
+    if trees and settings.treecolor != "off":
+        spots += patches.trees.seashellTrees(logic.iteminfo_list)
     if world_setup.pots or world_setup.enemies:
-        patches.pots.addPots(rom, world_setup.pots)  # pot sanity (and the enemies' items: patches/enemydrops.py)
+        patches.pots.addPots(rom, spots)  # pot sanity (and the enemies' items: patches/enemydrops.py)
 
     # Patch the generated logic into the rom
     patches.chest.setMultiChest(rom, world_setup.multichest)
@@ -454,12 +462,13 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     chest_entries = []
     if settings.chestcolors:
         chest_entries = patches.chestcolors.chestColors(rom, item_list)
-    spot_colors = {kind: color for kind, color in (("pot", settings.potcolor), ("bush", settings.bushcolor), ("rock", settings.rockcolor)) if color != "off"}
+    spot_colors = {kind: color for kind, color in (("pot", settings.potcolor), ("bush", settings.bushcolor), ("rock", settings.rockcolor), ("tree", settings.treecolor)) if color != "off"}
     spot_plan = {}
     if logic.world_setup.pots and spot_colors:  # (after the chest colors: their palettes are taken)
-        spot_plan = patches.spotcolors.spotColors(rom, logic.world_setup.pots, spot_colors, chest_entries)
+        spot_plan = patches.spotcolors.spotColors(rom, spots, spot_colors, chest_entries)
     if tile_colors:
-        patches.tilecolors.addTileColors(rom, logic.world_setup.pots or [], spot_colors, chest_entries)
+        patches.tilecolors.addTileColors(rom, spots, spot_colors, chest_entries)
+    patches.trees.addTrees(rom, spots, bool(settings.freecamera))
     if settings.traps:
         patches.traps.addTraps(rom, settings)
         patches.traps.addTrapLooks(rom, item_list, seed, settings)
@@ -481,7 +490,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     if settings.music == 'msu':  # after the enemies are placed: the caves without enemies
         patches.music.writeMusicPackTable(rom)
     if settings.freecamera:  # last: it copies the final overworld rooms
-        patches.freecamera.addFreeCamera(rom, check_colors=(spot_plan, logic.world_setup.pots or [], chest_entries))
+        patches.freecamera.addFreeCamera(rom, check_colors=(spot_plan, spots, chest_entries))
     progress.report(95, "Finishing the ROM")
     for pymod in pymods:
         pymod.postPatch(rom)

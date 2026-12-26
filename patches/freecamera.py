@@ -14093,7 +14093,8 @@ def checkMarks(rom, check_colors, overworld_maps, worlds, indoor_maps):
             maps[r] = indoor_maps[r]
     chests = {(e[0], e[1]): e for e in chest_entries}
     by_room = {}
-    for room, x, y, index, dungeon, kind in pots:
+    from patches.pots import spotTiles
+    for room, x, y, index, dungeon, kind in spotTiles(pots, rom):
         by_room.setdefault(room, []).append((y * 10 + x, index))
 
     def shows(room, cell, obj, chest=False):  # every map of the room has obj there (a chest: while closed)
@@ -14370,7 +14371,8 @@ def addFreeCamera(rom, check_colors=None):
     from patches import spotcolors, chestcolors
     spots = cell_hooks and any(rom.banks[0x1A][spotcolors.HOOK - 0x4000:spotcolors.HOOK - 0x4000 + 4])
     chests = cell_hooks and any(rom.banks[0x1A][chestcolors.HOOK_ADDR - 0x4000:chestcolors.HOOK_ADDR - 0x4000 + 4])
-    cell_types = (list(spotcolors.SPOT_TYPES) if spots else []) + ([chestcolors.OBJECT_CHEST_CLOSED] if chests else [])
+    spot_types = list(spotcolors.spotTypes(check_colors[0] if check_colors else {}))
+    cell_types = (spot_types if spots else []) + ([chestcolors.OBJECT_CHEST_CLOSED] if chests else [])
     assert cell_types or not cell_hooks, "free camera: a hook at 1A:6638 the camera does not know"
     cell_types = ", ".join("$%02X" % v for v in [len(cell_types)] + cell_types) if cell_types else "$01, $00"
     if cell_hooks:
@@ -14384,7 +14386,7 @@ def addFreeCamera(rom, check_colors=None):
         """ % BANK, CELL_SHIM))
         assert not any(rom.banks[0x1A][CELL_SHIM - 0x4000:CELL_SHIM - 0x4000 + len(shim)]), "bank 1A space in use"
         rom.banks[0x1A][CELL_SHIM - 0x4000:CELL_SHIM - 0x4000 + len(shim)] = shim
-    types = (list(spotcolors.SPOT_TYPES) if spots else []) + ([chestcolors.OBJECT_CHEST_CLOSED] if chests else [])
+    types = (spot_types if spots else []) + ([chestcolors.OBJECT_CHEST_CLOSED] if chests else [])
     mark = binascii.unhexlify(ASM(MARK_SRC % {
         "types": ", ".join("$%02X" % v for v in [len(types)] + types) if types else "$01, $00",
         "grid_lo": "$%02X" % (0xD200 // 8 & 0xFF), "grid_hi": "$%02X" % (0xD200 // 8 >> 8),
@@ -14422,6 +14424,8 @@ def addFreeCamera(rom, check_colors=None):
                                          "advance": hookLabel("ADVANCETRANSITION")} + data, CODE_ADDR,
                                   labels_result=code_labels))
     code_labels = {k.upper(): v for k, v in code_labels.items()}
+    from patches import trees
+    trees.setCamera(rom, code_labels)
     bank = rom.banks[BANK]
     end = CODE_ADDR - 0x4000 + len(code)
     if os.environ.get("FC_FREE"):

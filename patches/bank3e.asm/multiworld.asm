@@ -45,6 +45,10 @@ MainLoop:
     ld   a, POT_BANK
     call FarBank                ; extra.asm
 #ENDIF
+    ; Trees (patches/trees.py TreeFrame): what fell out of one goes to Link, its color once he has it
+    ld   hl, $4003
+    ld   a, TREE_BANK
+    call FarBank
 #IF TRAPS
     ; Traps (patches/traps.py): Link's tint while he is frozen or locked
     call TrapFrameFar           ; traps.asm

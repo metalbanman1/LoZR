@@ -1097,7 +1097,7 @@ index e6d6c12..e5620a5 100644
      /* TODO: AGS-101 is inverted in comparison to AGS-001 and AGB */
      gb->is_odd_frame = gb->model > GB_MODEL_CGB_E;
 diff --git a/Core/gb.h b/Core/gb.h
-index 8773702..603e163 100644
+index 8773702..120dd8f 100644
 --- a/Core/gb.h
 +++ b/Core/gb.h
 @@ -257,6 +257,9 @@ typedef enum {
@@ -1106,7 +1106,7 @@ index 8773702..603e163 100644
  #ifdef GB_INTERNAL
 +#define LOZR_TINT_SET 9 /* LoZR command 14: the colour sets of LoZR's own sprites */
 +#define LOZR_TINTS 12
-+#define LOZR_MARKS 16 /* LoZR command 15: BG tiles with colours of their own */
++#define LOZR_MARKS 48 /* LoZR command 15: BG tiles with colours of their own */
  #define LCDC_PERIOD 70224
  #define CPU_FREQUENCY 0x400000
  #define SGB_NTSC_FREQUENCY (21477272 / 5)
@@ -1296,10 +1296,10 @@ index 160f5f8..a6a56be 100644
  void GB_set_update_input_hint_callback(GB_gameboy_t *gb, GB_update_input_hint_callback_t callback);
  void GB_set_use_faux_analog_inputs(GB_gameboy_t *gb, unsigned player, bool use);
 diff --git a/Core/memory.c b/Core/memory.c
-index 876a717..79c48ca 100644
+index 876a717..c20fefa 100644
 --- a/Core/memory.c
 +++ b/Core/memory.c
-@@ -537,6 +537,13 @@ internal uint8_t GB_read_oam(GB_gameboy_t *gb, uint8_t addr)
+@@ -537,6 +537,14 @@ internal uint8_t GB_read_oam(GB_gameboy_t *gb, uint8_t addr)
      unreachable();
  }
  
@@ -1307,13 +1307,14 @@ index 876a717..79c48ca 100644
 +#define LOZR_LEVEL 1      /* FF7D: what this core's commands do since the first (older cores read $FF):
 +                             1: command 2 copies from a ROM bank */
 +#define LOZR_PARAMS 0xDDB0
++#define LOZR_MORE_MARKS 1 /* FF7C: command 15 takes 48 tiles (older cores: 16, $FF here) */
 +#define LOZR_HAS_MARKS 0x0F /* FF7F: this core has command 15 (older ones: $FF; not a level at FF7D: ROMs there are ask
 +                               for exactly 1) */
 +
  static uint8_t read_high_memory(GB_gameboy_t *gb, uint16_t addr)
  {
      if (addr < 0xFE00) {
-@@ -741,6 +748,15 @@ static uint8_t read_high_memory(GB_gameboy_t *gb, uint16_t addr)
+@@ -741,6 +749,18 @@ static uint8_t read_high_memory(GB_gameboy_t *gb, uint16_t addr)
                  if ((addr & 0xFF) >= GB_IO_NR10 && (addr & 0xFF) <= GB_IO_WAV_END) {
                      return GB_apu_read(gb, addr & 0xFF);
                  }
@@ -1326,10 +1327,13 @@ index 876a717..79c48ca 100644
 +                if ((addr & 0xFF) == 0x7F) {
 +                    return LOZR_HAS_MARKS;
 +                }
++                if ((addr & 0xFF) == 0x7C) {
++                    return LOZR_MORE_MARKS;
++                }
                  return 0xFF;
          }
          unreachable();
-@@ -1325,6 +1341,13 @@ static void write_ram(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1325,6 +1345,13 @@ static void write_ram(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  static void write_banked_ram(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  {
      gb->ram[(addr & 0x0FFF) + gb->cgb_ram_bank * 0x1000] = value;
@@ -1343,7 +1347,7 @@ index 876a717..79c48ca 100644
  }
  
  static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
-@@ -1362,6 +1385,370 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
+@@ -1362,6 +1389,370 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
      }
  }
  
@@ -1714,7 +1718,7 @@ index 876a717..79c48ca 100644
  static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  {
      if (addr < 0xFE00) {
-@@ -1444,6 +1831,7 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1444,6 +1835,7 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
              case GB_IO_PSW:
              case GB_IO_PGB:
                  gb->io_registers[addr & 0xFF] = value;
@@ -1722,7 +1726,7 @@ index 876a717..79c48ca 100644
                  return;
              case GB_IO_OPRI:
                  if ((!gb->boot_rom_finished || (gb->io_registers[GB_IO_KEY0] & 8)) && GB_is_cgb(gb)) {
-@@ -1638,6 +2026,17 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1638,6 +2030,17 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
                  return;
  
              case GB_IO_DMA:
@@ -1740,7 +1744,7 @@ index 876a717..79c48ca 100644
                  gb->dma_restarting = (gb->dma_current_dest != 0xA1 && gb->dma_current_dest != 0xA0);
                  gb->dma_cycles = 0;
                  gb->dma_cycles_modulo = 2;
-@@ -1778,10 +2177,18 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1778,10 +2181,18 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  
              default:
                  if ((addr & 0xFF) >= GB_IO_NR10 && (addr & 0xFF) <= GB_IO_WAV_END) {

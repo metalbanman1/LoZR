@@ -253,6 +253,8 @@ Casual may need up to 100 farmed rupees."""),
 [Common] One rock on every screen with rocks.
 [Many] Half the rocks.
 [Insanity] Every rock."""),
+            Setting('treesanity', 'Dungeon Items', '_T', 'Overworld trees', default=False,
+                description='Trees that stand on their own hold checks, not the ones in border rows. Ram one with the real boots to get its item.'),
             Setting('cavesanity', 'Dungeon Items', '_u', 'Caves and houses', options=[('', '', 'Normal'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('insanity', 'i', 'Insanity')], default='',
                 description="""Pots, rocks and bushes in caves and houses hold checks.
 [Rare] One in some rooms.
@@ -271,6 +273,8 @@ Casual may need up to 100 farmed rupees."""),
                 description='Bushes and crystals that still hold a check are drawn in this color.'),
             Setting('rockcolor', 'Dungeon Items', '-r', 'Rock color', options=[('purple', '', 'Purple'), ('red', 'r', 'Red'), ('gold', 'g', 'Gold'), ('blue', 'b', 'Blue'), ('white', 'w', 'White'), ('off', 'n', 'Off')], default='purple',
                 description='Rocks that still hold a check are drawn in this color.'),
+            Setting('treecolor', 'Dungeon Items', '-t', 'Tree color', options=[('purple', '', 'Purple'), ('red', 'r', 'Red'), ('gold', 'g', 'Gold'), ('blue', 'b', 'Blue'), ('white', 'w', 'White'), ('off', 'n', 'Off')], default='purple',
+                description='Trees that still hold a check are drawn in this color (LoZR core only).'),
             Setting('enemycolor', 'Dungeon Items', '-y', 'Enemy glow', options=[('purple', '', 'Purple'), ('red', 'r', 'Red'), ('gold', 'g', 'Gold'), ('blue', 'b', 'Blue'), ('white', 'w', 'White'), ('off', 'n', 'Off')], default='purple',
                 description='Enemies that still hold a check glow in this color.'),
             Setting('enemymarker', 'Dungeon Items', '-Y', 'Enemy marker', options=[('none', '', 'None'), ('star', 's', 'Star'), ('question', 'q', 'Question mark'), ('item', 'i', 'The drop')], default='none',
@@ -600,9 +604,9 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
                 note(message)
                 setattr(self, setting, new_value)
 
-        for key in ("potsanity", "bushsanity", "rocksanity", "cavesanity", "enemysanity"):
+        for key in ("potsanity", "bushsanity", "rocksanity", "cavesanity", "enemysanity", "treesanity"):
             if getattr(self, key) and self.overworld != "normal":
-                dis(key, getattr(self, key), "", "Pot, bush and rock checks need the normal overworld")
+                dis(key, getattr(self, key), False if key == "treesanity" else "", "Pot, bush, rock and tree checks need the normal overworld")
         if self.overworld == "nodungeons":  # (fewer checks: no room for the pieces)
             dis("goal", "triforce", "instruments", "No dungeons has no room for triforce pieces")
             dis("mix_triforce", True, False, "No dungeons has no room for triforce pieces")

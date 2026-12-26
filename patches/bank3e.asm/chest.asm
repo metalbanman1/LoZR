@@ -1405,6 +1405,18 @@ SmallItem:
     db   $82, $83, $00 ; arrows
 
 GiveItemTakenUp:
+#IF TREE_REDRAW
+    ld   a, [$DBA5] ; outside: the seashell of a tree (patches/trees.py REDRAW: its number is the address of the room's status)
+    and  a
+    jr   nz, .noTree
+    ld   hl, $CE72
+    ld   [hl], $04
+    inc  hl
+    ldh  a, [$FFF6]
+    ld   [hl+], a
+    ld   [hl], $D8
+.noTree:
+#ENDIF
     ; rst 8 $45, a spot on the ground (patches/heartPiece.py, seashell.py, goldenLeaf.py, health.py): the item, and its text
     ; unless it is small. No text: entity bc is done (l = 1). Keeps bc
     ldh  a, [$FFF1]

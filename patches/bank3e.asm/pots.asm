@@ -103,9 +103,32 @@ PotPick:
     pop  bc
     ld   a, h
     and  a
+#IF TREE_REDRAW
+    jr   nz, .taken
+#ELSE
     jr   nz, .room
+#ENDIF
     pop  hl                     ; (it was taken already: two of it lay there)
     ret
+#IF TREE_REDRAW
+.taken:
+    ld   hl, $CE72              ; (patches/trees.py REDRAW: if it was a tree's)
+    ld   [hl], $04
+    inc  hl
+    push hl
+    ld   hl, $C440
+    add  hl, bc
+    ld   a, [hl]
+    pop  hl
+    ld   [hl+], a
+    push hl
+    ld   hl, $C2B0
+    add  hl, bc
+    ld   a, [hl]
+    pop  hl
+    and  $07
+    ld   [hl], a
+#ENDIF
 #ENDIF
 .room:
     ldh  a, [$FFF1]
@@ -133,6 +156,15 @@ PotPick:
     jp   nz, ItemMessageDungeonItem
     jp   ItemMessage
 #ENDIF
+
+; rst 8 $46, Link rammed something solid with the boots: what is in a tree falls (patches/trees.py)
+TreeRammed:
+#IF TREE_CHECKS
+    call PotSession
+#ENDIF
+    ld   hl, $4000
+    ld   a, TREE_BANK
+    jp   FarBank                ; extra.asm
 
 ; rst 8 $29, at the end of SaveGameToFile (01:5E5C): the pots taken are saved too, and a new session starts
 PotSave:

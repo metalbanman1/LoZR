@@ -7,6 +7,7 @@ the left, a chest and the count in the upper row, the rupee beside its count in 
 The game's own bar stays as it is in its memory, so without the LoZR core nothing changes.
 """
 from locations.keyLocation import KeyLocation
+from locations.overworldTrees import treeTiles
 from locations.pot import Pot
 from patches import banks
 from patches.fishingMinigame import FISH_JUNK, FISH_STATUS
@@ -55,8 +56,9 @@ def addChecksLeft(rom, iteminfo_list, camera, skip_fishing=False):
     for item in iteminfo_list:
         if isinstance(item, KeyLocation) or item.room is None:
             continue
-        if isinstance(item, Pot):  # pots, bushes, rocks, enemies: a bit each in SRAM (patches/bank3e.asm/pots.asm)
-            rooms.setdefault(item.room, ({}, set()))[1].add(item.index)
+        if isinstance(item, Pot):  # pots, bushes, rocks, trees, enemies: a bit each in SRAM (patches/bank3e.asm/pots.asm)
+            for room in {tile[0] for tile in treeTiles(item.room, item.x, item.y)} if item.kind == "tree" else {item.room}:
+                rooms.setdefault(room, ({}, set()))[1].add(item.index)  # (a tree on a room line: in both)
             continue
         flag = checkFlag(item.nameId)
         if flag is not None:
