@@ -1,7 +1,7 @@
 # Pot sanity (settings potsanity): the pots world_setup.pots picked (worldSetup.py), each a check in the logic.
 # A pot in a room with another check is reached with that check (and the Power Bracelet, to lift it); a pot in a
 # room with none, once every check of its dungeon can be reached (safe: never too soon).
-from .requirements import AND, OR, POWER_BRACELET, FLIPPERS, SWORD, BOOMERANG, MAGIC_ROD, HOOKSHOT, PEGASUS_BOOTS
+from .requirements import AND, OR, POWER_BRACELET, FLIPPERS, SWORD, BOOMERANG, MAGIC_ROD, HOOKSHOT, PEGASUS_BOOTS, FEATHER, ROOSTER, TRADING_ITEM_SCALE
 from .location import Location
 from locations.pot import Pot
 from locations.keyLocation import KeyLocation
@@ -62,18 +62,33 @@ def addDungeonPots(dungeon_obj, dungeon, pots):
         source.connect(Location(dungeon=dungeon).add(Pot(room, x, y, index, d, "pot")), req, back=False)
 
 
+def addHouses(world, pots):
+    # The inside of a house the logic has no place for (nothing in it but its pots), before the doors are connected
+    from locations.indoorSpots import INDOOR_SPOTS
+    from .location import Location
+    rooms = {pot[0] for pot in pots if pot[4] is None}
+    for room, x, y, kind, near in INDOOR_SPOTS:
+        for entrance, way in near:
+            if room in rooms and entrance.endswith(":inside") and world.entrances[entrance].location is None:
+                world.updateIndoorLocation(entrance[:-7], Location("Inside " + entrance[:-7]))
+
+
 def addOverworldSpots(world, r, pots, options):
     # A bush or rock of the overworld, or a pot, rock or bush of a cave or house: reached from the outside of the
     # entrances locations/overworldSpots.py lists (the inside of those locations/indoorSpots.py lists)
     # (found by flooding the overworld's tiles), with what the way there takes (level 1: bushes cut, 2: rocks lifted
-    # too, 3: swimming, 4: all of them; 5: a bush across a gap, cut and its item fetched from afar, in hard logic)
+    # too, 3: swimming, 4: all of them; 5: a bush across a gap, cut and its item fetched from afar, in hard logic; the
+    # others: locations/moreSpots.py)
     # and what the spot takes (a bush cut, a rock lifted, a tree rammed: locations/overworldTrees.py)
     from locations.overworldSpots import overworldSpots
     from locations.indoorSpots import INDOOR_SPOTS
     from locations.overworldTrees import overworldTrees
     near_of = {(room, x, y): near for room, x, y, kind, near in overworldSpots(options.lostwoods) + INDOOR_SPOTS}
     trees = {(room, x, y): near for room, x, y, near in overworldTrees(options.lostwoods)}
-    level_req = {0: None, 1: r.bush, 2: AND(r.bush, POWER_BRACELET), 3: FLIPPERS, 4: AND(r.bush, POWER_BRACELET, FLIPPERS)}
+    level_req = {0: None, 1: r.bush, 2: AND(r.bush, POWER_BRACELET), 3: FLIPPERS, 4: AND(r.bush, POWER_BRACELET, FLIPPERS),
+                 # as the seashell there, the way to Mamu, to the mermaid statue and into it (logic/overworld.py)
+                 "bridge": OR(FEATHER, ROOSTER), "holes": OR(AND(FEATHER, PEGASUS_BOOTS), ROOSTER), "rock": HOOKSHOT,
+                 "statue": AND(TRADING_ITEM_SCALE, HOOKSHOT)}
     for room, x, y, index, dungeon, kind in pots:
         if dungeon is not None:
             continue

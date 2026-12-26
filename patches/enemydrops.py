@@ -972,7 +972,7 @@ Place:
     add  a, e
     add  a, d
     cp   $51
-    jr   nc, .full
+    jr   nc, .none
     ld   a, [$C3C1]
     add  a, d
     ld   [$C3C1], a
@@ -1033,7 +1033,9 @@ Place:
     ld   c, a
     dec  b
     jr   nz, .sprite
-.full:
+    pop  bc
+    ret
+.none:
     pop  bc
     ret
 
@@ -1566,6 +1568,8 @@ PalBit:
         draw = "ld b, e\nld a, [$C123]\nld c, a\nld a, $2D\nrst 8\n"
         rom.patch(0x00, 0x3C63, "FA23C14F06003E15EA0021CD5D79", ASM(draw + "ld a, $15\nld [$2100], a"), fill_nop=True)
         rom.patch(0x00, 0x3D43, "FA23C14F3E15EA0021CD5D79", ASM(draw), fill_nop=True)  # (then jp ReloadSavedBank)
+        # Blaino draws his 6 sprites on his own (18:693C), with the same end
+        rom.patch(0x18, 0x29A9, "FA23C14F3E06CDA03DC3D93C", ASM(draw + "jp $3CD9"), fill_nop=True)
 
 
 def _tileData(rows, colors):

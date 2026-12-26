@@ -376,6 +376,8 @@ def pickPots(settings, rnd):
         from locations.indoorSpots import INDOOR_SPOTS
         by_room = {}
         for room, x, y, kind, near in INDOOR_SPOTS:
+            if room == 0x2A9 and settings.evilshop:  # (Ulrira's house is the shop: patches/evilshop.py)
+                continue
             if kind == "bush" and settings.bowwow != "normal":
                 continue  # (the cave bushes are $DD objects, which the BowWow modes take away: patches/bowwow.py)
             by_room.setdefault(room, []).append((room, x, y, None, kind))

@@ -384,7 +384,12 @@ WorldLogic:
 #IF QUICK_RESTOCK
     call QuickRestock
 #ENDIF
+#IF STEER_DASH
+    call RunControl
+    jp   SteerRun
+#ELSE
     jp   RunControl
+#ENDIF
 
 BindingWorldLogic:
     xor  a
@@ -755,6 +760,63 @@ RunControl:
     xor  a
     ld   [wRunByTap], a
     jp   $0CB6              ; ResetPegasusBoots
+
+#IF STEER_DASH
+; Steering a run (setting steerdash): a direction to the side pulls Link that way as well, where the game stops the run
+; (however he runs: RunControl). On the ground in top view only: a jump goes straight, as the logic knows it. A wall at his
+; side is no crash (02:74B8, patches/controls.py).
+STEER_SPEED     := $14      ; (the run: $20, walking: $10)
+SteerRun:
+    ld   a, [$C14A]         ; wIsRunningWithPegasusBoots
+    and  a
+    ret  z
+    ldh  a, [$FFF9]         ; hIsSideScrolling
+    ld   hl, $C124          ; wRoomTransitionState
+    or   [hl]
+    ld   hl, $C11C          ; wLinkMotionState: walking around
+    or   [hl]
+    ld   hl, $C13E          ; wIgnoreLinkCollisionsCountdown: thrown back
+    or   [hl]
+    ld   hl, $C146          ; wIsLinkInTheAir
+    or   [hl]
+    ld   hl, $FFA1          ; hLinkInteractiveMotionBlocked
+    or   [hl]
+    inc  l                  ; hLinkPositionZ
+    or   [hl]
+    ret  nz
+    ldh  a, [hPressedMask]
+    ld   b, a
+    ld   l, $9B             ; (h = $FF) up and down: hLinkSpeedY
+    ldh  a, [$FF9E]         ; hLinkDirection: right, left, up, down
+    and  $02
+    jr   nz, .leftRight
+    ld   a, b
+    rrca
+    rrca
+    xor  $03                ; (bit 0 up, bit 1 down -> bit 0: more, bit 1: less; none: both)
+    ld   b, a
+    ld   e, $F3
+    jr   .side
+.leftRight:
+    dec  l                  ; hLinkSpeedX
+    ld   e, $FC
+.side:
+    ldh  a, [hJoypad]       ; not a new direction for the game: it stops the run
+    and  e
+    ldh  [hJoypad], a
+    ld   a, b               ; bit 0: more, bit 1: less
+    and  $03
+    ld   b, STEER_SPEED
+    dec  a
+    jr   z, .set
+    ld   b, 256 - STEER_SPEED
+    dec  a
+    jr   z, .set
+    ld   b, $00
+.set:
+    ld   [hl], b
+    ret
+#ENDIF
 
 ; a = d-pad bits. z if exactly one direction.
 IsSingleDirection:

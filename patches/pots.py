@@ -7,7 +7,9 @@ from roomEditor import RoomEditor
 from locations.pot import POT_BANK, POT_ITEMS
 import patches.freecamera
 
+FALL = 0xCE75       # patches/trees.py's
 
+POT_GONE = 0x5F00  # in POT_BANK, after the spot table
 TREE_OBJECTS = (0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x82, 0x83)
 KIND_TILES = {"pot": (0x20,), "rock": (0x20,), "bush": (0x5C, 0xD3, 0xDD), "tree": TREE_OBJECTS}  # ($DD: a bush indoors)
 
@@ -30,6 +32,16 @@ def spotTiles(pots, rom=None):
                 yield r, tx, ty, index, dungeon, kind
 
 
+def spotsGone(rom, pots):
+    """The spots that do not come back: once they are cut the room's status says so and it is loaded without them (the bushes
+    over stairs in rooms $07, $4A and $AA). (index, status room, status bits)"""
+    for room, x, y, index, dungeon, kind in pots:
+        if room < 0x100 and kind != "tree":
+            variant = patches.freecamera.roomVariant(rom, room)
+            if variant and variant[1] and variant[3][x + y * 10] != RoomEditor(rom, room).getTileArray()[x + y * 10]:
+                yield index, variant[0], variant[1]
+
+
 def addPots(rom, pots):
     patches.freecamera.expandRom(rom)
     bank = rom.banks[POT_BANK]
@@ -38,7 +50,7 @@ def addPots(rom, pots):
     jp   PotLookup              ; $4000
     jp   PotTake                ; $4003
     jp   PotSpawnAt             ; $4006
-    jp   PotItem                ; $4009
+    jp   $%04X                  ; $4009 PotItem
 
 PotLookup:
     ; d: the room's group, e: the room, c: the tile (YX). A check there not taken yet pops out of it
@@ -62,6 +74,7 @@ PotLookup:
     ld   a, [hl]
     and  d
     ret  nz
+    call $%04X                  ; NotGone
     ld   hl, $6000              ; the items (POT_ITEMS)
     add  hl, bc
     ld   a, [hl]
@@ -90,13 +103,6 @@ PotSpawnAt:
     ret
 .no:
     ld   h, $00
-    ret
-
-PotItem:
-    ; bc: a check's index. e: its item (the enemies' item marker: patches/enemydrops.py)
-    ld   hl, $6000
-    add  hl, bc
-    ld   e, [hl]
     ret
 
 PotSpawn:
@@ -189,8 +195,7 @@ PotTake:
     or   d
     ld   [hl], a
     xor  e
-    ld   h, a
-    ret
+    jp   $%04X                  ; Taken
 
 PotBit:
     ; bc: the spot's index. hl: its byte in POT_PEND ($B300), d: its bit
@@ -213,7 +218,7 @@ PotBit:
     rr   l
     ld   h, $B3                 ; (2048 spots: 256 bytes)
     ret
-    """, 0x4000))
+    """ % (POT_GONE + 6, POT_GONE, POT_GONE + 3), 0x4000))
     assert len(code) <= 0x100, hex(len(code))
     bank[0:0x100] = code.ljust(0x100, b"\x00")
 
@@ -223,8 +228,70 @@ PotBit:
         assert spotIsThere(rom, room, x, y, kind), "%s %d,%d gone from room %03X" % (kind, x, y, room)
         table += bytes([room >> 8 or 4, room & 0xFF, y << 4 | x, index & 0xFF, index >> 8])  # (group 4: the overworld)
     table += b"\x00"
-    assert len(table) <= POT_ITEMS - 0x100 and len(pots) <= 2048, (len(table), len(pots))
+    assert len(table) <= POT_GONE - 0x4100 and len(pots) <= 2048, (len(table), len(pots))
     bank[0x100:0x100 + len(table)] = table
+
+    # A spot that does not come back (spotsGone): not before its item was picked up (else leaving without it lost the check). And
+    # the item goes to Link as a tree's does (patches/trees.py FALL): on the way to it he would go down the stairs first
+    gone = binascii.unhexlify(ASM("""
+        jp   notGone
+        jp   taken
+        ; PotItem. bc: a check's index. e: its item (the enemies' item marker: patches/enemydrops.py)
+        ld   hl, $6000
+        add  hl, bc
+        ld   e, [hl]
+        ret
+    taken:                          ; (PotTake) its item was picked up: it is gone. h: a
+        push af
+        ld   e, $01
+        call find
+        pop  af
+        ld   h, a
+        ret
+    notGone:                        ; its item comes out: the room stays as if it were still there
+        ld   e, $00
+    find:                           ; bc: a spot's index, kept
+        ld   hl, list
+    next:
+        ld   a, [hl+]
+        ld   d, a
+        ld   a, [hl+]
+        cp   $FF
+        ret  z
+        cp   b
+        jr   nz, skip
+        ld   a, d
+        cp   c
+        jr   nz, skip
+        ld   a, [hl+]
+        ld   d, [hl]                ; the status bits
+        ld   l, a
+        ld   h, $D8                 ; wOverworldRoomStatus
+        ld   a, d
+        dec  e
+        jr   z, setBits
+        cpl
+        and  [hl]
+        ld   [hl], a
+        ld   hl, $%04X              ; (patches/trees.py FALL)
+        ld   [hl], 120
+        inc  hl
+        ld   [hl], c
+        inc  hl
+        ld   [hl], b
+        ret
+    setBits:
+        or   [hl]
+        ld   [hl], a
+        ret
+    skip:
+        inc  hl
+        inc  hl
+        jr   next
+    list:
+    """ % FALL, POT_GONE)) + b"".join(bytes([index & 0xFF, index >> 8, room, mask]) for index, room, mask in spotsGone(rom, pots)) + b"\xFF\xFF"
+    assert len(gone) <= 0x100 and not any(bank[POT_GONE - 0x4000:POT_ITEMS])
+    bank[POT_GONE - 0x4000:POT_GONE - 0x4000 + len(gone)] = gone
 
     # RevealObjectUnderObject_trampoline (00:2178), what every way of taking away a bush, pot or rock calls (the
     # sword, lifting, bombs, the boomerang, powder, the rod): PotLift (rst 8 $28) instead, with the tile (e) in

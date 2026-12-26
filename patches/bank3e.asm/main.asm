@@ -75,6 +75,10 @@ MainJumpTable:
         dw   MysteryReveal                        ; 44 (chest.asm: what Link picked up)
         dw   GiveItemTakenUp                      ; 45 (chest.asm: the item and its text, if it is worth one)
         dw   TreeRammed                           ; 46 (pots.asm: Link rammed something with the boots, patches/trees.py)
+        dw   StalfosJump                          ; 47 (extra.asm: an evasive stalfos in the air, patches/stalfos.py)
+        dw   SpritesAllGo                         ; 48 (extra.asm: the game hides all sprites, 01:5F2E, patches/sprites.py)
+        dw   SpritesBehind                        ; 49 (... those behind the menu's window or a text box, 01:5F4B)
+        dw   BeachMonkey                          ; 4A (extra.asm: he is loaded, or knocked out of his tree, patches/monkey.py)
 
 SolvedJingle:
         ; MarkTriggerAsResolved (00:0C71): the puzzle solved jingle, or not (solvedjingle.asm, in its own bank)
@@ -258,8 +262,19 @@ FreeCameraLoop:
         push de
         ld   a, FREE_CAMERA_BANK
         jp   $3AA6          ; ld [rSelectROMBank], a / jp hl
+#ELSE
+        ld   hl, $4006      ; (patches/sprites.py)
+        jr   EntitySprites
 #ENDIF
-        ret
+
+SpritesAllGo:
+        ld   hl, $4000
+        jr   EntitySprites
+SpritesBehind:
+        ld   hl, $4003
+EntitySprites:
+        ld   a, ENTITY_SPRITES_BANK
+        jp   FarBank
 
 StartGameMarinMessage:
         ; Injection to reset our frame counter

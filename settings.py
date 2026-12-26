@@ -473,6 +473,9 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
 [Dash] Run with the Pegasus Boots.
 [Jump] While holding the shield, jump with Roc's Feather.''',
                 aesthetic=True),
+            Setting('steerdash', 'User options', '_S', 'Steer while dashing', default=False,
+                description='Press a direction to the side while you dash to run diagonally.',
+                aesthetic=True),
             Setting('fastwalk', 'User options', '_f', 'Faster walking', default=False,
                 description='Link walks a little faster (about 20%). Running and the Piece of Power stay the same.',
                 aesthetic=True),
