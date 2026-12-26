@@ -1406,7 +1406,7 @@ SmallItem:
 
 GiveItemTakenUp:
 #IF TREE_REDRAW
-    ld   a, [$DBA5] ; outside: the seashell of a tree (patches/trees.py REDRAW: its number is the address of the room's status)
+    ld   a, [$DBA5] ; outside: the seashell of a tree (patches/trees.py PICKED: its number is the address of the room's status)
     and  a
     jr   nz, .noTree
     ld   hl, $CE72

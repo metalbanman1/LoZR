@@ -13473,6 +13473,34 @@ HasCore:
 
 ; de: a spot's index (below $D800) or a chest's room status address -> carry: its check is still there
 Untaken:
+#IF TREE_REDRAW
+    ld   hl, $%(fades)04X          ; a tree that loses its color slowly keeps its marks till then (patches/trees.py FADES)
+    ld   b, %(fade_n)d
+.fade:
+    ld   a, [hl]
+    dec  a
+    cp   128 - 1
+    jr   nc, .notFading
+    push hl
+    ld   a, l
+    add  a, 4
+    ld   l, a
+    ld   a, [hl+]
+    cp   e
+    jr   nz, .other
+    ld   a, [hl]
+    cp   d
+.other:
+    pop  hl
+    scf
+    ret  z
+.notFading:
+    ld   a, l
+    add  a, 7
+    ld   l, a
+    dec  b
+    jr   nz, .fade
+#ENDIF
     ld   a, d
     cp   $D8
     jr   c, .spot
@@ -14387,10 +14415,12 @@ def addFreeCamera(rom, check_colors=None):
         assert not any(rom.banks[0x1A][CELL_SHIM - 0x4000:CELL_SHIM - 0x4000 + len(shim)]), "bank 1A space in use"
         rom.banks[0x1A][CELL_SHIM - 0x4000:CELL_SHIM - 0x4000 + len(shim)] = shim
     types = (spot_types if spots else []) + ([chestcolors.OBJECT_CHEST_CLOSED] if chests else [])
+    from patches import trees
     mark = binascii.unhexlify(ASM(MARK_SRC % {
         "types": ", ".join("$%02X" % v for v in [len(types)] + types) if types else "$01, $00",
         "grid_lo": "$%02X" % (0xD200 // 8 & 0xFF), "grid_hi": "$%02X" % (0xD200 // 8 >> 8),
-        "has_core": tilecolors.HAS_CORE, "index_hi": "$%02X" % (MARK_INDEX >> 8), "rec_shown": "$%04X" % (0xD000 + 0x50),
+        "has_core": tilecolors.HAS_CORE, "fades": trees.FADES, "fade_n": trees.FADE_N,
+        "index_hi": "$%02X" % (MARK_INDEX >> 8), "rec_shown": "$%04X" % (0xD000 + 0x50),
         "kill_rooms": ", ".join("$%02X" % v for v in kill_rooms + [0]),
         "edge_pass": ", ".join("$%02X" % v for v in edgePass(rom, OVERWORLD_PHYSICS[1] - 0x4000) + edgePass(rom, INDOOR_PHYSICS[1] - 0x4000))},
         MARK_CODE))
@@ -14424,7 +14454,6 @@ def addFreeCamera(rom, check_colors=None):
                                          "advance": hookLabel("ADVANCETRANSITION")} + data, CODE_ADDR,
                                   labels_result=code_labels))
     code_labels = {k.upper(): v for k, v in code_labels.items()}
-    from patches import trees
     trees.setCamera(rom, code_labels)
     bank = rom.banks[BANK]
     end = CODE_ADDR - 0x4000 + len(code)

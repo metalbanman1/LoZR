@@ -4,8 +4,9 @@ falls (TreeFall), so it lands on him from every side, never in water or behind t
 - what the game hides there (a seashell, a fairy, bombs: in all games). The game lets it fall only from some sides, and away from
   Link.
 - the check of a tree (setting treesanity, the trees of locations/overworldTrees.py): its item and its taken bit are a spot's
-  (patches/pots.py: the same numbering). Once it is picked up (PotPick), TreeRedraw draws the tree again without the color of a
-  check (patches/spotcolors.py); a tree with a seashell too. It replaces what the game hid in the same tree.
+  (patches/pots.py: the same numbering). It replaces what the game hid in the same tree.
+A tree with the color of a check (patches/spotcolors.py; one with a seashell too) loses it slowly from the ram on (Fades: the
+LoZR core blends its tiles, command 16). Once Link has the item (PotPick) TreeRedraw draws it without the color, which no one sees.
 Only with the real boots, as bombable walls: pseudo boots run without them."""
 import binascii
 import assembler
@@ -14,9 +15,11 @@ from locations.pot import POT_BANK
 from patches import banks
 
 TREE_BANK = banks.TREES
+FADES = 0xCE40      # the trees that lose their color, 7 bytes each: how far (0: not, 128: it is gone), its place in the BG map (tiles: x,
+FADE_N = 3          # y), frames since the ram (0: free), its spot's index (2 bytes), tiles left to draw again
 STUB = 0x7FD8       # bank 2, free
 CELL_ROOM, CELL_I = 0xDF10, 0xDF11  # patches/freecamera.py's
-REDRAW = 0xCE72     # WRAM (the game uses none of $C5E0-$CE7F): tiles left to draw again, and the index of the spot picked up (2 bytes)
+PICKED = 0xCE72     # WRAM (the game uses none of $C5E0-$CE7F): not 0: a check was picked up; the index of its spot (2 bytes)
 FALL = 0xCE75       # frames left for a check's item to get to Link (0: none), its spot's index (2 bytes); then the same for what the
                     # game hid there: frames, its entity type; and TreeFall's: the type it looks for
 
@@ -142,7 +145,11 @@ def addTrees(rom, pots, camera):
         ld   a, c
         ld   [hl+], a
         ld   [hl], b
+#IF TREE_REDRAW
+        jp   StartFade
+#ELSE
         ret
+#ENDIF
 #ENDIF
 
     Hidden:
@@ -216,12 +223,23 @@ def addTrees(rom, pots, camera):
         ld   [hl], 120
         inc  hl
         ld   [hl], a
+#IF TREE_REDRAW
+        cp   $3D                    ; ENTITY_DROPPABLE_SECRET_SEASHELL: its tree is colored too
+        ret  nz
+        push bc
+        ldh  a, [$FFF6]
+        ld   c, a
+        ld   b, $D8                 ; (seashellTrees)
+        call StartFade
+        pop  bc
+#ENDIF
         ret
 
     TreeFrame:
         ; each frame in the world
         call TreeFall
 #IF TREE_REDRAW
+        call Fades
         jp   TreeRedraw
 #ELSE
         ret
@@ -622,46 +640,319 @@ def addTrees(rom, pots, camera):
 #ENDIF
 
 #IF TREE_REDRAW
-    TreeRedraw:
-        ; each frame in the world: a check was picked up, the tree it came from is drawn again a tile a frame
-        ld   a, [$%(redraw)04X]
+    StartFade:
+        ; bc: a spot's index: its tree loses its color from now on -> carry: it does (or did already), z: it is no tree's
+        call FadeOf
+        ret  c
+        ld   hl, Trees              ; its first tile: the top left one
+        ld   e, %(count)d
+    findFirst:
+        push hl
+        inc  hl
+        inc  hl
+        ld   a, [hl+]
+        cp   c
+        jr   nz, notFirst
+        ld   a, [hl]
+        cp   b
+        jr   z, first
+    notFirst:
+        pop  hl
+        ld   a, l
+        add  a, $08
+        ld   l, a
+        jr   nc, noCarry3
+        inc  h
+    noCarry3:
+        dec  e
+        jr   nz, findFirst
+        xor  a
+        ret                         ; (another seashell)
+    first:
+        pop  hl
+        ld   a, [hl+]
+        ld   d, a                   ; its room
+        ld   e, [hl]                ; its place there (YX)
+        push de
+        ld   hl, $%(fades)04X + 3
+        ld   de, 7
+        ld   a, [hl]
         and  a
+        jr   z, free
+        add  hl, de
+        ld   a, [hl]
+        and  a
+        jr   z, free
+        add  hl, de
+        ld   a, [hl]
+        and  a
+        jr   z, free
+        pop  de                     ; (all in use)
+        and  a
+        ret
+    free:
+        pop  de
+        ld   [hl], $01
+        inc  hl
+        ld   a, c
+        ld   [hl+], a
+        ld   a, b
+        ld   [hl+], a
+        xor  a
+        ld   [hl], a
+        ld   a, l
+        sub  $04                    ; its place in the BG map: wBGOrigin ($C12E, $C12F: where the current room's is), the rooms
+        ld   l, a                   ; between them (20 x 16 tiles), its place in its own
+        ldh  a, [$FFF6]
+        swap a
+        ld   b, a
+        ld   a, d
+        swap a
+        sub  b                      ; (rooms down, in the low bits)
+        swap a                      ; * 16
+        and  $F0
+        ld   b, a
+        ld   a, e
+        swap a
+        and  $0F
+        add  a, a
+        add  a, b
+        ld   b, a
+        ld   a, [$C12F]
+        swap a
+        srl  a
+        and  $07
+        ld   c, a
+        ld   a, [$C12E]
+        and  $03
+        add  a, a
+        add  a, a
+        add  a, a
+        or   c
+        add  a, b
+        and  $1F
+        ld   [hl-], a               ; y
+        ldh  a, [$FFF6]
+        and  $0F
+        ld   b, a
+        ld   a, d
+        and  $0F
+        sub  b
+        add  a, a
+        add  a, a
+        ld   b, a
+        add  a, a
+        add  a, a
+        add  a, b                   ; * 20
+        ld   b, a
+        ld   a, e
+        and  $0F
+        add  a, a
+        add  a, b
+        ld   b, a
+        ld   a, [$C12F]
+        add  a, b
+        and  $1F
+        ld   [hl], a                ; x
+        scf
+        ret
+
+    FadeOf:
+        ; bc: a spot's index -> carry: its tree is one of FADES, hl: its byte 6. Keeps bc
+        ld   hl, $%(fades)04X + 3
+        ld   d, %(fade_n)d
+    fadeSlot:
+        ld   a, [hl+]
+        and  a
+        jr   z, notThis
+        ld   a, [hl+]
+        cp   c
+        jr   nz, notThis2
+        ld   a, [hl+]
+        cp   b
+        scf
         ret  z
+        jr   notThis3
+    notThis:
+        inc  hl
+    notThis2:
+        inc  hl
+    notThis3:
+        inc  hl
+        inc  hl
+        inc  hl
+        inc  hl
+        dec  d
+        jr   nz, fadeSlot
+        and  a
+        ret
+
+    Fades:
+        ; each frame in the world. A check that was picked up: its tree can be drawn again
+        ld   hl, $%(picked)04X
+        ld   a, [hl+]
+        and  a
+        jr   z, noPick
+        ld   a, [hl+]
+        ld   c, a
+        ld   b, [hl]
+        push bc
+        call StartFade              ; (it does already)
+        pop  bc
+        jr   c, tiles
+        jr   nz, noPick             ; (once one of FADES is free)
+        jr   picked
+    tiles:
+        call FadeOf
+        ld   [hl], $04
+    picked:
+        xor  a
+        ld   [$%(picked)04X], a
+    noPick:
+        ld   hl, $%(fades)04X
+        ld   c, %(fade_n)d
+    advance:
+        push hl
+        inc  hl
+        inc  hl
+        inc  hl
+        ld   a, [hl]
+        and  a
+        jr   z, nextFade
+        cp   249                    ; a while after it is gone: free again, unless its tiles still wait
+        jr   c, further
+        inc  hl
+        inc  hl
+        inc  hl
+        ld   a, [hl]
+        and  a
+        jr   nz, nextFade
+        dec  hl
+        dec  hl
+        dec  hl
+        ld   a, [hl]
+        cp   253
+        jr   c, further
+        ld   [hl], $00
+        pop  hl
+        push hl
+        ld   [hl], $00
+        jr   nextFade
+    further:
+        inc  a
+        ld   [hl], a
+        ld   b, a
+        srl  a                      ; * 1.25: gone after 103 frames
+        srl  a
+        add  a, b
+        jr   c, gone
+        cp   $80
+        jr   c, howFar
+    gone:
+        ld   a, $80
+    howFar:
+        pop  hl
+        push hl
+        ld   [hl], a
+    nextFade:
+        pop  hl
+        ld   de, 7
+        add  hl, de
+        dec  c
+        jr   nz, advance
+        ldh  a, [$FF7E]             ; the LoZR core, with command 16
+        cp   $5A
+        ret  nz
+        ldh  a, [$FF7C]
+        cp   $01
+        ret  nz
+        ld   hl, $DDB0              ; its parameters
+        ld   a, $%(fades)04X & $FF
+        ld   [hl+], a
+        ld   a, $%(fades)04X >> 8
+        ld   [hl+], a
+        ld   a, %(fade_n)d
+        ld   [hl+], a
+        ld   [hl], 7
+        ld   a, 16
+        ldh  [$FF7F], a
+        ret
+
+    TreeRedraw:
+        ; each frame in the world: a tree without its color, whose check Link has, is drawn again a tile a frame
+        ld   hl, $%(fades)04X
+        ld   c, %(fade_n)d
+    findGone:
+        ld   a, [hl]
+        cp   $80
+        jr   nz, notGone
+        push hl
+        ld   de, 6
+        add  hl, de
+        ld   a, [hl]
+        pop  hl
+        and  a
+        jr   nz, redraw
+    notGone:
+        ld   de, 7
+        add  hl, de
+        dec  c
+        jr   nz, findGone
+        ret
+    redraw:
         ld   a, [$DB96]             ; wGameplaySubtype: the room is up,
         cp   $07
         ret  nz
         ld   a, [$C16B]             ; (faded in)
         cp   $04
         ret  nz
+        push hl
         ld   a, [$C124]             ; not scrolling,
         ld   hl, $C19F              ; no text box over it, and nothing else to draw
         or   [hl]
         ld   hl, $DC90
         or   [hl]
+        pop  hl
         ret  nz
 #IF TREE_CAMERA
-        ld   a, [$C19F]             ; room in the draw commands? (as its CheckSpace)
-        and  $7F
-        ret  nz
-        ld   a, [$DC90]
+        ld   a, [$DC90]             ; room in the draw commands? (as its CheckSpace)
         cp   $0B
         ret  nc
         ld   a, [$D600]
         cp   $D3
         ret  nc
-        ld   a, [$%(redraw)04X]
+#ENDIF
+        inc  hl
+        inc  hl
+        inc  hl
+        inc  hl
+        ld   c, [hl]                ; its spot
+        inc  hl
+        ld   b, [hl]
+        inc  hl
+#IF TREE_CAMERA
+        ld   a, [hl]
         cp   $04                    ; first its marks (patches/freecamera.py MarkSetup): the tree has none any more
         jr   nz, marked
+        push hl
+        push bc
         ld   hl, $6000
         ld   a, $%(mark_bank)02X
         call BankCall
+        pop  bc
+        pop  hl
     marked:
 #ENDIF
-        ld   hl, $%(redraw)04X
         ld   e, [hl]
         dec  [hl]
+        jr   nz, more
+        dec  hl
+        dec  hl
+        dec  hl
+        ld   [hl], 249              ; the last one: free in a few frames
+    more:
         ld   hl, Trees
-        ld   c, %(count)d
+        ld   d, %(count)d
     findOwn:
         push hl
 #IF TREE_CAMERA
@@ -672,12 +963,11 @@ def addTrees(rom, pots, camera):
 #ENDIF
         inc  hl
         inc  hl
-        ld   a, [$%(redraw)04X + 1]
-        cp   [hl]
+        ld   a, [hl+]
+        cp   c
         jr   nz, notOwn
-        inc  hl
-        ld   a, [$%(redraw)04X + 2]
-        cp   [hl]
+        ld   a, [hl]
+        cp   b
         jr   nz, notOwn
         dec  e
         jr   z, drawTile
@@ -689,7 +979,7 @@ def addTrees(rom, pots, camera):
         jr   nc, noCarry2
         inc  h
     noCarry2:
-        dec  c
+        dec  d
         jr   nz, findOwn
         ret
     drawTile:
@@ -781,7 +1071,7 @@ def addTrees(rom, pots, camera):
 
     Trees:
         db   %(trees)s
-    """ % {"pot_bank": POT_BANK, "bank": TREE_BANK, "redraw": REDRAW, "fall": FALL, "count": count, "mark_bank": banks.CAMERA_MARKS, "cell_room": CELL_ROOM, "cell": CELL_I, "trees": ", ".join("$%02X" % b for b in table or [0])}, 0x4000))
+    """ % {"pot_bank": POT_BANK, "bank": TREE_BANK, "picked": PICKED, "fades": FADES, "fade_n": FADE_N, "fall": FALL, "count": count, "mark_bank": banks.CAMERA_MARKS, "cell_room": CELL_ROOM, "cell": CELL_I, "trees": ", ".join("$%02X" % b for b in table or [0])}, 0x4000))
     assert count < 256 and len(code) <= 0x4000
     bank = rom.banks[TREE_BANK]
     assert not any(bank)

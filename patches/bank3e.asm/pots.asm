@@ -112,7 +112,7 @@ PotPick:
     ret
 #IF TREE_REDRAW
 .taken:
-    ld   hl, $CE72              ; (patches/trees.py REDRAW: if it was a tree's)
+    ld   hl, $CE72              ; (patches/trees.py PICKED: if it was a tree's)
     ld   [hl], $04
     inc  hl
     push hl
