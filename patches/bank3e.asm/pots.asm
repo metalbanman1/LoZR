@@ -12,6 +12,18 @@ POT_SESSION := $D9DE            ; the room status of room $1DE (an unused D6 roo
 ; a check there gives its item
 PotLift:
     push bc
+#IF FREE_CAMERA
+    ld   a, [$DD6E]             ; (CTX_CODE) in the room next to Link's: it stays taken away (patches/freecamera.py CutAway)
+    and  a
+    jr   z, .here
+    ld   hl, $4000
+    ld   a, CUTS_BANK
+    call FarBank                ; extra.asm
+    ld   a, $3E
+    ld   [$DE04], a             ; wFarcallReturnBank (its own farcalls came back to its bank)
+    jr   .away
+.here:
+#ENDIF
     ld   a, $14
     ld   [$DE01], a             ; wFarcallBank
     ld   a, $55
@@ -24,6 +36,7 @@ PotLift:
     ld   e, a
     ld   d, $00
     call $0BD7                  ; Farcall
+.away:
 #IF POT_CHECKS
     ldh  a, [$FFAF]
     cp   $0A                    ; (not grass)
@@ -90,9 +103,32 @@ PotPick:
     pop  bc
     ld   a, h
     and  a
+#IF TREE_REDRAW
+    jr   nz, .taken
+#ELSE
     jr   nz, .room
+#ENDIF
     pop  hl                     ; (it was taken already: two of it lay there)
     ret
+#IF TREE_REDRAW
+.taken:
+    ld   hl, $CE72              ; (patches/trees.py PICKED: if it was a tree's)
+    ld   [hl], $04
+    inc  hl
+    push hl
+    ld   hl, $C440
+    add  hl, bc
+    ld   a, [hl]
+    pop  hl
+    ld   [hl+], a
+    push hl
+    ld   hl, $C2B0
+    add  hl, bc
+    ld   a, [hl]
+    pop  hl
+    and  $07
+    ld   [hl], a
+#ENDIF
 #ENDIF
 .room:
     ldh  a, [$FFF1]
@@ -120,6 +156,15 @@ PotPick:
     jp   nz, ItemMessageDungeonItem
     jp   ItemMessage
 #ENDIF
+
+; rst 8 $46, Link rammed something solid with the boots: what is in a tree falls (patches/trees.py)
+TreeRammed:
+#IF TREE_CHECKS
+    call PotSession
+#ENDIF
+    ld   hl, $4000
+    ld   a, TREE_BANK
+    jp   FarBank                ; extra.asm
 
 ; rst 8 $29, at the end of SaveGameToFile (01:5E5C): the pots taken are saved too, and a new session starts
 PotSave:

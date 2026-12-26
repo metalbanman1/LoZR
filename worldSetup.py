@@ -348,7 +348,7 @@ class WorldSetup:
 
 
 def pickPots(settings, rnd):
-    # Pot, bush and rock sanity: which spots hold checks, as (room, x, y, index, dungeon or None, kind). Per room (a
+    # Pot, bush, rock and tree sanity: which spots hold checks, as (room, x, y, index, dungeon or None, kind). Per room (a
     # dungeon room's pots, an overworld screen's bushes or rocks): rare: one spot in a third of them; common: one in
     # each; many: half of the room's; insanity: all
     from locations.potList import DUNGEON_POTS
@@ -369,6 +369,9 @@ def pickPots(settings, rnd):
                 by_room.setdefault(room, []).append((room, x, y, None, kind))
         for room in sorted(by_room):
             groups.append((density, by_room[room]))
+    if getattr(settings, "treesanity", False):
+        from locations.overworldTrees import overworldTrees
+        groups.append(("insanity", [(room, x, y, None, "tree") for room, x, y, near in overworldTrees(settings.lostwoods)]))
     if getattr(settings, "cavesanity", ""):
         from locations.indoorSpots import INDOOR_SPOTS
         by_room = {}

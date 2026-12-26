@@ -5,9 +5,10 @@
 # and traps.asm), TrapJoypad (every frame after the joypad is read: a frozen Link only mashes buttons, a locked one
 # uses no items, inverted controls swap the directions) and TrapFrame (MainLoop: Link's tint, ice while frozen and
 # gray while locked, in a sprite palette no other sprite uses).
-# A trap looks like an item Link does not own yet (of those the seed has), or like rupees, bombs or arrows once he owns
-# them all: TrapLooks picks the items (TRAP_LOOKS, one for each room & 7) as he comes into a room, from the lists of
-# trapLooks. A rupoor out of a chest shows black (chest.asm RenderChestItem).
+# A trap looks like an item Link does not own yet (of those the seed has), a dungeon's too where such an item could be (a key
+# of another dungeon only with Keysanity), or like rupees, bombs or arrows once he owns them all: TrapLooks picks the items
+# (TRAP_LOOKS: 16, by the room's number, and the spot's for a pot's, bush's or enemy's) as he comes into a room, from the lists of addTrapLooks. For the small keys the game
+# counts those he found (KEY_COUNTS). A rupoor out of a chest shows black (chest.asm RenderChestItem).
 # The minus drops (MINUS_*: locations/items.py) look like the bombs, arrows, powder or heart they take (TrapMinus); once Link
 # has one, it shows over his head with its number (chest.asm DrawCounted, patches/pickups.py), instead of a text.
 import binascii
@@ -23,9 +24,13 @@ TRAP_BANK = banks.TRAPS
 CFG = 0x7F00             # damage level, freeze level, rupoor level, Link's palette ($FF: his tunic's), kinds (count, ids)
 GRAY = 0x7F18
 ICE = 0x7F20
-LOOKS = 0x7E00           # 8 lists of 16: inventory ids (LOOK_FLIPPERS: the flippers) in a random order, 0; last: a refill's chest item
-LOOK_ITEMS = 0x7E80      # the chest item of each inventory id
-TRAP_LOOKS = 0xB918      # SRAM: the chest items the traps look like now, by room & 7
+LOOKS = 0x6000           # 16 lists of LOOKS_SIZE: chest items in a random order, $FF, a refill's
+LOOKS_SIZE = 0x60
+LOOK_OWN = 0x6600        # the items to own: inventory id, chest item; 0
+LOOK_HAVE = 0x6640       # the others: chest item, its dungeon ($FF: it can be anywhere), then Link has it when the bits (mask)
+                         # of the byte at an address are this much or more: address, mask, amount; 0
+KEY_AT = 0x5FC0          # KEY_COUNTS: address, one key, mask
+TRAP_LOOKS = 0xB920      # SRAM: the 16 chest items the traps look like now, by the room's number (its two digits, one xor the other)
 RUPOORS_AT = 0x7F40      # the rupoors' amounts (2 bytes each), as RUPEE_STEPS: chest item $68 is the 50, $77-$7E the others
 
 LEVELS = {"off": 0, "easy": 1, "medium": 2, "hard": 3, "insane": 4, "random": 5}
@@ -72,30 +77,81 @@ def setConstants(settings):
     assembler.const("TRAP_LOOKS", TRAP_LOOKS)
 
 
-# What a trap can look like: the items to own, and what Link picks up all the time
-LOOK_FLIPPERS = 0x0F     # (not an inventory item: $DB3E)
+# How many small keys Link found, by dungeon (1-8, the Color Dungeon 0): the room status it is in (of rooms that do not exist: they
+# are saved), its lowest bit, how many bits (it stops there: a pool with extra keys has up to 5 of a dungeon with 3)
+KEY_COUNTS = {1: (0xDA78, 0, 3), 5: (0xDA78, 3, 3), 3: (0xDA36, 0, 4), 8: (0xDA36, 4, 4), 6: (0xD9FC, 0, 3), 4: (0xD9FC, 3, 3),
+              7: (0xD9FC, 6, 2), 0: (0xDA9E, 0, 3), 2: (0xDA9E, 3, 3)}
+
+
+# What a trap can look like: the items to own, those of the dungeons, and what Link picks up all the time
 LOOK_LIKE = {item: int(INVENTORY_MAP[item], 16) for item in (
     SWORD, POWER_BRACELET, SHIELD, BOW, HOOKSHOT, MAGIC_ROD, PEGASUS_BOOTS, OCARINA, FEATHER, SHOVEL, MAGIC_POWDER,
     BOOMERANG)}
-LOOK_LIKE[FLIPPERS] = LOOK_FLIPPERS
-LOOK_REFILLS = (RUPEES_20, BOMB, ARROWS_10, RUPEES_50, RUPEES_100, BOMB, ARROWS_10, RUPEES_20)
+LOOK_REFILLS = (RUPEES_20, BOMB, ARROWS_10, RUPEES_50, RUPEES_100, BOMB, ARROWS_10, RUPEES_20) * 2
 
 
-def addTrapLooks(rom, item_list, seed):
-    """The lists TrapLooks picks from: the items of the seed, a list for each room & 7, each in an order of its own"""
+def dungeonLooks(item_list, settings):
+    """The dungeons' items a trap can look like: [(item, its dungeon or None: anywhere, address, mask, amount: LOOK_HAVE)] by kind"""
+    count = {}
+    for spot in item_list:
+        count[spot.item] = count.get(spot.item, 0) + 1
+    kinds = []
+    def kind(name, where, has):
+        items = [("%s%d" % (name, d), None if where else d) + has(d) for d in range(9) if count.get("%s%d" % (name, d))]
+        if items:
+            kinds.append(items)
+    def keys(name):
+        def has(d):
+            address, low, bits = KEY_COUNTS[d]
+            total = KEYRING_SIZE[d] if name == "KEYRING" else count["KEY%d" % d]
+            return address, (1 << bits) - 1 << low, min(total, (1 << bits) - 1) << low
+        return has
+    # (the map, compass, beak and nightmare key of dungeon n: wDungeonItemFlags, 5 bytes each; the Color Dungeon's at $DDDA)
+    flag = lambda nr: lambda d: ((0xDB16 + (d - 1) * 5 if d else 0xDDDA) + nr, 0xFF, 1)
+    kind("KEY", settings.dungeon_keys == "keysanity", keys("KEY"))
+    kind("KEYRING", settings.dungeon_keys == "keysanity", keys("KEYRING"))
+    kind("NIGHTMARE_KEY", settings.nightmare_keys == "keysanity", flag(3))
+    kind("MAP", settings.dungeon_maps == "keysanity", flag(0))
+    kind("COMPASS", settings.dungeon_maps == "keysanity", flag(1))
+    kind("STONE_BEAK", settings.dungeon_beaks == "keysanity", flag(2))
+    kind("BOSS_SOUL", True, lambda d: (0xDAFF, 1 << d - 1, 1 << d - 1))  # patches/bosssouls.py
+    if settings.instruments:
+        kind("INSTRUMENT", True, lambda d: (0xDB65 + d - 1, 0x02, 0x02))
+    return kinds
+
+
+def addTrapLooks(rom, item_list, seed, settings):
+    """The lists TrapLooks picks from: the items of the seed, each list in an order of its own. Half the traps look like one of
+    the dungeons' items (each kind as often), while there are some Link does not have that can be there"""
     rnd = random.Random(b"looks" + seed)
     found = {spot.item for spot in item_list}
-    ids = [index for item, index in LOOK_LIKE.items() if item in found]
+    own = [item for item in LOOK_LIKE if item in found]
+    kinds = dungeonLooks(item_list, settings)
+    weights = [(item, 1 / len(own)) for item in own]
+    have = [(FLIPPERS, None, 0xDB3E, 0xFF, 1)] if FLIPPERS in found else []
+    weights += [(FLIPPERS, 1 / max(len(own), 1))] if have else []
+    for items in kinds:  # (of a kind that stays in its dungeon only that dungeon's can be: it counts alone)
+        weights += [(entry[0], 1 / len(kinds) / (len(items) if entry[1] is None else 1)) for entry in items]
+        have += items
     refills = list(LOOK_REFILLS)
     rnd.shuffle(refills)
     data = bytearray()
     for refill in refills:
-        rnd.shuffle(ids)
-        data += bytes(ids).ljust(15, b"\0") + bytes([CHEST_ITEMS[refill]])
+        order = sorted(weights, key=lambda w: rnd.random() ** (1 / w[1]), reverse=True)
+        ids = bytes(CHEST_ITEMS[item] for item, _ in order)
+        assert len(ids) + 2 <= LOOKS_SIZE and max(ids, default=0) < 0xA0
+        data += (ids + bytes([0xFF, CHEST_ITEMS[refill]])).ljust(LOOKS_SIZE, b"\0")
+    assert len(data) == 16 * LOOKS_SIZE
     bank = rom.banks[TRAP_BANK]
-    bank[LOOKS - 0x4000:LOOKS - 0x4000 + len(data)] = data
-    for item, index in LOOK_LIKE.items():
-        bank[LOOK_ITEMS - 0x4000 + index] = CHEST_ITEMS[item]
+    def put(address, data, end):
+        assert address + len(data) <= end and not any(bank[address - 0x4000:end - 0x4000])
+        bank[address - 0x4000:address - 0x4000 + len(data)] = data
+    put(LOOKS, data, LOOK_OWN)
+    put(LOOK_OWN, b"".join(bytes([LOOK_LIKE[item], CHEST_ITEMS[item]]) for item in own) + b"\0", LOOK_HAVE)
+    put(LOOK_HAVE, b"".join(bytes([CHEST_ITEMS[item], 0xFF if d is None else (d - 1) % 9, address & 0xFF, address >> 8, mask, amount])
+                            for item, d, address, mask, amount in have) + b"\0", 0x7000)
+    put(KEY_AT, b"".join(bytes([address & 0xFF, address >> 8, 1 << low, (1 << bits) - 1 << low])
+                         for address, low, bits in (KEY_COUNTS[(n + 1) % 9] for n in range(9))), LOOKS)
 
 
 def _color(r, g, b):
@@ -114,6 +170,7 @@ def addTraps(rom, settings):
     jp   TrapFrame              ; $4009
     jp   RupoorMessage          ; $400C
     jp   TrapMinus              ; $400F
+    jp   CountKey               ; $4012
 
 T_FREEZE := $B900               ; SRAM: the freeze's time left (8 frames a tick)
 T_INVERT := $B901               ; the inverted controls'
@@ -125,8 +182,8 @@ T_TAKEN := $B906                ; (2 bytes) what the last rupoor took
 T_PREV := $B910                 ; the buttons held last frame
 T_SIGN := $B911                 ; $A8 once these are set up
 T_LOOKROOM := $B912             ; the room T_LOOKS was picked in
-T_LOOKS := $B918                ; (8 bytes, TRAP_LOOKS) the items the traps look like; the first $FF: to pick
-T_OWNED := $B920                ; (16 bytes) TrapLooks: the items Link owns, by inventory id
+T_LOOKS := $B920                ; (16 bytes, TRAP_LOOKS) the items the traps look like; the first $FF: to pick
+LOOK_OK := $CC00                ; WRAM, only used within TrapLooks (the game uses none of $C5E0-$CE7F): by chest item, not 0: a look
 LINK_PAL := $DBAB               ; WRAM (unused by the game): the palette Link is drawn in (00:1D8C and 00:1DD2 read it)
 TRAP_HOLD := $C504              ; WRAM (unused): bit 0 frozen or locked, bit 1 inverted (patches/controls.asm reads it)
 GLOWS := $B550                  ; (the enemy glow's and star's palettes: patches/enemydrops.py)
@@ -667,66 +724,144 @@ TrapLooks:
     ldh  a, [$FFF6]
     ld   [hl], a
     push bc
-    ld   hl, T_OWNED
-    ld   b, $10
+    ld   hl, LOOK_OK
+    ld   b, $A0
     xor  a
 .clear:
     ld   [hl+], a
     dec  b
     jr   nz, .clear
-    ld   de, $DB00              ; the inventory: 16 slots
-    ld   b, $10
-    ld   h, HIGH(T_OWNED)
-.slot:
+    ld   de, LOOK_OWN_          ; the items to own: those not in the inventory
+.own:
     ld   a, [de]
     inc  de
-    and  $0F
-    or   LOW(T_OWNED)
-    ld   l, a
-    ld   [hl], a
+    and  a
+    jr   z, .others
+    ld   c, a
+    ld   hl, $DB00
+    ld   b, $10
+.slot:
+    ld   a, [hl+]
+    cp   c
+    jr   z, .owned
     dec  b
     jr   nz, .slot
-    xor  a                      ; (an empty slot)
-    ld   [T_OWNED], a
-    ld   a, [$DB3E]             ; the flippers
-    ld   [T_OWNED + $0F], a
+    ld   a, [de]
+    ld   l, a
+    ld   h, HIGH(LOOK_OK)
+    ld   [hl], $01
+.owned:
+    inc  de
+    jr   .own
+.others:
+    ld   c, $FE                 ; the dungeon Link is in (0-7, the Color Dungeon 8), $FE: none
+    ld   a, [$DBA5]             ; wIsIndoor
+    and  a
+    jr   z, .dungeon
+    ldh  a, [$FFF7]             ; hMapId
+    cp   $08
+    jr   c, .this
+    inc  a
+    jr   nz, .dungeon
+    ld   a, $08
+.this:
+    ld   c, a
+.dungeon:
+    ld   hl, LOOK_HAVE_
+.other:
+    ld   a, [hl+]
+    and  a
+    jr   z, .lists
+    ld   e, a
+    ld   a, [hl+]               ; where it can be
+    cp   c
+    jr   z, .here
+    inc  a
+    jr   z, .here
+    inc  hl
+    inc  hl
+    inc  hl
+    inc  hl
+    jr   .other
+.here:
+    ld   a, [hl+]
+    ld   d, a
+    ld   a, [hl+]
+    push hl
+    ld   h, a
+    ld   l, d
+    ld   a, [hl]
+    pop  hl
+    and  [hl]
+    inc  hl
+    cp   [hl]
+    inc  hl
+    jr   nc, .other             ; he has it
+    ld   d, HIGH(LOOK_OK)
+    ld   a, $01
+    ld   [de], a
+    jr   .other
+.lists:
     ld   de, LOOKS_
     ld   bc, T_LOOKS
 .list:
     push de
+    ld   h, HIGH(LOOK_OK)
 .item:
-    ld   a, [de]                ; the first of the list he does not own (0, at its end: never owned)
+    ld   a, [de]                ; the first of the list that can be, at its end the refill
     inc  de
-    or   LOW(T_OWNED)
     ld   l, a
+    inc  a
+    jr   z, .refill
     ld   a, [hl]
     and  a
-    jr   nz, .item
-    pop  de
+    jr   z, .item
     ld   a, l
-    and  $0F
-    push hl
-    jr   z, .refill
-    add  a, LOW(LOOK_ITEMS_)
-    ld   l, a
-    ld   h, HIGH(LOOK_ITEMS_)
     jr   .look
 .refill:
-    ld   hl, $000F
-    add  hl, de
+    ld   a, [de]
 .look:
-    ld   a, [hl]
     ld   [bc], a
-    ld   hl, $0010              ; the next list
-    add  hl, de
-    ld   d, h
-    ld   e, l
-    pop  hl
+    pop  de
+    ld   a, e
+    add  a, LOOKS_SIZE_
+    ld   e, a
+    jr   nc, .nextList
+    inc  d
+.nextList:
     inc  c
     ld   a, c
-    cp   LOW(T_LOOKS) + 8
+    cp   LOW(T_LOOKS) + 16
     jr   nz, .list
     pop  bc
+    ret
+
+CountKey:
+    ; b: a dungeon (0-7, else the Color Dungeon): one more of its small keys found
+    ld   a, b
+    cp   $08
+    jr   c, .dungeon
+    ld   a, $08
+.dungeon:
+    add  a, a
+    add  a, a
+    add  a, LOW(KEY_AT_)
+    ld   l, a
+    ld   h, HIGH(KEY_AT_)
+    ld   a, [hl+]
+    ld   e, a
+    ld   a, [hl+]
+    ld   d, a
+    ld   a, [hl+]
+    ld   b, a                   ; one key
+    ld   c, [hl]                ; its bits
+    ld   a, [de]
+    and  c
+    cp   c
+    ret  z                      ; (full)
+    ld   a, [de]
+    add  a, b
+    ld   [de], a
     ret
 
 SwapDirs:
@@ -933,8 +1068,8 @@ PalBit:
 .done:
     pop  bc
     ret
-    """.replace("RUPOORS_", "$%04X" % RUPOORS_AT).replace("LOOK_ITEMS_", "$%04X" % LOOK_ITEMS).replace("LOOKS_", "$%04X" % LOOKS).replace("ICE_", "$%04X" % ICE).replace("GRAY_", "$%04X" % GRAY), 0x4000))
-    assert len(code) < LOOKS - 0x4000, hex(len(code))
+    """.replace("RUPOORS_", "$%04X" % RUPOORS_AT).replace("LOOK_OWN_", "$%04X" % LOOK_OWN).replace("LOOK_HAVE_", "$%04X" % LOOK_HAVE).replace("KEY_AT_", "$%04X" % KEY_AT).replace("LOOKS_SIZE_", "%d" % LOOKS_SIZE).replace("LOOKS_", "$%04X" % LOOKS).replace("ICE_", "$%04X" % ICE).replace("GRAY_", "$%04X" % GRAY), 0x4000))
+    assert len(code) < KEY_AT - 0x4000, hex(len(code))
     bank[0:len(code)] = code
 
     linkpal = int(settings.linkspalette) if int(settings.linkspalette) >= 0 else 0xFF  # (aesthetics.forceLinksPalette)

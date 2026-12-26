@@ -599,7 +599,7 @@ def FishDaPondGoal(description, tile_info, group=None):
     check_code, set_code = getUnusedBitFlag()
     return Goal(description, check_code, tile_info, group=group, extra_patches=[
         (0x04, 0x21F7, 0x21FC, ASM(set_code)),
-    ])
+    ], when=lambda options: not options.skipfishing)
 
 
 def ClearTrendyGameGoal(description, tile_info, group=None):
@@ -875,7 +875,7 @@ def checkSpots(first, end, count):
 def SpotGoal(pots):
     """Collect items from the seed's pots, bushes and rocks"""
     count = spotTarget(len(pots))
-    kinds = [name for kind, name in (("pot", "pots"), ("bush", "bushes"), ("rock", "rocks"))
+    kinds = [name for kind, name in (("pot", "pots"), ("bush", "bushes"), ("rock", "rocks"), ("tree", "trees"))
              if any(pot[5] == kind for pot in pots)]
     where = kinds[0] if len(kinds) == 1 else ", ".join(kinds[:-1]) + " or " + kinds[-1]
     return Goal("Collect %d items from %s" % (count, where), checkSpots(0, len(pots), count), ArtTiles("pot"),
@@ -1041,6 +1041,8 @@ BINGO_GOALS = [
     Goal("Destroy all Pillars with the Ball", checkMemoryMask(("$DA14", "$DA15", "$DA18", "$DA19"), "$20"),
          TileInfo(0x166C, flipH=True)),
     FishDaPondGoal("Fish the pond empty", TileInfo(0x0A00, colormap=[2, 3, 1, 0]), group="fishing"),
+    Goal("Buy all of the fisherman's fish", "ld a, [$DAB1]\nand $1F\ncp $1F\nret", TileInfo(0x0A00, colormap=[2, 3, 1, 0]),
+         group="fishing", when=lambda options: options.skipfishing),  # (patches/fishingMinigame.py skipFishing)
     KillGoal("Kill an Anti-Kirby", 0x91, TileInfo(0x1550, colormap=[2, 3, 1, 0])),
     KillGoal("Kill a Rolling Bones", 0x81, TileInfo(0x0AB6, colormap=[2, 3, 1, 0])),
     KillGoal("Kill a Hinox", 0x89, TileInfo(0x1542, colormap=[2, 3, 1, 0])),
@@ -1168,7 +1170,7 @@ NEEDS = {
     "Have at least 10 Heart Containers": [("hearts", 10)],
     "Open the 4 Overworld Warp Holes": [_OW], "Finish the Raft Minigame": [_OW],
     "Kill the Ball and Chain Trooper": [_OW], "Destroy all Pillars with the Ball": [("rooms", 7)],
-    "Fish the pond empty": [_OW], "Kill an Anti-Kirby": [_rooms(7)], "Kill a Rolling Bones": [_rooms(1, 8)],
+    "Fish the pond empty": [_OW], "Buy all of the fisherman's fish": [_OW], "Kill an Anti-Kirby": [_rooms(7)], "Kill a Rolling Bones": [_rooms(1, 8)],
     "Kill a Hinox": [_rooms(2, 7, 8)], "Kill a Stone Hinox": [_rooms(0)], "Kill a Dodongo": [_rooms(3, 6, 8)],
     "Kill a Cue Ball": [_rooms(4, 8)], "Kill a Smasher": [_rooms(6, 8)],
     "Save Marin on the Mountain Bridge": [_OW], "Save Raccoon Tarin": [_OW],

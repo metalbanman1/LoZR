@@ -74,6 +74,7 @@ MainJumpTable:
         dw   RoomDrawn                            ; 43 (patches/freecamera.py: a room's picture was loaded, 00:30EC)
         dw   MysteryReveal                        ; 44 (chest.asm: what Link picked up)
         dw   GiveItemTakenUp                      ; 45 (chest.asm: the item and its text, if it is worth one)
+        dw   TreeRammed                           ; 46 (pots.asm: Link rammed something with the boots, patches/trees.py)
 
 SolvedJingle:
         ; MarkTriggerAsResolved (00:0C71): the puzzle solved jingle, or not (solvedjingle.asm, in its own bank)
@@ -414,3 +415,4 @@ WriteToVRAM:
 #INCLUDE "evilshop.asm"
 #INCLUDE "nightmareminiboss.asm"
 #INCLUDE "shopprices.asm"
+#INCLUDE "pots.asm"

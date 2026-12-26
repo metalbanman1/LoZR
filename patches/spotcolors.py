@@ -1,5 +1,5 @@
-# Pot, bush and rock sanity: a spot that still holds a check is drawn in a color of its own (settings potcolor,
-# bushcolor, rockcolor), until its item is taken.
+# Pot, bush, rock and tree sanity: a spot that still holds a check is drawn in a color of its own (settings potcolor,
+# bushcolor, rockcolor, treecolor), until its item is taken. (Trees: with the LoZR core only.)
 #
 # With the LoZR core those tiles just have colors of their own (attribute bit 4: patches/tilecolors.py). Other emulators:
 #
@@ -15,9 +15,10 @@
 # The plan and the code are in POT_BANK (patches/pots.py), next to the spot table.
 import binascii
 from assembler import ASM
-from locations.pot import POT_BANK
+from locations.pot import POT_BANK, POT_ITEMS
 import patches.chestcolors as cc
 from patches import tilecolors
+from patches.pots import TREE_OBJECTS
 
 COLOR_NAMES = ["purple", "red", "gold", "blue", "white"]
 # Colors 1 and 2 (5 bits per channel) of a marked spot, by color
@@ -41,6 +42,33 @@ SPOT_TYPES = (0x20, 0x5C, 0xD3, 0xDD)  # the objects SpotHook looks at (pots and
 # $DBA1, $DBA2: a marked palette each (normal palette | marked palette << 3); $DBA4: their colors (3 bits each).
 # SRAM: $B502-$B511 the game's colors of the marked palettes, $B520-$B52D SpotFrame's work (next to pots.asm's)
 STATE = 0xDB9F
+
+# SpotHook: the objects of trees (their number * 4 in bc)
+TREES_LOW = """
+        cp   $94                ; $25-$2A
+        jr   c, normal
+        cp   $AC
+        jr   c, spot
+"""
+TREES_HIGH = """
+        cp   $02
+        jr   nz, notTree
+        ld   a, c
+        and  $FB                ; $82, $83
+        cp   $08
+        jr   z, spot
+        jr   normal
+    notTree:
+"""
+
+
+def hasTrees(plan):
+    return any(obj in TREE_OBJECTS for room in plan.values() for obj in room[3])
+
+
+def spotTypes(plan):
+    # The objects SpotHook looks at
+    return SPOT_TYPES + (TREE_OBJECTS if hasTrees(plan) else ())
 
 
 # Rooms where every palette is taken (or only the status bar's are left): one palette's few tiles (a lamp, a chest's
@@ -70,6 +98,7 @@ def plans(rom, pots, colors, chest_entries):
     """Per room with spots: (marked palettes [(normal, marked, color)], {object: marked attributes}, {object: its attributes
     with a merged palette}, {object: its attributes for the LoZR core})."""
     from patches.freecamera import roomVariant
+    from patches.pots import spotTiles
     maps, positions = cc._roomMaps(rom)
     at_position = {pos: room for room, pos in positions.items()}
     chest_palette = {}
@@ -91,7 +120,7 @@ def plans(rom, pots, colors, chest_entries):
         return used_cache[room]
 
     by_room = {}
-    for room, x, y, index, dungeon, kind in pots:
+    for room, x, y, index, dungeon, kind in spotTiles(pots, rom):
         if colors.get(kind):
             by_room.setdefault(room, []).append((x, y, kind))
     result = {}
@@ -133,6 +162,8 @@ def plans(rom, pots, colors, chest_entries):
         for x, y, kind in spots:
             obj = tiles[x + y * 10]
             core[obj] = bytes(a | tilecolors.MARK for a in used(room)[1][obj * 4:obj * 4 + 4])
+            if kind == "tree":
+                continue
             quad = attrs[obj * 4:obj * 4 + 4]
             normal = {a & 7 for a in quad}
             if len(normal) != 1:
@@ -167,32 +198,48 @@ def spotColors(rom, pots, colors, chest_entries):
             first[(group, room)] = (n, 0)
         first[(group, room)] = (first[(group, room)][0], first[(group, room)][1] + 1)
 
+    # the plans' bytes: from PLANS on, and what does not fit there behind the spot table
+    table_end = 0x4000 + offset + 1
+    areas = [[PLANS, bytearray(), 0x8000 - PLANS], [table_end, bytearray(), 0x4000 + POT_ITEMS - table_end]]
+
+    def place(blob):
+        start, data, size = next(area for area in areas if len(area[1]) + len(blob) <= area[2])
+        data += blob
+        return start + len(data) - len(blob)
+
+    tree_quads = {}  # a tree's attributes for the LoZR core: their address (the same ones in many rooms)
     index = bytearray(0x400)
     pointers = bytearray()
-    data = bytearray()
     for room, (marked, quads, remaps, core) in sorted(plan.items()):
         g, low = _group(room), room & 0xFF
         if (g, low) not in first:
             continue
         n, count = first[(g, low)]
         start = 0x4100 + n * 5
-        address = PLANS + len(data)
-        pointers += bytes([address & 0xFF, address >> 8])
-        index[(g - 1) * 0x100 + low] = len(pointers) // 2
-        data += bytes([start & 0xFF, start >> 8, count, len(marked) | (4 if remaps else 0)])
+        data = bytes([start & 0xFF, start >> 8, count, len(marked) | (4 if remaps else 0)])
         data += bytes(normal | (p << 3) for normal, p, color in marked) + bytes(2 - len(marked))
         data += bytes([sum(color << 3 * n for n, (normal, p, color) in enumerate(marked))])
         objects = {obj: (1, quad) for obj, quad in remaps.items()}  # 1: a merged palette's object, always
         for obj, with_core in core.items():
             # a spot's, while it holds a check: its attributes, those for the LoZR core. 2: a merged palette's too: then the
             # ones it has without a check. 3: only colored with the LoZR core
+            if obj in TREE_OBJECTS:
+                if obj in remaps:
+                    objects[obj] = (2, remaps[obj] + with_core + remaps[obj])
+                else:
+                    if with_core not in tree_quads:
+                        tree_quads[with_core] = place(with_core)
+                    objects[obj] = (4, tree_quads[with_core].to_bytes(2, "little"))  # 4: a tree's, as 3: the address of its attributes
+                continue
             kind = 3 if obj not in quads else 2 if obj in remaps else 0
             objects[obj] = (kind, quads.get(obj, bytes(4)) + with_core + (remaps[obj] if kind == 2 else b""))
         data += bytes([len(objects)])
         for obj, (kind, quad) in sorted(objects.items()):
             data += bytes([obj, kind]) + quad
-    assert len(pointers) // 2 <= 255 and len(data) <= 0x8000 - PLANS, (len(pointers), len(data))
-    for addr, blob in ((INDEX, index), (POINTERS, pointers), (PLANS, data)):
+        pointers += place(data).to_bytes(2, "little")
+        index[(g - 1) * 0x100 + low] = len(pointers) // 2
+    assert len(pointers) // 2 <= 255, len(pointers)
+    for addr, blob in ((INDEX, index), (POINTERS, pointers), (areas[0][0], areas[0][1]), (areas[1][0], areas[1][1])):
         assert not any(bank[addr - 0x4000:addr - 0x4000 + len(blob)]), "POT_BANK space in use at %04X" % addr
         bank[addr - 0x4000:addr - 0x4000 + len(blob)] = blob
 
@@ -560,6 +607,9 @@ SpotCheck:
     ld   de, 4
     cp   $01
     jr   z, .skip
+    ld   e, 2
+    cp   $04
+    jr   z, .skip
     ld   e, 8
     cp   $02
     jr   nz, .skip
@@ -576,15 +626,27 @@ SpotCheck:
     jr   nz, .other
     cp   $01                    ; the LoZR core: a spot's object only
     jr   z, .notSpot
+    cp   $04
+    jr   z, .tree
     pop  af
     ld   c, a
     call FindSpot
     ret  nc
     ld   de, 4
     jr   .further
+.tree:
+    pop  af
+    ld   c, a
+    call FindSpot
+    ret  nc
+    ld   a, [hl+]
+    ld   h, [hl]
+    ld   l, a
+    scf
+    ret
 .other:
     cp   $03
-    jr   z, .notSpot
+    jr   nc, .notSpot           ; (3, 4: with the LoZR core only)
     cp   $01                    ; an object of a merged palette: always
     jr   nz, .spotObject
     pop  af
@@ -635,6 +697,13 @@ FindSpot:
     inc  de
     ld   a, [de]
     ld   b, a                   ; bc: the spot's index
+    bit  7, b                   ; (a tree's seashell: the address of its room's status, patches/trees.py)
+    jr   z, .index
+    ld   a, [bc]
+    and  $10
+    jr   nz, .taken
+    jr   .notTaken
+.index:
     call $27D0                  ; EnableSRAM
     ld   a, [$B500]             ; POT_TAG: the bits of this session, else the saved ones (a reset since)
     ld   hl, $D9DE              ; POT_SESSION
@@ -688,6 +757,7 @@ FindSpot:
 
     # bank 1A: SpotHook, before the chest colors' hook (if any) or the end of GetBGAttributesAddressForObject
     chests = rom.banks[0x1A][0x2638:0x263B] == b"\xC3\x00\x78"  # jp $7800 (patches/chestcolors.py)
+    trees = hasTrees(plan)
     epilogue = "ld a, h\nldh [$FFE0], a\nld a, l\nldh [$FFE1], a\npop hl\nret"
     hook = binascii.unhexlify(ASM("""
     ; hl: the object's attributes, bc: the object * 4, on the stack: its place in wRoomObjects
@@ -736,8 +806,10 @@ FindSpot:
         ld   a, c
         cp   $80
         jr   z, spot
+        TREES_LOW
         jr   normal
     high:
+        TREES_HIGH
         cp   $01
         jr   nz, high3
         ld   a, c
@@ -815,7 +887,7 @@ FindSpot:
         ld   [$DE04], a
         rr   b                  ; (the carry: SpotCheck's answer)
         ret
-    """.replace("NEXT", "jp $7800" if chests else epilogue).replace("STATE + 1", "$%04X" % (STATE + 1))
+    """.replace("TREES_LOW", TREES_LOW if trees else "").replace("TREES_HIGH", TREES_HIGH if trees else "").replace("NEXT", "jp $7800" if chests else epilogue).replace("STATE + 1", "$%04X" % (STATE + 1))
        .replace("STATE", "$%04X" % STATE).replace("POT_BANK", "$%02X" % POT_BANK), HOOK))
     assert HOOK + len(hook) <= 0x7800
     assert not any(rom.banks[0x1A][HOOK - 0x4000:HOOK - 0x4000 + len(hook)]), "bank 1A space in use"

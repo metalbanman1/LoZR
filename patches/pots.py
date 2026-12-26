@@ -8,11 +8,26 @@ from locations.pot import POT_BANK, POT_ITEMS
 import patches.freecamera
 
 
-KIND_TILES = {"pot": (0x20,), "rock": (0x20,), "bush": (0x5C, 0xD3, 0xDD)}  # ($DD: a bush indoors)
+TREE_OBJECTS = (0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x82, 0x83)
+KIND_TILES = {"pot": (0x20,), "rock": (0x20,), "bush": (0x5C, 0xD3, 0xDD), "tree": TREE_OBJECTS}  # ($DD: a bush indoors)
 
 
 def spotIsThere(rom, room, x, y, kind):
     return RoomEditor(rom, room).getTileArray()[x + y * 10] in KIND_TILES[kind]
+
+
+
+def spotTiles(pots, rom=None):
+    """The tiles of the spots: one each, a tree's 4 (some can be in the next room), all with the spot's index. With rom: only
+    the ones that show the spot (another tree in front hides a tree's lower corner)"""
+    from locations.overworldTrees import treeTiles
+    for room, x, y, index, dungeon, kind in pots:
+        if kind != "tree":
+            yield room, x, y, index, dungeon, kind
+            continue
+        for n, (r, tx, ty) in enumerate(treeTiles(room, x, y)):
+            if rom is None or n < 2 or RoomEditor(rom, r).getTileArray()[tx + ty * 10] not in (0x29, 0x2A):
+                yield r, tx, ty, index, dungeon, kind
 
 
 def addPots(rom, pots):
@@ -203,7 +218,7 @@ PotBit:
     bank[0:0x100] = code.ljust(0x100, b"\x00")
 
     table = bytearray()
-    for room, x, y, index, dungeon, kind in sorted(pots, key=lambda p: (p[0] >> 8 or 4, p[0] & 0xFF, p[2], p[1])):
+    for room, x, y, index, dungeon, kind in sorted(spotTiles(pots, rom), key=lambda p: (p[0] >> 8 or 4, p[0] & 0xFF, p[2], p[1])):
         # (sorted by room: patches/spotcolors.py finds a room's spots in one run)
         assert spotIsThere(rom, room, x, y, kind), "%s %d,%d gone from room %03X" % (kind, x, y, room)
         table += bytes([room >> 8 or 4, room & 0xFF, y << 4 | x, index & 0xFF, index >> 8])  # (group 4: the overworld)
@@ -231,6 +246,8 @@ def readPots(rom):
     from locations.potList import DUNGEON_POTS
     from locations.overworldSpots import overworldSpots
     from locations.indoorSpots import INDOOR_SPOTS
+    from locations.overworldTrees import overworldTrees, treeTiles
+    trees = {tile: (room, x, y) for lostwoods in (False, True) for room, x, y, near in overworldTrees(lostwoods) for tile in treeTiles(room, x, y)}
     kinds = {(room, x, y): kind for lostwoods in (False, True) for room, x, y, kind, near in overworldSpots(lostwoods) + INDOOR_SPOTS}
     if len(rom.banks) <= POT_BANK:
         return []
@@ -241,9 +258,14 @@ def readPots(rom):
         room = (bank[offset] & 3) << 8 | bank[offset + 1]
         tile = bank[offset + 2]
         x, y, index = tile & 0x0F, tile >> 4, bank[offset + 3] | bank[offset + 4] << 8
+        if index >= 0x8000:  # (a tree with a seashell: patches/trees.py)
+            offset += 5
+            continue
         if room in DUNGEON_POTS:
             pots.append((room, x, y, index, DUNGEON_POTS[room][0], "pot"))
+        elif (room, x, y) in trees:
+            pots.append(trees[(room, x, y)] + (index, None, "tree"))  # (4 times)
         else:
             pots.append((room, x, y, index, None, kinds[(room, x, y)]))
         offset += 5
-    return pots
+    return sorted(set(pots), key=lambda p: p[3])

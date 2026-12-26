@@ -366,7 +366,7 @@ BINGO_COLORS = (
     (r"Beach Monkey", 2), (r"shop item", 3), (r"Fountain Fairies", 2),
     (r"photo 1:", 0), (r"photo 2:", 1), (r"photo [34]:|photo 12:", ("bg", 0xAC, OVERWORLD, 0)), (r"photo 5:", 2),
     (r"photo 6:", 3), (r"photo 7:", 3), (r"photo 8:", 0), (r"photo 9:", 2), (r"photo 10:", 3), (r"photo 11:", 3),
-    (r"Warp Holes", 5), (r"Raft", 1), (r"Ball and Chain", 2), (r"Pillars", (0x214, 6, 7)), (r"Fish the pond", 0),
+    (r"Warp Holes", 5), (r"Raft", 1), (r"Ball and Chain", 2), (r"Pillars", (0x214, 6, 7)), (r"Fish the pond|fisherman's fish", 0),
     (r"Anti-Kirby", 1), (r"Rolling Bones", (0x111, 0, 6)), (r"Stone Hinox", (0x30C, 0xFF, 7)), (r"Hinox", 1),
     (r"Dodongo", 0), (r"Cue Ball", 0), (r"Smasher", 1), (r"Marin on the Mountain", 1), (r"Raccoon", 1),
     (r"Beat the Color Dungeon", 2, 4), (r"statue puzzles", 2), (r"rupee room", 6),

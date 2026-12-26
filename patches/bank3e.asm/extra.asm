@@ -1,8 +1,7 @@
 ; Bank $3E, $7620-$77FF (free: after the multiworld flags at $7300-$7616, before the dropped key types at $7800):
-; code moved out of the main section, which is full
+; code moved out of the main section (which has room again: it ends at about $5700 of $6F00)
 #INCLUDE "bosssouls.asm"
 #INCLUDE "goalmix.asm"
-#INCLUDE "pots.asm"
 
 WarpLog:
         ; patches/warplog.py: the warp log's code is in its own bank (patches/banks.py WARP_LOG)
